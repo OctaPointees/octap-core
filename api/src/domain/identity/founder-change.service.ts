@@ -34,7 +34,6 @@ import {
   OUTCOMES,
   checkCardPhotos,
   image,
-  reviewEmail,
   single,
   type CertificateFile,
   type VerificationUploads,
@@ -135,7 +134,7 @@ export class FounderChangeService {
   // The person's own eKYC check.
 
   async personState(userId: string): Promise<PersonVerification> {
-    return { ...(await this.run(() => this.founderChanges.personState(userId))), reviewEmail: reviewEmail() };
+    return this.run(() => this.founderChanges.personState(userId));
   }
 
   /**
@@ -245,6 +244,6 @@ export class FounderChangeService {
         binding.consentVersion,
       ),
     );
-    return { ...view, reviewEmail: reviewEmail() };
+    return view;
   }
 }

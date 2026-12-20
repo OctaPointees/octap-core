@@ -1,7 +1,8 @@
 import { renameSlug, takenSlugs } from './organization-slugs.repository.js';
+import { ekycConfigured } from '#infra/clients/ekyc/ekyc.client.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, count, eq, gt, inArray, lte, desc, ne, sql } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, lte, desc, ne, or, sql } from 'drizzle-orm';
 import { recordAudit, recordChangeRequestAudit, type AuditRecord } from './audit.repository.js';
 import { withTenant } from '../rls.js';
 import {
@@ -20,6 +21,7 @@ import {
   type SignInProfileField,
   type OrganizationSlugChange,
   type McpPersonAccess,
+  type PriorRejection,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import {
@@ -53,6 +55,7 @@ import { grantTrialLicense } from './licenses.repository.js';
 import { requireLicenseCapacity, requireLicenseFeature } from './license-enforcement.js';
 import { pendingPointValueText } from './program-rule-changes.js';
 import {
+  applicationReady,
   requireApplicantAllowed,
   requireApplicantReady,
   requireClaimsFreeToVerify,
@@ -60,10 +63,7 @@ import {
   requireTaxIdFree,
 } from './onboarding-rules.js';
 import { SYSTEM_ACTOR } from '#observability/request-context.js';
-import {
-  organizationRegistrationCertificates,
-  organizationVerificationEvidence,
-} from '../schema/organizations.schema.js';
+import { organizationRegistrationCertificates } from '../schema/organizations.schema.js';
 export {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -105,12 +105,83 @@ export interface InvitationEmailContext {
 /** Makes the queued email for an invitation; null sends none (email isn't set up). */
 export type ComposeInvitationEmail = ((context: InvitationEmailContext) => NewOutboundEmail) | null;
 
+/** What the applicant's email says once a System Admin decided their application. */
+export interface ApplicationEmailContext {
+  to: string;
+  applicantName: string | null;
+  organizationId: string;
+  organizationName: string;
+  approved: boolean;
+}
+
 const hashToken = (token: string) => `sha256:${createHash('sha256').update(token).digest('hex')}`;
 function requestedSlug(payload: unknown, fallback: string) {
   const saved =
     payload && typeof payload === 'object' ? (payload as { requestedSlug?: unknown }).requestedSlug : undefined;
   return typeof saved === 'string' && /^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/.test(saved) ? saved : fallback;
 }
+/** The account an application is for: its initial Owner, or whoever sent it. */
+const applicantKey = sql<string>`coalesce(${organizationChangeRequests.payload} ->> 'initialOwnerId', ${organizationChangeRequests.requestedById}::text)`;
+
+/** How many earlier rejections an application carries, newest first. */
+const PRIOR_REJECTIONS = 10;
+
+/**
+ * For each application, the applications sent before it with the same CCCD (its HMAC lookup, never
+ * decrypted) or tax ID that a System Admin rejected (decided 2026-12-21): a rejected organization
+ * keeps both on file, though it holds neither. Nothing for one whose CCCD and tax ID are new.
+ */
+async function priorRejectionsOf(tx: DrizzleDb, requestIds: string[]): Promise<Map<string, PriorRejection[]>> {
+  const byRequest = new Map<string, PriorRejection[]>(requestIds.map((id) => [id, []]));
+  if (requestIds.length === 0) return byRequest;
+  const rows = await tx.execute<{
+    for_id: string;
+    request_id: string;
+    organization_id: string;
+    organization_name: string;
+    rejected_at: string | Date | null;
+    reason: string | null;
+    by_national_id: boolean;
+    by_tax_id: boolean;
+  }>(sql`
+    select a.id as for_id, r.id as request_id, o2.id as organization_id, o2.name as organization_name,
+      r.reviewed_at as rejected_at, r.reason,
+      coalesce(d1.national_id_lookup = d2.national_id_lookup, false) as by_national_id,
+      coalesce(o1.tax_id = o2.tax_id, false) as by_tax_id
+    from organization_change_requests a
+    join organizations o1 on o1.id = a.organization_id
+    left join organization_identity_details d1 on d1.organization_id = o1.id
+    join organization_change_requests r
+      on r.request_type = 'CREATE_ORGANIZATION' and r.status = 'REJECTED'
+      and r.id <> a.id and r.created_at < a.created_at
+    join organizations o2 on o2.id = r.organization_id and o2.id <> o1.id
+    left join organization_identity_details d2 on d2.organization_id = o2.id
+    where a.id in (${sql.join(
+      requestIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})
+      and ((d1.national_id_lookup is not null and d1.national_id_lookup = d2.national_id_lookup)
+        or (o1.tax_id is not null and o1.tax_id = o2.tax_id))
+    order by r.reviewed_at desc nulls last, r.created_at desc
+  `);
+  for (const row of rows) {
+    const list = byRequest.get(row.for_id)!;
+    if (list.length >= PRIOR_REJECTIONS) continue;
+    list.push({
+      requestId: row.request_id,
+      organizationId: row.organization_id,
+      organizationName: row.organization_name,
+      rejectedAt: row.rejected_at ? new Date(row.rejected_at).toISOString() : null,
+      reason: row.reason,
+      matchedBy: [
+        ...(row.by_national_id ? (['NATIONAL_ID'] as const) : []),
+        ...(row.by_tax_id ? (['TAX_ID'] as const) : []),
+      ],
+    });
+  }
+  return byRequest;
+}
+
 const applicationFields = {
   requestedById: organizationChangeRequests.requestedById,
   id: organizationChangeRequests.id,
@@ -197,12 +268,10 @@ export async function settleApplication(
     // An approved organization starts on the trial (OCT-329).
     await grantTrialLicense(tx, org.id);
   }
-  // A rejected organization's eKYC review has nothing left to decide. An approved one's stays open
-  // (one waiting for a System Admin is approved with it first: `approveApplicationInReview`).
+  // A rejected organization's eKYC review has nothing left to decide; its passed check's photos stay
+  // their `VERIFICATION_EVIDENCE_RETENTION_DAYS`. An approved one's stays open (one waiting for a
+  // System Admin is approved with it first: `approveApplicationInReview`).
   if (!approve) {
-    await tx
-      .delete(organizationVerificationEvidence)
-      .where(eq(organizationVerificationEvidence.organizationId, org.id));
     // Its certificate is decided with it, so the retention sweep deletes the file in time.
     await tx
       .update(organizationRegistrationCertificates)
@@ -279,6 +348,15 @@ export class ConsoleOrganizationsRepository {
     return { org, membership };
   }
   private admin = requireSystemAdmin;
+
+  /** The account with this email (any case), or null when there is none. */
+  private async accountByEmail(tx: Tx, email: string): Promise<string | null> {
+    const [user] = await tx
+      .select({ id: systemUsers.id })
+      .from(systemUsers)
+      .where(sql`lower(${systemUsers.email}) = lower(${email.trim()})`);
+    return user?.id ?? null;
+  }
   /**
    * The Enterprise plan is for companies OctaP verified (eKYC). Throws `ConsoleConflictError` otherwise.
    * On the caller's transaction, after its access check.
@@ -396,7 +474,8 @@ export class ConsoleOrganizationsRepository {
         outcome: 'proposed',
         reason: null,
       });
-      // A verified owner's household is verified at once; a company waits for its certificate.
+      // A verified owner's household is verified at once, its application still waiting for a System
+      // Admin; a company waits for its certificate.
       if (!ownNationalId || !household)
         return { id: request.id, organizationId: org.id, verificationStatus: org.verificationStatus };
       const now = new Date();
@@ -411,14 +490,6 @@ export class ConsoleOrganizationsRepository {
         targetId: org.id,
         changes: { verificationStatus: 'VERIFIED' },
       });
-      await settleApplication(
-        tx,
-        request,
-        { ...org, verificationStatus: 'VERIFIED' },
-        true,
-        null,
-        'Approved: the owner’s identity was verified by eKYC',
-      );
       return { id: request.id, organizationId: org.id, verificationStatus: 'VERIFIED' as const };
     });
   }
@@ -506,9 +577,16 @@ export class ConsoleOrganizationsRepository {
       return action(tx, membership.role as 'OWNER' | 'BUSINESS_DEVELOPER');
     });
   }
-  async applications(userId: string, platform = false) {
+  /**
+   * Applications: the user's own, or (`platform`) every account's for a System Admin, each with the
+   * earlier rejected applications that share its CCCD or tax ID (`priorRejections`), and only one
+   * account's when `applicant` (an email) is given.
+   */
+  async applications(userId: string, platform = false, applicant?: string) {
     return this.db.transaction(async (tx) => {
       if (platform) await this.admin(tx, userId);
+      const applicantId = platform && applicant ? await this.accountByEmail(tx, applicant) : undefined;
+      if (applicantId === null) return [];
       const rows = await tx
         .select(applicationFields)
         .from(organizationChangeRequests)
@@ -519,15 +597,69 @@ export class ConsoleOrganizationsRepository {
           and(
             eq(organizationChangeRequests.requestType, 'CREATE_ORGANIZATION'),
             platform ? undefined : eq(organizationChangeRequests.requestedById, userId),
+            applicantId
+              ? or(sql`${applicantKey} = ${applicantId}`, eq(organizationChangeRequests.requestedById, applicantId))
+              : undefined,
+            // A System Admin sees a waiting application once eKYC passed; decided ones always. One
+            // account's history shows every application, waiting ones too.
+            platform && ekycConfigured() && !applicantId
+              ? or(ne(organizationChangeRequests.status, 'PENDING'), applicationReady)
+              : undefined,
           ),
         )
         .orderBy(desc(organizationChangeRequests.createdAt))
         .limit(100);
       const withOwners = await withInitialOwners(tx, rows);
+      const prior = platform
+        ? await priorRejectionsOf(
+            tx,
+            withOwners.map((row) => row.id),
+          )
+        : null;
       return withOwners.map(({ payload, ...row }) => ({
         ...row,
+        ...(prior ? { priorRejections: prior.get(row.id)! } : {}),
+        // A rejection's reason is for System Admins; the applicant is told in general words.
+        reason: !platform && row.status === 'REJECTED' ? null : row.reason,
         slug: requestedSlug(payload, row.slug),
       }));
+    });
+  }
+  /**
+   * Queues the email for a decided application (`compose` builds it) to its initial Owner; returns its
+   * id, or null when the request isn't a decided application or the applicant has no email.
+   */
+  async queueApplicationEmail(
+    requestId: string,
+    compose: (context: ApplicationEmailContext) => NewOutboundEmail,
+  ): Promise<string | null> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({
+          request: organizationChangeRequests,
+          organizationName: organizations.name,
+        })
+        .from(organizationChangeRequests)
+        .innerJoin(organizations, eq(organizations.id, organizationChangeRequests.organizationId))
+        .where(
+          and(
+            eq(organizationChangeRequests.id, requestId),
+            eq(organizationChangeRequests.requestType, 'CREATE_ORGANIZATION'),
+            inArray(organizationChangeRequests.status, ['APPROVED', 'REJECTED']),
+          ),
+        );
+      if (!row?.request.organizationId) return null;
+      const [{ initialOwnerName, initialOwnerEmail }] = await withInitialOwners(tx, [row.request]);
+      if (!initialOwnerEmail) return null;
+      const email = compose({
+        to: initialOwnerEmail,
+        applicantName: initialOwnerName,
+        organizationId: row.request.organizationId,
+        organizationName: row.organizationName,
+        approved: row.request.status === 'APPROVED',
+      });
+      await queueEmail(tx, email);
+      return email.id;
     });
   }
   async decide(userId: string, requestId: string, approve: boolean, reason?: string) {
@@ -552,6 +684,12 @@ export class ConsoleOrganizationsRepository {
         .for('update');
       if (org.status !== 'PENDING_APPROVAL')
         throw new ConsoleConflictError('Organization is no longer pending approval');
+      // Only once eKYC passed (decided 2026-12-21): a failed try is the person's to retry, never a
+      // System Admin's. Without eKYC set up (local runs) nothing can pass, so it isn't asked.
+      if (approve && org.verificationStatus === 'NOT_VERIFIED' && ekycConfigured())
+        throw new ConsoleConflictError(
+          'This organization’s identity check has not passed yet: it can be approved once the person passes eKYC',
+        );
       // Applied while the register was down: its legal name and address must come from it first.
       if (approve && org.organizationType === 'COMPANY' && !org.legalName)
         throw new ConsoleConflictError(

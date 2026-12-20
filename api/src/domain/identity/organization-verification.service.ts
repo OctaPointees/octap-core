@@ -1,3 +1,6 @@
+import { emailApplicationDecision, emailCertificateReturned } from './application-email.js';
+import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
+import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import {
   BadRequestException,
   ConflictException,
@@ -17,6 +20,7 @@ import type {
   AuthorizationPaperName,
   IdentityConsentInput,
   OrganizationVerification,
+  PlatformNationalId,
   PlatformVerification,
   PlatformVerificationDetail,
   VerificationCardCheck,
@@ -28,7 +32,6 @@ import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import {
   EkycClient,
   EkycRequestError,
-  type CertificateReading,
   type EkycImage,
   type EkycVerification,
 } from '#infra/clients/ekyc/ekyc.client.js';
@@ -37,7 +40,6 @@ import {
   OrganizationVerificationsRepository,
   type EvidencePhoto,
   type VerificationRecord,
-  type VerificationView,
 } from '#infra/db/repositories/organization-verifications.repository.js';
 import {
   ConsoleAccessError,
@@ -118,10 +120,6 @@ interface ChallengeBinding {
   actions: string[];
 }
 
-/** Where people email documents for a System Admin to review by hand, when set. */
-export const reviewEmail = () => process.env.VERIFICATION_REVIEW_EMAIL?.trim() || null;
-const withEmail = (view: VerificationView): OrganizationVerification => ({ ...view, reviewEmail: reviewEmail() });
-
 export const challengeKey = (token: string) => `ekyc:challenge:${createHash('sha256').update(token).digest('hex')}`;
 
 /**
@@ -131,13 +129,13 @@ export const challengeKey = (token: string) => `ekyc:challenge:${createHash('sha
  */
 
 /**
- * Liveness checks one person, and one organization, may start in an hour: twice the failed attempts
- * an organization gets (`VERIFICATION_ATTEMPTS`), room for every attempt plus a restart each (a closed
- * tab, a denied camera). Each start asks the eKYC service for a challenge, and a refused submission
- * spends a challenge without counting as an attempt, so without this one account could keep the
- * face models busy at will.
+ * Liveness checks one person, and one organization, may start in an hour: two rounds of failed tries
+ * fit in an hour (`VERIFICATION_ATTEMPTS`, then `VERIFICATION_WAIT_MINUTES`), each with room for a
+ * restart (a closed tab, a denied camera). Each start asks the eKYC service for a challenge, and a
+ * refused submission spends a challenge without counting as an attempt, so without this one account
+ * could keep the face models busy at will.
  */
-export const CHALLENGES_PER_HOUR = 2 * VERIFICATION_ATTEMPTS;
+export const CHALLENGES_PER_HOUR = 4 * VERIFICATION_ATTEMPTS;
 /**
  * Card checks one person may run in an hour: a few retakes for each attempt. A check of a card that
  * can't be read keeps the eKYC service busy for seconds, so it is limited like a challenge.
@@ -186,6 +184,8 @@ export class OrganizationVerificationService {
     private readonly ekyc: EkycClient,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Optional() private readonly monitor?: OnboardingMonitorService,
+    @Optional() private readonly organizations?: ConsoleOrganizationsRepository,
+    @Optional() private readonly emails?: OutboundEmailsService,
   ) {}
 
   /** A call to the eKYC service, timed and kept for the onboarding monitor (`EKYC_CHECKED`). */
@@ -230,7 +230,7 @@ export class OrganizationVerificationService {
   }
 
   async state(userId: string, organizationId: string): Promise<OrganizationVerification> {
-    return withEmail(await this.run(() => this.verifications.state(userId, organizationId)));
+    return await this.run(() => this.verifications.state(userId, organizationId));
   }
 
   /**
@@ -250,20 +250,18 @@ export class OrganizationVerificationService {
       if (typeof value !== 'boolean') throw new BadRequestException(`${purpose} is true (give) or false (withdraw)`);
       input[purpose] = value;
     }
-    return withEmail(await this.run(() => this.verifications.setConsents(userId, organizationId, input)));
+    return await this.run(() => this.verifications.setConsents(userId, organizationId, input));
   }
 
   /** Verifies the organization with the person's identity, proven by eKYC before: no new check. */
   async verifyWithIdentity(userId: string, organizationId: string): Promise<OrganizationVerification> {
-    return withEmail(await this.run(() => this.verifications.verifyWithIdentity(userId, organizationId)));
+    return await this.run(() => this.verifications.verifyWithIdentity(userId, organizationId));
   }
 
   /**
-   * A company's business registration certificate, once the person's identity is verified by eKYC. The
-   * eKYC service reads it (its PDF text, or OCR), and Core compares what it read with the company (its
-   * tax ID) and the person (their CCCD and the name on their card): a match verifies the company and
-   * approves a waiting application; anything else is a failed try, with its reasons. A file the service
-   * refuses is a 400, and the service being down a 503: nothing is counted then.
+   * A company's business registration certificate, sent by its legal representative once their identity
+   * is verified by eKYC. Kept for a System Admin, who checks it: the organization is `IN_REVIEW` until
+   * then. Nothing reads it (no OCR, decided 2026-12-21).
    */
   async uploadCertificate(
     userId: string,
@@ -274,27 +272,16 @@ export class OrganizationVerificationService {
     const file = files?.file?.length === 1 ? files.file[0] : undefined;
     if (!file) throw new BadRequestException('Send the certificate as one file: PDF, JPEG, PNG or WebP');
     document(file, 'The certificate');
-    // Access, consent and identity first: nothing is read for a certificate that can't count.
-    await this.run(() => this.verifications.beginCertificate(userId, organizationId));
     const upload = { mimetype: file.mimetype, data: file.buffer };
-    let reading: CertificateReading;
-    try {
-      reading = await this.timed(userId, organizationId, 'certificate', () => this.ekyc.readCertificate(upload));
-    } catch (error) {
-      if (error instanceof EkycRequestError) throw new BadRequestException(error.message);
-      throw error;
-    }
-    return withEmail(
-      await this.run(() => this.verifications.recordCertificate(userId, organizationId, upload, reading, now)),
-    );
+    return await this.run(() => this.verifications.recordCertificate(userId, organizationId, upload, now));
   }
 
   /**
    * The papers of someone a company's legal representative authorized, once their own identity is
    * verified by eKYC: the certificate, the letter that representative signed, and both sides of their
    * CCCD (each a PDF or a photo, up to 10 MB), with the representative's name and CCCD as typed. They
-   * go to a System Admin, who checks them by hand: the organization is `IN_REVIEW` until then. OCR
-   * reads the certificate for the System Admin when it can; a certificate it can't read is still sent.
+   * go to a System Admin, who checks them by hand: the organization is `IN_REVIEW` until then. Nothing
+   * reads them (no OCR).
    */
   async sendAuthorization(
     userId: string,
@@ -324,24 +311,13 @@ export class OrganizationVerificationService {
       document(sent[0], what);
       return { name, mimetype: sent[0].mimetype, data: sent[0].buffer };
     });
-    // Access, consent and identity first: nothing is read or kept for papers that can't be sent.
-    await this.run(() => this.verifications.beginAuthorization(userId, organizationId, representativeNationalId));
     const upload = { mimetype: certificate.mimetype, data: certificate.buffer };
-    let reading: CertificateReading | null = null;
-    try {
-      reading = await this.timed(userId, organizationId, 'certificate', () => this.ekyc.readCertificate(upload));
-    } catch {
-      // The System Admin reads it themselves.
-    }
-    return withEmail(
-      await this.run(() =>
-        this.verifications.recordAuthorization(
-          userId,
-          organizationId,
-          { certificate: upload, papers, representativeName, representativeNationalId },
-          reading,
-          now,
-        ),
+    return await this.run(() =>
+      this.verifications.recordAuthorization(
+        userId,
+        organizationId,
+        { certificate: upload, papers, representativeName, representativeNationalId },
+        now,
       ),
     );
   }
@@ -353,6 +329,10 @@ export class OrganizationVerificationService {
   }
 
   /** A company's certificate file, for a System Admin. */
+  nationalId(adminId: string, organizationId: string): Promise<PlatformNationalId> {
+    return this.run(() => this.verifications.nationalId(adminId, organizationId));
+  }
+
   certificateFile(adminId: string, organizationId: string): Promise<{ mimetype: string; data: Buffer }> {
     return this.run(() => this.verifications.certificateFile(adminId, organizationId));
   }
@@ -495,9 +475,14 @@ export class OrganizationVerificationService {
       actions: binding.actions,
       frameCount: frames.length,
     };
-    // The photos are not kept: a failed or unsure try stays the person's to retry (decided by Khánh,
-    // 2026-12-19), and after the last one they email their documents to OctaP (`reviewEmail`).
-    return withEmail(await this.run(() => this.verifications.record(userId, organizationId, record, typedNationalId)));
+    // Kept only from a passed check, for the System Admin deciding the application; a failed or unsure
+    // try stays the person's to retry, and its photos are not kept (decided 2026-12-21).
+    const photos: EvidencePhoto[] = [
+      { name: 'front', mimetype: front.mimetype, data: front.buffer },
+      { name: 'back', mimetype: back.mimetype, data: back.buffer },
+      ...frames.map((frame, index) => ({ name: `frame-${index}`, mimetype: frame.mimetype, data: frame.buffer })),
+    ];
+    return await this.run(() => this.verifications.record(userId, organizationId, record, photos, typedNationalId));
   }
 
   queue(adminId: string): Promise<PlatformVerification[]> {
@@ -514,10 +499,19 @@ export class OrganizationVerificationService {
     return this.run(() => this.verifications.photo(adminId, organizationId, name));
   }
 
-  review(adminId: string, organizationId: string, approve: boolean, reason: unknown) {
+  async review(adminId: string, organizationId: string, approve: boolean, reason: unknown) {
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 1000)
       throw new BadRequestException('A review reason is required (up to 1000 characters)');
-    return this.run(() => this.verifications.review(adminId, organizationId, approve, reason.trim()));
+    const { applicationId, ...decided } = await this.run(() =>
+      this.verifications.review(adminId, organizationId, approve, reason.trim()),
+    );
+    // An application decided with it: its applicant hears of the decision. A certificate sent back: its
+    // sender hears what to correct.
+    if (applicationId && this.organizations && this.emails)
+      await emailApplicationDecision(this.organizations, this.emails, applicationId);
+    else if (decided.verificationStatus === 'NOT_VERIFIED' && this.emails)
+      await emailCertificateReturned(this.verifications, this.emails, organizationId);
+    return decided;
   }
 }
 

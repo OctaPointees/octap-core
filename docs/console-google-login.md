@@ -74,11 +74,12 @@ reloads the user's memberships; a suspended membership or changed persona invali
   `termsUrl` (real pages with content, the terms on the website's domain; `POST /v1/console/organization-requests/check`) and
   a `description` (1 to 1000 characters), room under the 5-organization limit, the owner's CCCD for a
   household or a tax ID found in the national register for a company (`GET
-  /v1/console/tax-ids/:taxId`), and a CCCD and tax ID no other account has. An application whose
-  applicant passes eKYC is approved with no System Admin. A company is verified by its legal
-  representative, the account holder: they upload the business registration certificate
-  (`POST /v1/console/organizations/:id/verification/certificate`), eKYC checks their card against
-  the representative it names, and a System Admin confirms the certificate. A person verified once has their later organizations verified at once
+  /v1/console/tax-ids/:taxId`), and a CCCD and tax ID no other account has. Every application waits
+  for a System Admin, who sees it once the applicant passed eKYC (a household) or passed eKYC and sent
+  the business registration certificate (a company:
+  `POST /v1/console/organizations/:id/verification/certificate`, kept unread, or an authorized person's
+  papers); the System Admin checks the certificate and decides. A person verified once has their later
+  organizations verified at once
   (`POST /v1/console/organizations/:id/verification/identity` for ones made before). See `api/src/domain/identity/README.md`, "Business
   onboarding and eKYC".
 - GET `/v1/platform/organization-requests` and POST `/:id/approve` or `/:id/reject`:

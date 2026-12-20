@@ -18,12 +18,14 @@ import {
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import type {
+  AccountNotifications,
   ConsoleOnboarding,
   ConsolePhone,
   ConsoleProfile,
   OrganizationVerification,
   PlatformOnboardingMetrics,
   PlatformVerification,
+  PlatformNationalId,
   PlatformVerificationDetail,
   PlatformAccountLimit,
   RegisteredBusiness,
@@ -38,6 +40,7 @@ import { IdentityAccessService } from '#domain/identity/identity-access.service.
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsolePhoneService } from '#domain/identity/console-phone.service.js';
 import { localeFrom } from '#domain/messages/locale.js';
+import { AccountNotificationsService } from '#domain/identity/account-notifications.service.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import { OnboardingMonitorService } from '#domain/identity/onboarding-monitor.service.js';
 import {
@@ -87,7 +90,27 @@ export class ConsoleOnboardingController {
     private readonly verification: OrganizationVerificationService,
     private readonly organizations: ConsoleOrganizationsService,
     private readonly monitor: OnboardingMonitorService,
+    private readonly accountNotifications: AccountNotificationsService,
   ) {}
+
+  /**
+   * The account's own notifications, newest 50, outside any organization: its applications (sent,
+   * approved, rejected in general words, cancelled), eKYC tries, documents sent or sent back, and the
+   * state of the organizations it belongs to. `unreadCount` counts those since it last read them.
+   */
+  @Get('me/notifications')
+  @Header('Cache-Control', 'no-store')
+  notifications(@Req() request: ConsoleRequest): Promise<AccountNotifications> {
+    return this.accountNotifications.feed(request.consoleIdentity.user.id);
+  }
+
+  /** Marks every notification of the account read, up to now. */
+  @Post('me/notifications/read')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  markNotificationsRead(@Req() request: ConsoleRequest): Promise<{ readAt: string }> {
+    return this.accountNotifications.markRead(request.consoleIdentity.user.id);
+  }
 
   /**
    * A page of the setup wizard reached (`TYPE`, `DETAILS`, `REVIEW`, `VERIFY`), for the System
@@ -199,10 +222,9 @@ export class ConsoleOnboardingController {
   }
 
   /**
-   * A company's business registration certificate (PDF or a photo, up to 10 MB), once the person's
-   * identity is verified by eKYC. An AI model reads it; when its tax ID is the company's and it names
-   * the person as a legal representative (their CCCD and name), the company is verified at once. Any
-   * other answer is a failed try, with its reasons.
+   * A company's business registration certificate (PDF or a photo, up to 10 MB), sent by its legal
+   * representative once their identity is verified by eKYC. Kept unread for a System Admin, who checks
+   * it: the organization is `IN_REVIEW` until they decide. Uses no try.
    */
   @Post('organizations/:organizationId/verification/certificate')
   @Header('Cache-Control', 'no-store')
@@ -384,6 +406,19 @@ export class PlatformVerificationsController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
   ): Promise<PlatformVerificationDetail> {
     return this.verification.detail(request.consoleIdentity.user.id, orgId);
+  }
+
+  /**
+   * The full CCCD on file (a household's owner, or a company's legal representative), for deciding the
+   * application. Each look is in the organization's audit log.
+   */
+  @Get(':organizationId/national-id')
+  @Header('Cache-Control', 'no-store')
+  nationalId(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<PlatformNationalId> {
+    return this.verification.nationalId(request.consoleIdentity.user.id, orgId);
   }
 
   /** One photo kept for review (`front`, `back`, `frame-N`). Each look is in the organization's audit log. */

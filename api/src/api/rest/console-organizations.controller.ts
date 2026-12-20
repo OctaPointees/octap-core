@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -199,8 +200,13 @@ export class PlatformOrganizationRequestsController {
   constructor(private readonly organizations: ConsoleOrganizationsService) {}
   @Get()
   @Header('Cache-Control', 'no-store')
-  list(@Req() request: ConsoleRequest) {
-    return this.organizations.applications(request.consoleIdentity.user.id, true);
+  list(@Req() request: ConsoleRequest, @Query('applicant') applicant?: string) {
+    // `?applicant=<email>`: one account's applications, every one, to judge it.
+    return this.organizations.applications(
+      request.consoleIdentity.user.id,
+      true,
+      typeof applicant === 'string' && applicant.trim() ? applicant : undefined,
+    );
   }
   @Post(':id/approve')
   @Header('Cache-Control', 'no-store')

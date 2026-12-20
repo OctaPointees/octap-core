@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+**Breaking (applications wait for a System Admin, 2026-12-21):** `OrganizationVerification` and
+`PersonVerification` drop `attemptsLeft` and `reviewEmail` for the required `retryAt` (when the
+person may try again after a round of failed tries, or null), so code that reads the old fields or
+builds one must change. `PlatformVerificationDetail` drops `attemptsUsedUp`. New:
+`VERIFICATION_WAIT_MINUTES`, `VERIFICATION_ROUNDS_PER_DAY`, `PlatformNationalId`
+(`GET /v1/platform/verifications/:organizationId/national-id`), `GovernanceRequest.verificationStatus`,
+and `'national_id'` among `IdentityAccessReport` reads. `IDENTITY_CONSENT_VERSION` is `2026-12-21`:
+`REVIEW_PHOTOS` is required to start a check.
+A company's certificate is no longer read by OCR: `POST …/verification/certificate` keeps it as
+`PENDING` and the organization `IN_REVIEW` for a System Admin, who approves it or sends it back
+(`REJECTED`, with the reason); it uses no try. `PlatformVerification.authorization.certificateRead` is
+null on new papers.
+A rejection's reason is no longer shown to the applicant: `OrganizationApplication.reason` is null in
+their own list for a rejected application (System Admins still read it), and
+`OrganizationVerification.reviewReason` is null once rejected.
+New: the account's own notifications (`AccountNotification`, `AccountNotifications`,
+`ACCOUNT_NOTIFICATION_KINDS`; `GET /v1/console/me/notifications`, `POST …/read`), and for a System
+Admin each application's `priorRejections` (`PriorRejection`: earlier rejected applications with the
+same CCCD or tax ID, with their reason) and `?applicant=<email>` on `GET /v1/platform/organization-requests`.
+`ORGANIZATIONS_PER_ACCOUNT` is 6 (was 5).
+
 ## 0.7.0
 
 Many breaking changes at once, across several weeks of PRs — read every **Breaking** note below

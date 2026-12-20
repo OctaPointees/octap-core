@@ -1,3 +1,4 @@
+import { emailApplicationDecision } from './application-email.js';
 import {
   BadRequestException,
   ConflictException,
@@ -403,18 +404,20 @@ export class ConsoleOrganizationsService {
       ),
     );
   }
-  applications(userId: string, platform = false) {
-    return this.run(() => this.organizations.applications(userId, platform));
+  applications(userId: string, platform = false, applicant?: string) {
+    return this.run(() => this.organizations.applications(userId, platform, applicant));
   }
   decide(userId: string, id: string, approve: boolean, reason?: unknown) {
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 1000)
       throw new BadRequestException('A review reason is required (up to 1000 characters)');
     // Approving one whose identity check waits for a System Admin decides the check too.
-    return this.run(
-      async () =>
+    return this.run(async () => {
+      const decided =
         (approve && (await this.verifications?.approveApplicationInReview(userId, id, reason.trim()))) ||
-        this.organizations.decide(userId, id, approve, reason.trim()),
-    );
+        (await this.organizations.decide(userId, id, approve, reason.trim()));
+      await emailApplicationDecision(this.organizations, this.emails, id);
+      return decided;
+    });
   }
   organization(userId: string, orgId: string) {
     return this.run(() => this.organizations.organization(userId, orgId));

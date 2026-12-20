@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import {
-  VERIFICATION_ATTEMPTS,
   type FounderChange,
   type FounderChangePerson,
   type FounderChangeState,
@@ -25,6 +24,7 @@ import {
 } from './console-access.js';
 import { organizationsOfAccount, requireNationalIdFree } from './onboarding-rules.js';
 import { accountName } from './organization-verifications.repository.js';
+import { nextTryAt, waitMessage } from './verification-tries.js';
 
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 type ChangeRequest = typeof organizationChangeRequests.$inferSelect;
@@ -480,7 +480,7 @@ export class FounderChangeRepository {
       .orderBy(desc(personVerifications.createdAt));
   }
 
-  private async personView(tx: Tx, userId: string): Promise<Omit<PersonVerification, 'reviewEmail'>> {
+  private async personView(tx: Tx, userId: string, now = new Date()): Promise<PersonVerification> {
     const [user] = await tx
       .select({
         verifiedAt: systemUsers.identityVerifiedAt,
@@ -490,33 +490,39 @@ export class FounderChangeRepository {
       .from(systemUsers)
       .where(eq(systemUsers.id, userId));
     const attempts = await this.attempts(tx, userId);
-    const failed = attempts.filter((row) => row.outcome !== 'PASSED').length;
+    // The same wait as an organization's check (`nextTryAt`); a failed try never goes to a System Admin.
+    const retryAt = user?.verifiedAt
+      ? null
+      : nextTryAt(
+          attempts.filter((row) => row.outcome !== 'PASSED').map((row) => row.createdAt),
+          now,
+        );
     const last = attempts[0];
     return {
       verified: !!user?.verifiedAt,
       fullName: user?.verifiedAt ? user.fullName : null,
       nationalIdLast4: user?.verifiedAt ? user.last4 : null,
-      attemptsLeft: user?.verifiedAt ? 0 : Math.max(0, VERIFICATION_ATTEMPTS - failed),
+      retryAt: retryAt?.toISOString() ?? null,
       lastAttempt: last
         ? { outcome: last.outcome, reasons: last.reasons, createdAt: last.createdAt.toISOString() }
         : null,
     };
   }
 
-  personState(userId: string): Promise<Omit<PersonVerification, 'reviewEmail'>> {
+  personState(userId: string): Promise<PersonVerification> {
     return this.db.transaction((tx) => this.personView(tx, userId));
   }
 
   /**
-   * Whether the person may try eKYC now: not verified yet, attempts left, and a CCCD that no other
+   * Whether the person may try eKYC now: not verified yet, not waiting (`retryAt`), and a CCCD that no other
    * account has. Run before the challenge is spent, so a refusal doesn't use it up.
    */
   async beginPerson(userId: string, nationalId?: string): Promise<void> {
     await this.db.transaction(async (tx) => {
-      const view = await this.personView(tx, userId);
+      const now = new Date();
+      const view = await this.personView(tx, userId, now);
       if (view.verified) throw new ConsoleConflictError('Your identity is verified already');
-      if (view.attemptsLeft === 0)
-        throw new ConsoleConflictError('No verification attempts are left: email your documents for a review by hand');
+      if (view.retryAt) throw new ConsoleConflictError(waitMessage(new Date(view.retryAt), now));
       if (nationalId) await this.requireFree(tx, userId, nationalId);
     });
   }
@@ -542,7 +548,7 @@ export class FounderChangeRepository {
     nationalId: string,
     consentVersion: string,
     now = new Date(),
-  ): Promise<Omit<PersonVerification, 'reviewEmail'>> {
+  ): Promise<PersonVerification> {
     const keys: (string | null)[] = [];
     const result = await this.db.transaction(async (tx) => {
       const [user] = await tx
@@ -568,7 +574,7 @@ export class FounderChangeRepository {
         .onConflictDoNothing({ target: personVerifications.challengeId })
         .returning();
       if (!row) throw new ConsoleConflictError('This liveness check was already used; start a new one');
-      if (attempt.outcome !== 'PASSED') return this.personView(tx, userId);
+      if (attempt.outcome !== 'PASSED') return this.personView(tx, userId, now);
       const lookup = await this.requireFree(tx, userId, nationalId);
       const cardName = attempt.cardName?.trim() ? accountName(attempt.cardName) : null;
       await tx
@@ -596,7 +602,7 @@ export class FounderChangeRepository {
         )
         .for('update');
       for (const request of waiting) keys.push(...(await this.apply(tx, request, now)));
-      return this.personView(tx, userId);
+      return this.personView(tx, userId, now);
     });
     await this.discard(keys);
     return result;

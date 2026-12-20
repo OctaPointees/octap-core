@@ -9,7 +9,7 @@ import {
   type ComposeClosureEmail,
 } from './organization-closures.repository.js';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, max, or } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, gt, inArray, lt, max, ne, or } from 'drizzle-orm';
 import type {
   ChangeRequestCommand,
   ConsoleChangeRequest,
@@ -53,7 +53,13 @@ import {
   flagReasonsProblem,
 } from '@octap/contracts';
 import { addRuleChange, cancelScheduled, policyRotationInFlight, queuePolicyRotation } from './program-rule-changes.js';
-import { organizationsOfOwners, requireNationalIdFree, requireTaxIdFree } from './onboarding-rules.js';
+import {
+  applicationReady,
+  organizationsOfOwners,
+  requireNationalIdFree,
+  requireTaxIdFree,
+} from './onboarding-rules.js';
+import { ekycConfigured } from '#infra/clients/ekyc/ekyc.client.js';
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 /** The idempotency key prefix of the worker command each program request queues on approval. */
 const COMMAND_KEY_PREFIX: Partial<Record<string, string>> = {
@@ -866,6 +872,7 @@ export class GovernanceRepository {
         .select({
           ...getTableColumns(organizationChangeRequests),
           organizationName: organizations.name,
+          verificationStatus: organizations.verificationStatus,
           requesterEmail: systemUsers.email,
           reviewerEmail: reviewer.email,
         })
@@ -878,6 +885,8 @@ export class GovernanceRepository {
             query.status ? eq(organizationChangeRequests.status, query.status as 'PENDING') : undefined,
             query.cursor ? gt(organizationChangeRequests.id, query.cursor) : undefined,
             query.organizationId ? eq(organizationChangeRequests.organizationId, query.organizationId) : undefined,
+            // A waiting application shows once eKYC passed; decided ones always do.
+            ekycConfigured() ? or(ne(organizationChangeRequests.status, 'PENDING'), applicationReady) : undefined,
           ),
         )
         .orderBy(asc(organizationChangeRequests.id))

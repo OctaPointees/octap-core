@@ -165,7 +165,7 @@ describe('changing an organization’s founder', () => {
       issues: ['id_sources_disagree'],
     });
     const state = await ctx.http().get('/v1/console/me/verification').set('Authorization', auth('owner')).expect(200);
-    expect(state.body).toMatchObject({ attemptsLeft: VERIFICATION_ATTEMPTS });
+    expect(state.body).toMatchObject({ retryAt: null });
   });
   it('applies once a System Admin approved and the new founder passed eKYC, and drops the documents', async () => {
     const asked = (await ask('founder', ids.owner, [pdf('registration'), png('cccd')]).expect(201))
@@ -285,7 +285,7 @@ describe('changing an organization’s founder', () => {
 
     answers.push(answer('failed', ['face_mismatch']));
     const failed = await verifySelf('owner', 201);
-    expect(failed.body).toMatchObject({ verified: false, attemptsLeft: VERIFICATION_ATTEMPTS - 1 });
+    expect(failed.body).toMatchObject({ verified: false, retryAt: null });
     expect(failed.body.lastAttempt).toMatchObject({ outcome: 'FAILED', reasons: ['face_mismatch'] });
 
     // The founder holds this CCCD already: nobody else verifies with it.
@@ -299,7 +299,7 @@ describe('changing an organization’s founder', () => {
     await verifySelf('owner', 409);
 
     const state = await ctx.http().get('/v1/console/me/verification').set('Authorization', auth('owner')).expect(200);
-    expect(state.body).toMatchObject({ verified: false, attemptsLeft: VERIFICATION_ATTEMPTS - 1 });
+    expect(state.body).toMatchObject({ verified: false, retryAt: null });
     // Nothing of the photos is kept: only the outcome and the CCCD's last four digits.
     const rows = await ctx.db
       .select()
@@ -375,10 +375,11 @@ describe('changing an organization’s founder', () => {
     expect(
       (await ctx.http().get('/v1/console/me/verification').set('Authorization', auth('owner'))).body,
     ).toMatchObject({
-      attemptsLeft: VERIFICATION_ATTEMPTS,
+      retryAt: null,
     });
 
-    // Out of tries: no new challenge. Verified: none needed.
+    // After a round of failed tries: no new challenge until the wait is over, and the state says when.
+    // Verified: none needed.
     for (let index = 0; index < VERIFICATION_ATTEMPTS; index += 1) {
       answers.push(answer('failed', ['face_mismatch']));
       await verifySelf('owner', 201);
@@ -388,7 +389,10 @@ describe('changing an organization’s founder', () => {
       .post('/v1/console/me/verification/challenge')
       .set('Authorization', auth('owner'))
       .send({ consentVersion: IDENTITY_CONSENT_VERSION })
-      .expect(409);
+      .expect(409)
+      .expect((res) => expect(res.body.message).toMatch(/try again in 30 minute\(s\)/));
+    const waiting = (await ctx.http().get('/v1/console/me/verification').set('Authorization', auth('owner'))).body;
+    expect(Date.parse(waiting.retryAt) - Date.now()).toBeGreaterThan(29 * 60_000);
     await verifySelf('developer', 201);
     expect(await founder()).toBe(ids.founder);
     await ctx

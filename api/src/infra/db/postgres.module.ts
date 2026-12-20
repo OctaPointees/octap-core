@@ -59,7 +59,9 @@ import { OneTimeCodesRepository } from './repositories/one-time-codes.repository
 import { OutboundEmailsRepository } from './repositories/outbound-emails.repository.js';
 import { PublicReceiptsRepository } from './repositories/public-receipts.repository.js';
 import { MemberPortalRepository } from './repositories/member-portal.repository.js';
+import { AccountNotificationsRepository } from './repositories/account-notifications.repository.js';
 const repositories = [
+  AccountNotificationsRepository,
   OrganizationsRepository,
   GovernanceRepository,
   MembersRepository,

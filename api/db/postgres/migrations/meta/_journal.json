@@ -729,6 +729,13 @@
       "when": 1797777154044,
       "tag": "0103_outbound_emails_html",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1797815793851,
+      "tag": "0104_account_notifications_read",
+      "breakpoints": true
     }
   ]
 }

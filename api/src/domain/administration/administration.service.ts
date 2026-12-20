@@ -1,9 +1,12 @@
+import { emailApplicationDecision } from '#domain/identity/application-email.js';
+import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   DEFAULT_SUSPENSION_NOTICE_DAYS,
@@ -80,6 +83,7 @@ export class AdministrationService {
     private readonly outbound: OutboundEmailsService,
     private readonly closures: OrganizationClosuresRepository,
     private readonly closings: OrganizationClosureService,
+    @Optional() private readonly organizations?: ConsoleOrganizationsRepository,
   ) {}
   private reason(value: unknown) {
     if (typeof value !== 'string' || !value.trim() || value.length > 1000)
@@ -342,6 +346,8 @@ export class AdministrationService {
       undefined,
       'Request not found',
     );
+    // An application's applicant hears of the decision (nothing for any other request).
+    if (this.organizations) await emailApplicationDecision(this.organizations, this.outbound, id);
     // A System Admin's immediate closing (#19): the members' refunds, then the archive, now.
     if ('closeNow' in result) {
       const { closeNow, ...decided } = result;

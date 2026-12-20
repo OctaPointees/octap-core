@@ -8,23 +8,32 @@
  * `ORGANIZATIONS_PER_ACCOUNT` setting changes it for every account, and a System Admin can give one
  * account its own limit (`PUT /v1/platform/users/:userId/organization-limit`).
  */
-export const ORGANIZATIONS_PER_ACCOUNT = 5;
+export const ORGANIZATIONS_PER_ACCOUNT = 6;
 /** The highest limit an account can be given, by the setting or by a System Admin. */
 export const MAX_ORGANIZATIONS_PER_ACCOUNT = 50;
 /**
- * Failed tries an organization gets, over its whole life: eKYC tries and a company's certificate checks
- * together, and only a System Admin's decision starts the count again. After the last, the person emails
- * their documents with the organization's ID (`OrganizationVerification.reviewEmail`) and a System Admin
- * verifies or rejects it by hand. Sending a company's papers as an authorized person
- * (`AuthorizationPapers`) uses no try.
+ * Failed eKYC tries in a row before a wait (`VERIFICATION_WAIT_MINUTES`). A failed try never goes to a
+ * System Admin: the person tries again, up to `VERIFICATION_ROUNDS_PER_DAY` rounds a day (decided
+ * 2026-12-21). A company's certificate, and an authorized person's papers, use no try: a System Admin
+ * checks them.
  */
 export const VERIFICATION_ATTEMPTS = 5;
+/** Minutes to wait after every `VERIFICATION_ATTEMPTS`th failed try. */
+export const VERIFICATION_WAIT_MINUTES = 30;
+/**
+ * Rounds of `VERIFICATION_ATTEMPTS` failed tries in any 24 hours. After the last, the next try is 24
+ * hours after the first of them: a stolen CCCD can't be tried against faces without end.
+ */
+export const VERIFICATION_ROUNDS_PER_DAY = 3;
 /**
  * The reason Core adds to a passing attempt whose tax ID or CCCD another account's approved or
  * verified organization holds: the attempt is kept and goes to a System Admin instead of verifying.
  */
 export const CLAIM_CONFLICT_REASON = 'claim_conflict';
-/** Days the photos of a verification waiting for review are kept, at most. */
+/**
+ * Days the photos of a passed eKYC check are kept, for the System Admin deciding the application:
+ * the CCCD's two sides and a face photo per liveness action. They stay that long whatever the decision.
+ */
 export const VERIFICATION_EVIDENCE_RETENTION_DAYS = 30;
 /**
  * Days a business registration certificate's file is kept after it was decided (a replaced one goes at
@@ -37,20 +46,20 @@ export const VERIFICATION_DETAILS_RETENTION_DAYS = 30;
 /**
  * What a person agrees to, separately, before OctaP processes their identity data:
  * - `BIOMETRIC_CHECK`: comparing their face with their CCCD's portrait and checking they are live
- *   (required for eKYC; the photos are not kept);
- * - `REVIEW_PHOTOS`: keeping the photos, encrypted, for at most
- *   `VERIFICATION_EVIDENCE_RETENTION_DAYS` days, for a System Admin to look at when the check is
- *   unsure (optional: without it, an unsure check is decided without them);
- * - `CERTIFICATE`: reading a company's business registration certificate (by OCR, on OctaP's own
- *   eKYC service) and keeping it and the CCCD it names, to check the legal representative is the person
- *   verifying; for someone a legal representative authorized, also keeping the authorization letter and
- *   that representative's CCCD photos for a System Admin to check (required for a company). The files
- *   go `CERTIFICATE_FILE_RETENTION_DAYS` after the decision.
+ *   (required for eKYC);
+ * - `REVIEW_PHOTOS`: keeping the photos of a passed check (the CCCD's two sides and the face photos),
+ *   encrypted, for `VERIFICATION_EVIDENCE_RETENTION_DAYS` days, for the System Admin who decides the
+ *   application (required for eKYC since 2026-12-21; a failed try's photos are never kept);
+ * - `CERTIFICATE`: keeping a company's business registration certificate and the legal representative's
+ *   CCCD, for a System Admin to check (nothing reads it automatically since 2026-12-21); for someone a
+ *   legal representative authorized, also keeping the authorization letter and that representative's
+ *   CCCD photos (required for a company). The files go `CERTIFICATE_FILE_RETENTION_DAYS` after the
+ *   decision.
  * Withdrawing one deletes what it covered.
  */
 export type IdentityConsentPurpose = 'BIOMETRIC_CHECK' | 'REVIEW_PHOTOS' | 'CERTIFICATE';
 /** The version of the consent wording; a consent to an older one must be given again. */
-export const IDENTITY_CONSENT_VERSION = '2026-12-19';
+export const IDENTITY_CONSENT_VERSION = '2026-12-21';
 
 /** One purpose's consent in force: given, to which wording, when. */
 export interface IdentityConsent {
@@ -100,14 +109,15 @@ export type VerificationOutcome = 'PASSED' | 'REVIEW' | 'FAILED';
  * `different_person_in_frames`, `spoof_suspected`, `face_mismatch`, `national_id_mismatch`
  * (failed), and `face_match_uncertain`, `portrait_not_found`, `id_unreadable`,
  * `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired`, `name_mismatch`, `name_unreadable`
- * (review). A company's certificate check (`CERTIFICATE_CHECK_REASONS`) is a failed try too, with
- * Core's reasons.
+ * (review). Attempts before 2026-12-21 may also carry a certificate check's reasons
+ * (`CERTIFICATE_CHECK_REASONS`).
  */
 export type VerificationReason = string;
 
 /**
- * Why a company's business registration certificate did not verify it. Each is a failed try, shown as an
- * attempt with outcome `FAILED`:
+ * Why a company's business registration certificate did not verify it, when OCR checked certificates
+ * (before 2026-12-21; a System Admin checks every certificate now). Kept on those attempts, outcome
+ * `FAILED`:
  * - `certificate_unreadable`: not a business registration certificate, or its details can't be read;
  * - `tax_id_mismatch`: it is another company's (the tax ID differs);
  * - `not_legal_representative`: the legal representative it names is not the person verifying (CCCD or
@@ -253,8 +263,12 @@ export interface OrganizationVerification {
   organizationStatus: string;
   verificationStatus: OrganizationVerificationStatus;
   verifiedAt: string | null;
-  /** Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`). */
-  attemptsLeft: number;
+  /**
+   * When the next try may start, after `VERIFICATION_ATTEMPTS` failed tries in a row
+   * (`VERIFICATION_WAIT_MINUTES`) or `VERIFICATION_ROUNDS_PER_DAY` rounds in 24 hours; null when a try
+   * may start now. How many tries are left is not shown.
+   */
+  retryAt: string | null;
   /** The newest attempt, or null before the first. */
   latest: VerificationAttempt | null;
   /**
@@ -263,7 +277,10 @@ export interface OrganizationVerification {
    * legal representative. Null for a household, and before one verified it.
    */
   certificate: RegistrationCertificate | null;
-  /** The System Admin's reason, once they decided. */
+  /**
+   * The System Admin's reason, once they verified it. Null when rejected: the applicant is told in
+   * general words, and the reason stays with System Admins.
+   */
   reviewReason: string | null;
   /**
    * A company's papers sent by someone a legal representative authorized
@@ -271,11 +288,6 @@ export interface OrganizationVerification {
    * accepted, or rejected (with the reason: send corrected papers). Null when none were sent.
    */
   authorization: AuthorizationPapers | null;
-  /**
-   * Where to email documents, with the organization's ID, for a System Admin to verify it by hand
-   * (`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.
-   */
-  reviewEmail: string | null;
   /** The consents in force for this organization, by purpose; null when not given (or withdrawn). */
   consents: {
     BIOMETRIC_CHECK: IdentityConsent | null;
@@ -285,14 +297,18 @@ export interface OrganizationVerification {
 }
 
 /**
- * A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as read from it.
- * `ACCEPTED` once it verified the company; `PENDING` and `REJECTED` only on ones sent for a System
- * Admin's review before 2026-12-19.
+ * A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as sent: `PENDING`
+ * while a System Admin checks it (the organization `IN_REVIEW`), `ACCEPTED` once they verified the
+ * company with it, `REJECTED` when they sent it back (with `reason`): a corrected one can be sent.
  */
 export interface RegistrationCertificate {
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED';
+  /** The company's tax ID, as applied with. */
   taxId: string;
-  /** The legal representative, as the certificate names them. */
+  /**
+   * The legal representative: the person who sent it, as eKYC read their card, or as an authorized
+   * person typed them.
+   */
   representativeName: string;
   /** The last 4 digits of the legal representative's CCCD. */
   nationalIdLast4: string;
@@ -350,8 +366,8 @@ export interface PlatformVerification {
   applicantName: string;
   applicantEmail: string;
   /**
-   * The newest eKYC attempt, with its photos while they are kept. Null for a company whose certificate
-   * named an account holder verified before: only the certificate is to review.
+   * The organization's newest eKYC attempt. Null for a company sent by a person verified for another of
+   * their organizations: `photos` are then from that check.
    */
   attempt: VerificationAttempt | null;
   /**
@@ -380,7 +396,7 @@ export interface PlatformVerification {
         filesDeletedAt: string | null;
         /** The person who sent them, as eKYC proved: the letter must name them. */
         authorizedPerson: { fullName: string | null; nationalIdLast4: string | null };
-        /** What OctaP's OCR read from the certificate, to compare; null when it couldn't read it. */
+        /** What OCR read from the certificate, on papers sent before 2026-12-21; null on newer ones. */
         certificateRead: {
           taxId: string | null;
           companyName: string | null;
@@ -388,12 +404,25 @@ export interface PlatformVerification {
         } | null;
       })
     | null;
-  /** Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, … */
+  /**
+   * Photo names to fetch from `.../photos/:name`, kept from the newest passed check (for a company, the
+   * person's who sent the certificate, wherever they passed it): `front`, `back`,
+   * `frame-0`, `frame-1`, … (one face photo per liveness action). Empty when none is kept: a failed try's
+   * photos never are, and kept ones go after `VERIFICATION_EVIDENCE_RETENTION_DAYS`.
+   */
   photos: string[];
-  /** Actions of the liveness check, in the order of the `frame-N` photos. */
+  /** Actions of the liveness check the photos come from, in the order of the `frame-N` photos. */
   actions: string[];
   photosExpireAt: string | null;
   attempts: number;
+}
+
+/**
+ * `GET /v1/platform/verifications/:organizationId/national-id`: the full CCCD on file, for a System
+ * Admin deciding the organization's application. Each look is in the organization's audit log.
+ */
+export interface PlatformNationalId {
+  nationalId: string;
 }
 
 /**
@@ -404,13 +433,6 @@ export interface PlatformVerificationDetail {
   organizationId: string;
   verificationStatus: OrganizationVerificationStatus;
   verifiedAt: string | null;
-  /**
-   * `NOT_VERIFIED` with every try used up (`VERIFICATION_ATTEMPTS`): the person was told to email their
-   * documents with the organization's ID. A System Admin may approve or reject any `NOT_VERIFIED`
-   * organization by hand, with a reason, once its documents came by email (tries used up, or someone the
-   * legal representative authorized).
-   */
-  attemptsUsedUp: boolean;
   /** The latest check as Identity checks shows it; null before any attempt or certificate. */
   check: PlatformVerification | null;
   /** Every eKYC attempt, newest first (up to 20). */
@@ -543,7 +565,7 @@ export interface PlatformAccountLimit {
   organizationLimit: number;
   /** Its own limit, set by a System Admin; null when it has the default. */
   customLimit: number | null;
-  /** Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (5 unless set). */
+  /** Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (6 unless set). */
   defaultLimit: number;
   /** Changes to its own limit, newest first (20). */
   history: {
@@ -599,7 +621,7 @@ export interface IdentityAccessQuery {
 export interface IdentityAccessReport {
   from: string;
   to: string;
-  /** Looks by System Admin, most first. */
+  /** Looks by System Admin, most first. `photos` counts eKYC photos and full CCCDs. */
   byActor: { actorEmail: string | null; photos: number; certificates: number; organizations: number }[];
   /** Every look, newest first (500). */
   reads: {
@@ -607,8 +629,9 @@ export interface IdentityAccessReport {
     actorEmail: string | null;
     organizationId: string;
     organizationName: string | null;
-    file: 'photo' | 'certificate';
-    /** The photo's name (`front`, `back`, `frame-N`); null for a certificate. */
+    /** `national_id`: the full CCCD on file (`GET …/national-id`). */
+    file: 'photo' | 'certificate' | 'national_id';
+    /** The photo's name (`front`, `back`, `frame-N`); null for a certificate or a CCCD. */
     name: string | null;
   }[];
   openAlerts: IdentityDataAlert[];
@@ -632,4 +655,54 @@ export interface PhoneRequiredError {
   error: 'Conflict';
   code: typeof PHONE_REQUIRED;
   message: string;
+}
+
+/**
+ * What an account's notifications tell, newest first (`GET /v1/console/me/notifications`): its own
+ * applications, identity checks and documents, and the state of the organizations it belongs to.
+ */
+export const ACCOUNT_NOTIFICATION_KINDS = [
+  'APPLICATION_SENT',
+  'APPLICATION_APPROVED',
+  /** Told in general words: the System Admin's reason stays with OctaP. */
+  'APPLICATION_REJECTED',
+  'APPLICATION_CANCELLED',
+  'IDENTITY_PASSED',
+  /** A failed or unsure eKYC try. */
+  'IDENTITY_FAILED',
+  'CERTIFICATE_SENT',
+  'AUTHORIZATION_SENT',
+  /** A System Admin sent the certificate (and papers) back, with what to correct (`reason`). */
+  'DOCUMENTS_RETURNED',
+  'ORGANIZATION_VERIFIED',
+  'ORGANIZATION_SUSPENSION_SCHEDULED',
+  'ORGANIZATION_SUSPENDED',
+  'ORGANIZATION_SUSPENSION_CANCELLED',
+  'ORGANIZATION_REINSTATED',
+  'ORGANIZATION_CLOSURE_SCHEDULED',
+  'ORGANIZATION_CLOSURE_CANCELLED',
+  'ORGANIZATION_CLOSED',
+] as const;
+export type AccountNotificationKind = (typeof ACCOUNT_NOTIFICATION_KINDS)[number];
+
+/** One notification of the signed-in account. */
+export interface AccountNotification {
+  /** Stable: the same event keeps its id. */
+  id: string;
+  kind: AccountNotificationKind;
+  organizationId: string;
+  organizationName: string;
+  /** The organization's slug, while the account can open it; null otherwise. */
+  organizationSlug: string | null;
+  occurredAt: string;
+  /** Only on `DOCUMENTS_RETURNED`: what to correct. Null otherwise. */
+  reason: string | null;
+}
+
+/** `GET /v1/console/me/notifications`: the newest 50, and how many arrived since the account last read. */
+export interface AccountNotifications {
+  items: AccountNotification[];
+  unreadCount: number;
+  /** When the account last marked them read (`POST /v1/console/me/notifications/read`), or null. */
+  readAt: string | null;
 }

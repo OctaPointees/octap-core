@@ -114,9 +114,14 @@ export class OnboardingEventsRepository {
               where v.user_id = c.id and v.outcome = 'PASSED'),
             c.identity_verified_at
           ) as ekyc_passed,
+          -- An organization they own, or applied for: verified, its application may still wait for a
+          -- System Admin (2026-12-21).
           (select min(coalesce(o.verified_at, o.updated_at)) from organizations o
-            join organization_memberships m on m.organization_id = o.id
-            where m.system_user_id = c.id and m.role = 'OWNER' and o.verification_status = 'VERIFIED') as verified
+            where o.verification_status = 'VERIFIED'
+              and (o.id in (select m.organization_id from organization_memberships m
+                    where m.system_user_id = c.id and m.role = 'OWNER')
+                or o.id in (select r.organization_id from organization_change_requests r
+                    where r.requested_by_id = c.id and r.request_type = 'CREATE_ORGANIZATION'))) as verified
         from cohort c
       `);
 

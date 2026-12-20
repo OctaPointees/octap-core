@@ -128,6 +128,12 @@ export interface GovernanceRequest {
   reviewerEmail?: string | null;
   initialOwnerName?: string | null;
   initialOwnerEmail?: string | null;
+  /**
+   * The organization's identity check, on `GET /v1/platform/change-requests`. A waiting application is
+   * listed only once eKYC passed: `VERIFIED` (ready to decide) or `IN_REVIEW` (papers, a certificate
+   * with no CCCD, or a tax ID or CCCD another account holds). A failed try stays with the person.
+   */
+  verificationStatus?: 'NOT_VERIFIED' | 'IN_REVIEW' | 'VERIFIED' | 'REJECTED' | null;
   requestType: GovernanceRequestType | 'CREATE_ORGANIZATION';
   status: string;
   payload: unknown;

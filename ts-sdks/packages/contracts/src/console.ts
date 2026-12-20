@@ -84,6 +84,10 @@ export interface OrganizationApplication {
   name: string;
   slug: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  /**
+   * The System Admin's reason. Only System Admins read it: the applicant's own list gives null for a
+   * rejected application, which they are told was rejected in general words.
+   */
   reason: string | null;
   createdAt: string;
   applicantEmail: string;
@@ -98,8 +102,27 @@ export interface OrganizationApplication {
   description: string | null;
   address: string | null;
   website: string | null;
-  /** The eKYC check of the applicant: `VERIFIED` approves the application without a System Admin. */
+  /** The eKYC check of the applicant: once `VERIFIED` (or `IN_REVIEW`) the application waits for a System Admin. */
   verificationStatus: OrganizationVerificationStatus;
+  /**
+   * Only in a System Admin's list: earlier applications with the same CCCD or tax ID that a System
+   * Admin rejected, newest first. Empty for an application whose CCCD and tax ID were never rejected.
+   */
+  priorRejections?: PriorRejection[];
+}
+/**
+ * An earlier application a System Admin rejected that shares the CCCD (compared by its lookup, never
+ * decrypted) or the tax ID of the one read (`GET /v1/platform/organization-requests`).
+ */
+export interface PriorRejection {
+  /** The rejected application's request id. */
+  requestId: string;
+  organizationId: string;
+  organizationName: string;
+  rejectedAt: string | null;
+  /** The System Admin's reason. */
+  reason: string | null;
+  matchedBy: Array<'NATIONAL_ID' | 'TAX_ID'>;
 }
 export interface ConsoleOrganization {
   id: string;

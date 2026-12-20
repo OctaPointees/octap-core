@@ -1,9 +1,19 @@
-import { and, eq, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 import { MAX_ORGANIZATIONS_PER_ACCOUNT, ORGANIZATIONS_PER_ACCOUNT } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
 import { ConsoleConflictError, ConsoleNotFoundError } from './console-access.js';
+
+/**
+ * A request a System Admin can decide, for a query joining `organizations`: any change request, and an
+ * application only once eKYC passed (`VERIFIED`, or `IN_REVIEW` for papers, a certificate with no CCCD
+ * or a claim clash). An application still trying stays the person's (decided 2026-12-21).
+ */
+export const applicationReady = or(
+  ne(organizationChangeRequests.requestType, 'CREATE_ORGANIZATION'),
+  inArray(organizations.verificationStatus, ['VERIFIED', 'IN_REVIEW']),
+);
 
 /** Every account's organization limit: Core's `ORGANIZATIONS_PER_ACCOUNT` setting, 5 unless set. */
 export function defaultOrganizationLimit(): number {

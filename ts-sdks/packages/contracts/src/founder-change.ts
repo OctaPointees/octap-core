@@ -73,10 +73,9 @@ export interface PersonVerification {
   /** The name read from the card, once verified. */
   fullName: string | null;
   nationalIdLast4: string | null;
-  attemptsLeft: number;
+  /** When the next try may start (as `OrganizationVerification.retryAt`); null when one may start now. */
+  retryAt: string | null;
   lastAttempt: { outcome: VerificationOutcome; reasons: string[]; createdAt: string } | null;
-  /** Where to email documents for a review by hand when the check can't verify them; null when unset. */
-  reviewEmail: string | null;
 }
 
 /** `POST /v1/console/me/verification/challenge` body. */

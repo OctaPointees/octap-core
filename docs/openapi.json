@@ -18839,7 +18839,16 @@
     "/v1/platform/organization-requests": {
       "get": {
         "operationId": "PlatformOrganizationRequestsController_list",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "applicant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success.",
@@ -18995,6 +19004,88 @@
             }
           }
         }
+      }
+    },
+    "/v1/console/me/notifications": {
+      "get": {
+        "operationId": "ConsoleOnboardingController_notifications",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_notifications_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/me/notifications/read": {
+      "post": {
+        "operationId": "ConsoleOnboardingController_markNotificationsRead",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_markNotificationsRead_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
     "/v1/console/me/onboarding/steps": {
@@ -19906,6 +19997,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PlatformVerificationsController_detail_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Verifications"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
+    "/v1/platform/verifications/{organizationId}/national-id": {
+      "get": {
+        "operationId": "PlatformVerificationsController_nationalId",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformVerificationsController_nationalId_Response"
                 }
               }
             }
@@ -21514,6 +21655,28 @@
       }
     },
     "schemas": {
+      "AccountNotificationKind": {
+        "enum": [
+          "APPLICATION_APPROVED",
+          "APPLICATION_CANCELLED",
+          "APPLICATION_REJECTED",
+          "APPLICATION_SENT",
+          "AUTHORIZATION_SENT",
+          "CERTIFICATE_SENT",
+          "DOCUMENTS_RETURNED",
+          "IDENTITY_FAILED",
+          "IDENTITY_PASSED",
+          "ORGANIZATION_CLOSED",
+          "ORGANIZATION_CLOSURE_CANCELLED",
+          "ORGANIZATION_CLOSURE_SCHEDULED",
+          "ORGANIZATION_REINSTATED",
+          "ORGANIZATION_SUSPENDED",
+          "ORGANIZATION_SUSPENSION_CANCELLED",
+          "ORGANIZATION_SUSPENSION_SCHEDULED",
+          "ORGANIZATION_VERIFIED"
+        ],
+        "type": "string"
+      },
       "AnnouncementSeverity": {
         "description": "How urgent an announcement is.",
         "enum": [
@@ -24770,8 +24933,12 @@
               "string"
             ]
           },
-          "attemptsLeft": {
-            "type": "number"
+          "retryAt": {
+            "description": "When the next try may start (as `OrganizationVerification.retryAt`); null when one may start now.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lastAttempt": {
             "anyOf": [
@@ -24801,21 +24968,13 @@
                 "type": "null"
               }
             ]
-          },
-          "reviewEmail": {
-            "description": "Where to email documents for a review by hand when the check can't verify them; null when unset.",
-            "type": [
-              "null",
-              "string"
-            ]
           }
         },
         "required": [
-          "attemptsLeft",
           "fullName",
           "lastAttempt",
           "nationalIdLast4",
-          "reviewEmail",
+          "retryAt",
           "verified"
         ]
       },
@@ -24888,8 +25047,12 @@
               "string"
             ]
           },
-          "attemptsLeft": {
-            "type": "number"
+          "retryAt": {
+            "description": "When the next try may start (as `OrganizationVerification.retryAt`); null when one may start now.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "lastAttempt": {
             "anyOf": [
@@ -24919,21 +25082,13 @@
                 "type": "null"
               }
             ]
-          },
-          "reviewEmail": {
-            "description": "Where to email documents for a review by hand when the check can't verify them; null when unset.",
-            "type": [
-              "null",
-              "string"
-            ]
           }
         },
         "required": [
-          "attemptsLeft",
           "fullName",
           "lastAttempt",
           "nationalIdLast4",
-          "reviewEmail",
+          "retryAt",
           "verified"
         ]
       },
@@ -27130,6 +27285,44 @@
           "readable"
         ]
       },
+      "ConsoleOnboardingController_markNotificationsRead_Response": {
+        "type": "object",
+        "properties": {
+          "readAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "readAt"
+        ]
+      },
+      "ConsoleOnboardingController_notifications_Response": {
+        "description": "`GET /v1/console/me/notifications`: the newest 50, and how many arrived since the account last read.",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountNotification"
+            }
+          },
+          "unreadCount": {
+            "type": "number"
+          },
+          "readAt": {
+            "description": "When the account last marked them read (`POST /v1/console/me/notifications/read`), or null.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "readAt",
+          "unreadCount"
+        ]
+      },
       "ConsoleOnboardingController_onboardingStep_Body": {
         "type": "object",
         "properties": {
@@ -27359,9 +27552,12 @@
               "string"
             ]
           },
-          "attemptsLeft": {
-            "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
-            "type": "number"
+          "retryAt": {
+            "description": "When the next try may start, after `VERIFICATION_ATTEMPTS` failed tries in a row\n(`VERIFICATION_WAIT_MINUTES`) or `VERIFICATION_ROUNDS_PER_DAY` rounds in 24 hours; null when a try\nmay start now. How many tries are left is not shown.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "latest": {
             "description": "The newest attempt, or null before the first.",
@@ -27386,7 +27582,7 @@
             ]
           },
           "reviewReason": {
-            "description": "The System Admin's reason, once they decided.",
+            "description": "The System Admin's reason, once they verified it. Null when rejected: the applicant is told in\ngeneral words, and the reason stays with System Admins.",
             "type": [
               "null",
               "string"
@@ -27401,13 +27597,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "reviewEmail": {
-            "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
-            "type": [
-              "null",
-              "string"
             ]
           },
           "consents": {
@@ -27453,7 +27642,6 @@
           }
         },
         "required": [
-          "attemptsLeft",
           "authorization",
           "certificate",
           "consents",
@@ -27462,7 +27650,7 @@
           "organizationId",
           "organizationStatus",
           "organizationType",
-          "reviewEmail",
+          "retryAt",
           "reviewReason",
           "verificationStatus",
           "verifiedAt",
@@ -27588,9 +27776,12 @@
               "string"
             ]
           },
-          "attemptsLeft": {
-            "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
-            "type": "number"
+          "retryAt": {
+            "description": "When the next try may start, after `VERIFICATION_ATTEMPTS` failed tries in a row\n(`VERIFICATION_WAIT_MINUTES`) or `VERIFICATION_ROUNDS_PER_DAY` rounds in 24 hours; null when a try\nmay start now. How many tries are left is not shown.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "latest": {
             "description": "The newest attempt, or null before the first.",
@@ -27615,7 +27806,7 @@
             ]
           },
           "reviewReason": {
-            "description": "The System Admin's reason, once they decided.",
+            "description": "The System Admin's reason, once they verified it. Null when rejected: the applicant is told in\ngeneral words, and the reason stays with System Admins.",
             "type": [
               "null",
               "string"
@@ -27630,13 +27821,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "reviewEmail": {
-            "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
-            "type": [
-              "null",
-              "string"
             ]
           },
           "consents": {
@@ -27682,7 +27866,6 @@
           }
         },
         "required": [
-          "attemptsLeft",
           "authorization",
           "certificate",
           "consents",
@@ -27691,7 +27874,7 @@
           "organizationId",
           "organizationStatus",
           "organizationType",
-          "reviewEmail",
+          "retryAt",
           "reviewReason",
           "verificationStatus",
           "verifiedAt",
@@ -27819,9 +28002,12 @@
               "string"
             ]
           },
-          "attemptsLeft": {
-            "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
-            "type": "number"
+          "retryAt": {
+            "description": "When the next try may start, after `VERIFICATION_ATTEMPTS` failed tries in a row\n(`VERIFICATION_WAIT_MINUTES`) or `VERIFICATION_ROUNDS_PER_DAY` rounds in 24 hours; null when a try\nmay start now. How many tries are left is not shown.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "latest": {
             "description": "The newest attempt, or null before the first.",
@@ -27846,7 +28032,7 @@
             ]
           },
           "reviewReason": {
-            "description": "The System Admin's reason, once they decided.",
+            "description": "The System Admin's reason, once they verified it. Null when rejected: the applicant is told in\ngeneral words, and the reason stays with System Admins.",
             "type": [
               "null",
               "string"
@@ -27861,13 +28047,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "reviewEmail": {
-            "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
-            "type": [
-              "null",
-              "string"
             ]
           },
           "consents": {
@@ -27913,7 +28092,6 @@
           }
         },
         "required": [
-          "attemptsLeft",
           "authorization",
           "certificate",
           "consents",
@@ -27922,7 +28100,7 @@
           "organizationId",
           "organizationStatus",
           "organizationType",
-          "reviewEmail",
+          "retryAt",
           "reviewReason",
           "verificationStatus",
           "verifiedAt",
@@ -27994,9 +28172,12 @@
               "string"
             ]
           },
-          "attemptsLeft": {
-            "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
-            "type": "number"
+          "retryAt": {
+            "description": "When the next try may start, after `VERIFICATION_ATTEMPTS` failed tries in a row\n(`VERIFICATION_WAIT_MINUTES`) or `VERIFICATION_ROUNDS_PER_DAY` rounds in 24 hours; null when a try\nmay start now. How many tries are left is not shown.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "latest": {
             "description": "The newest attempt, or null before the first.",
@@ -28021,7 +28202,7 @@
             ]
           },
           "reviewReason": {
-            "description": "The System Admin's reason, once they decided.",
+            "description": "The System Admin's reason, once they verified it. Null when rejected: the applicant is told in\ngeneral words, and the reason stays with System Admins.",
             "type": [
               "null",
               "string"
@@ -28036,13 +28217,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "reviewEmail": {
-            "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
-            "type": [
-              "null",
-              "string"
             ]
           },
           "consents": {
@@ -28088,7 +28262,6 @@
           }
         },
         "required": [
-          "attemptsLeft",
           "authorization",
           "certificate",
           "consents",
@@ -28097,7 +28270,7 @@
           "organizationId",
           "organizationStatus",
           "organizationType",
-          "reviewEmail",
+          "retryAt",
           "reviewReason",
           "verificationStatus",
           "verifiedAt",
@@ -28196,9 +28369,12 @@
               "string"
             ]
           },
-          "attemptsLeft": {
-            "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
-            "type": "number"
+          "retryAt": {
+            "description": "When the next try may start, after `VERIFICATION_ATTEMPTS` failed tries in a row\n(`VERIFICATION_WAIT_MINUTES`) or `VERIFICATION_ROUNDS_PER_DAY` rounds in 24 hours; null when a try\nmay start now. How many tries are left is not shown.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "latest": {
             "description": "The newest attempt, or null before the first.",
@@ -28223,7 +28399,7 @@
             ]
           },
           "reviewReason": {
-            "description": "The System Admin's reason, once they decided.",
+            "description": "The System Admin's reason, once they verified it. Null when rejected: the applicant is told in\ngeneral words, and the reason stays with System Admins.",
             "type": [
               "null",
               "string"
@@ -28238,13 +28414,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "reviewEmail": {
-            "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
-            "type": [
-              "null",
-              "string"
             ]
           },
           "consents": {
@@ -28290,7 +28459,6 @@
           }
         },
         "required": [
-          "attemptsLeft",
           "authorization",
           "certificate",
           "consents",
@@ -28299,7 +28467,7 @@
           "organizationId",
           "organizationStatus",
           "organizationType",
-          "reviewEmail",
+          "retryAt",
           "reviewReason",
           "verificationStatus",
           "verifiedAt",
@@ -28401,9 +28569,12 @@
               "string"
             ]
           },
-          "attemptsLeft": {
-            "description": "Failed tries left (`VERIFICATION_ATTEMPTS`); at 0 the person emails their documents (`reviewEmail`).",
-            "type": "number"
+          "retryAt": {
+            "description": "When the next try may start, after `VERIFICATION_ATTEMPTS` failed tries in a row\n(`VERIFICATION_WAIT_MINUTES`) or `VERIFICATION_ROUNDS_PER_DAY` rounds in 24 hours; null when a try\nmay start now. How many tries are left is not shown.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "latest": {
             "description": "The newest attempt, or null before the first.",
@@ -28428,7 +28599,7 @@
             ]
           },
           "reviewReason": {
-            "description": "The System Admin's reason, once they decided.",
+            "description": "The System Admin's reason, once they verified it. Null when rejected: the applicant is told in\ngeneral words, and the reason stays with System Admins.",
             "type": [
               "null",
               "string"
@@ -28443,13 +28614,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "reviewEmail": {
-            "description": "Where to email documents, with the organization's ID, for a System Admin to verify it by hand\n(`VERIFICATION_REVIEW_EMAIL`), once the tries are used up. Null when not set.",
-            "type": [
-              "null",
-              "string"
             ]
           },
           "consents": {
@@ -28495,7 +28659,6 @@
           }
         },
         "required": [
-          "attemptsLeft",
           "authorization",
           "certificate",
           "consents",
@@ -28504,7 +28667,7 @@
           "organizationId",
           "organizationStatus",
           "organizationType",
-          "reviewEmail",
+          "retryAt",
           "reviewReason",
           "verificationStatus",
           "verifiedAt",
@@ -28584,8 +28747,20 @@
         "items": {
           "type": "object",
           "properties": {
+            "reason": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
             "slug": {
               "type": "string"
+            },
+            "priorRejections": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/PriorRejection"
+              }
             },
             "requestedById": {
               "type": "string"
@@ -28607,12 +28782,6 @@
                 "REJECTED"
               ],
               "type": "string"
-            },
-            "reason": {
-              "type": [
-                "null",
-                "string"
-              ]
             },
             "createdAt": {
               "type": "string",
@@ -34730,7 +34899,7 @@
             ]
           },
           "defaultLimit": {
-            "description": "Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (5 unless set).",
+            "description": "Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (6 unless set).",
             "type": "number"
           },
           "history": {
@@ -34835,7 +35004,7 @@
             ]
           },
           "defaultLimit": {
-            "description": "Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (5 unless set).",
+            "description": "Every account's limit, from Core's `ORGANIZATIONS_PER_ACCOUNT` setting (6 unless set).",
             "type": "number"
           },
           "history": {
@@ -35133,6 +35302,22 @@
                         "string"
                       ]
                     },
+                    "verificationStatus": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "IN_REVIEW",
+                            "NOT_VERIFIED",
+                            "REJECTED",
+                            "VERIFIED"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "requesterEmail": {
                       "type": "string"
                     },
@@ -35229,7 +35414,8 @@
                     "reviewedById",
                     "reviewerEmail",
                     "status",
-                    "updatedAt"
+                    "updatedAt",
+                    "verificationStatus"
                   ]
                 },
                 {
@@ -35766,7 +35952,7 @@
             "type": "string"
           },
           "byActor": {
-            "description": "Looks by System Admin, most first.",
+            "description": "Looks by System Admin, most first. `photos` counts eKYC photos and full CCCDs.",
             "type": "array",
             "items": {
               "type": "object",
@@ -35820,14 +36006,16 @@
                   ]
                 },
                 "file": {
+                  "description": "`national_id`: the full CCCD on file (`GET …/national-id`).",
                   "enum": [
                     "certificate",
+                    "national_id",
                     "photo"
                   ],
                   "type": "string"
                 },
                 "name": {
-                  "description": "The photo's name (`front`, `back`, `frame-N`); null for a certificate.",
+                  "description": "The photo's name (`front`, `back`, `frame-N`); null for a certificate or a CCCD.",
                   "type": [
                     "null",
                     "string"
@@ -37621,38 +37809,43 @@
         ]
       },
       "PlatformOrganizationRequestsController_approve_Response": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "organizationId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "organizationId"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "organizationId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "organizationId"
-            ]
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
           }
+        },
+        "required": [
+          "organizationId"
         ]
+      },
+      "PlatformOrganizationRequestsController_list_Query": {
+        "type": "object",
+        "properties": {
+          "applicant": {
+            "type": "string"
+          }
+        }
       },
       "PlatformOrganizationRequestsController_list_Response": {
         "type": "array",
         "items": {
           "type": "object",
           "properties": {
+            "reason": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
             "slug": {
               "type": "string"
+            },
+            "priorRejections": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/PriorRejection"
+              }
             },
             "requestedById": {
               "type": "string"
@@ -37674,12 +37867,6 @@
                 "REJECTED"
               ],
               "type": "string"
-            },
-            "reason": {
-              "type": [
-                "null",
-                "string"
-              ]
             },
             "createdAt": {
               "type": "string",
@@ -37810,29 +37997,14 @@
         ]
       },
       "PlatformOrganizationRequestsController_reject_Response": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "organizationId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "organizationId"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "organizationId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "organizationId"
-            ]
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
           }
+        },
+        "required": [
+          "organizationId"
         ]
       },
       "PlatformOrganizationsController_create_Body": {
@@ -39139,10 +39311,6 @@
               "string"
             ]
           },
-          "attemptsUsedUp": {
-            "description": "`NOT_VERIFIED` with every try used up (`VERIFICATION_ATTEMPTS`): the person was told to email their\ndocuments with the organization's ID. A System Admin may approve or reject any `NOT_VERIFIED`\norganization by hand, with a reason, once its documents came by email (tries used up, or someone the\nlegal representative authorized).",
-            "type": "boolean"
-          },
           "check": {
             "description": "The latest check as Identity checks shows it; null before any attempt or certificate.",
             "anyOf": [
@@ -39193,7 +39361,6 @@
           }
         },
         "required": [
-          "attemptsUsedUp",
           "check",
           "history",
           "organizationId",
@@ -39207,6 +39374,18 @@
         "items": {
           "$ref": "#/components/schemas/PlatformVerification"
         }
+      },
+      "PlatformVerificationsController_nationalId_Response": {
+        "description": "`GET /v1/platform/verifications/:organizationId/national-id`: the full CCCD on file, for a System\nAdmin deciding the organization's application. Each look is in the organization's audit log.",
+        "type": "object",
+        "properties": {
+          "nationalId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nationalId"
+        ]
       },
       "PlatformVerificationsController_reject_Body": {
         "type": "object",
@@ -41940,6 +42119,53 @@
           "id",
           "persona",
           "status"
+        ]
+      },
+      "PriorRejection": {
+        "description": "An earlier application a System Admin rejected that shares the CCCD (compared by its lookup, never\ndecrypted) or the tax ID of the one read (`GET /v1/platform/organization-requests`).",
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "description": "The rejected application's request id.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "rejectedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "The System Admin's reason.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "matchedBy": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "NATIONAL_ID",
+                "TAX_ID"
+              ],
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "matchedBy",
+          "organizationId",
+          "organizationName",
+          "reason",
+          "rejectedAt",
+          "requestId"
         ]
       },
       "VoucherEndCopies": {
@@ -46182,6 +46408,51 @@
           "organizationName"
         ]
       },
+      "AccountNotification": {
+        "description": "One notification of the signed-in account.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "description": "Stable: the same event keeps its id.",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountNotificationKind"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "organizationSlug": {
+            "description": "The organization's slug, while the account can open it; null otherwise.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "occurredAt": {
+            "type": "string"
+          },
+          "reason": {
+            "description": "Only on `DOCUMENTS_RETURNED`: what to correct. Null otherwise.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "occurredAt",
+          "organizationId",
+          "organizationName",
+          "organizationSlug",
+          "reason"
+        ]
+      },
       "AuthorizationPapers": {
         "description": "A company's papers from someone its legal representative authorized, for a System Admin to check by\nhand: the business registration certificate, the authorization letter the representative signed\n(naming the person sending them), and both sides of that representative's CCCD. The person sending\nthem has verified their own identity by eKYC first. Accepting verifies the company with the\nrepresentative on file; rejecting returns it to `NOT_VERIFIED` with the reason, to send again.",
         "type": "object",
@@ -46403,7 +46674,7 @@
             "type": "string"
           },
           "attempt": {
-            "description": "The newest eKYC attempt, with its photos while they are kept. Null for a company whose certificate\nnamed an account holder verified before: only the certificate is to review.",
+            "description": "The organization's newest eKYC attempt. Null for a company sent by a person verified for another of\ntheir organizations: `photos` are then from that check.",
             "anyOf": [
               {
                 "$ref": "#/components/schemas/VerificationAttempt"
@@ -46515,7 +46786,7 @@
                         ]
                       },
                       "certificateRead": {
-                        "description": "What OctaP's OCR read from the certificate, to compare; null when it couldn't read it.",
+                        "description": "What OCR read from the certificate, on papers sent before 2026-12-21; null on newer ones.",
                         "anyOf": [
                           {
                             "type": "object",
@@ -46581,14 +46852,14 @@
             ]
           },
           "photos": {
-            "description": "Photo names to fetch from `.../photos/:name`: `front`, `back`, `frame-0`, `frame-1`, …",
+            "description": "Photo names to fetch from `.../photos/:name`, kept from the newest passed check (for a company, the\nperson's who sent the certificate, wherever they passed it): `front`, `back`,\n`frame-0`, `frame-1`, … (one face photo per liveness action). Empty when none is kept: a failed try's\nphotos never are, and kept ones go after `VERIFICATION_EVIDENCE_RETENTION_DAYS`.",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "actions": {
-            "description": "Actions of the liveness check, in the order of the `frame-N` photos.",
+            "description": "Actions of the liveness check the photos come from, in the order of the `frame-N` photos.",
             "type": "array",
             "items": {
               "type": "string"
@@ -46628,7 +46899,7 @@
         ]
       },
       "RegistrationCertificate": {
-        "description": "A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as read from it.\n`ACCEPTED` once it verified the company; `PENDING` and `REJECTED` only on ones sent for a System\nAdmin's review before 2026-12-19.",
+        "description": "A company's business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp), as sent: `PENDING`\nwhile a System Admin checks it (the organization `IN_REVIEW`), `ACCEPTED` once they verified the\ncompany with it, `REJECTED` when they sent it back (with `reason`): a corrected one can be sent.",
         "type": "object",
         "properties": {
           "status": {
@@ -46640,10 +46911,11 @@
             "type": "string"
           },
           "taxId": {
+            "description": "The company's tax ID, as applied with.",
             "type": "string"
           },
           "representativeName": {
-            "description": "The legal representative, as the certificate names them.",
+            "description": "The legal representative: the person who sent it, as eKYC read their card, or as an authorized\nperson typed them.",
             "type": "string"
           },
           "nationalIdLast4": {
