@@ -184,9 +184,9 @@ export interface ConsolePhone {
 
 /**
  * `POST /v1/console/organizations/:id/verification/challenge`: the actions to photograph, in order,
- * one photo each. Always `neutral` (look at the camera) first, then 3 of `turn_left`, `turn_right`,
- * `eyes_closed`, `smile`. Turns are the person's own left and right. Send `token` back with the
- * photos before `expiresAt`; it works once.
+ * one photo each. Always `neutral` (look at the camera) first, then `turn_left`, `turn_right` and
+ * `smile` in a random order (`eyes_closed` is no longer asked). Turns are the person's own left and
+ * right. Send `token` back with the photos before `expiresAt`; it works once.
  */
 export interface VerificationChallenge {
   challengeId: string;

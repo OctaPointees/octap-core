@@ -3179,7 +3179,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleFounderChangeController_personVerificationChallenge_Response": {
-    "description": "`POST /v1/console/organizations/:id/verification/challenge`: the actions to photograph, in order,\none photo each. Always `neutral` (look at the camera) first, then 3 of `turn_left`, `turn_right`,\n`eyes_closed`, `smile`. Turns are the person's own left and right. Send `token` back with the\nphotos before `expiresAt`; it works once.",
+    "description": "`POST /v1/console/organizations/:id/verification/challenge`: the actions to photograph, in order,\none photo each. Always `neutral` (look at the camera) first, then `turn_left`, `turn_right` and\n`smile` in a random order (`eyes_closed` is no longer asked). Turns are the person's own left and\nright. Send `token` back with the photos before `expiresAt`; it works once.",
     "type": "object",
     "properties": {
       "challengeId": {
@@ -6541,7 +6541,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleOnboardingController_verificationChallenge_Response": {
-    "description": "`POST /v1/console/organizations/:id/verification/challenge`: the actions to photograph, in order,\none photo each. Always `neutral` (look at the camera) first, then 3 of `turn_left`, `turn_right`,\n`eyes_closed`, `smile`. Turns are the person's own left and right. Send `token` back with the\nphotos before `expiresAt`; it works once.",
+    "description": "`POST /v1/console/organizations/:id/verification/challenge`: the actions to photograph, in order,\none photo each. Always `neutral` (look at the camera) first, then `turn_left`, `turn_right` and\n`smile` in a random order (`eyes_closed` is no longer asked). Turns are the person's own left and\nright. Send `token` back with the photos before `expiresAt`; it works once.",
     "type": "object",
     "properties": {
       "challengeId": {

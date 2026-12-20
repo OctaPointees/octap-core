@@ -17,8 +17,8 @@ onboarding and eKYC"). "What Core must do" below is what that does.
 ## How a verification works
 
 1. **Challenge.** Core asks for one (`POST /v1/liveness/challenges`) and shows the person its
-   actions: always `neutral` (look at the camera) first, then 3 of `turn_left`, `turn_right`,
-   `eyes_closed`, `smile` in a random order. The app takes one photo per action.
+   actions: always `neutral` (look at the camera) first, then `turn_left`, `turn_right` and
+   `smile` in a random order (`eyes_closed` is no longer asked). The app takes one photo per action.
 2. **Card.** The app photographs the front and the back of the CCCD.
 3. **Verify.** Core sends the challenge's token, the photos in the challenge's order, both sides of the
    card and what the person typed (`expectedNationalId`, `expectedFullName`) to

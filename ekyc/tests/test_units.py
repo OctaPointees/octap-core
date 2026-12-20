@@ -112,6 +112,7 @@ def test_normalise_name():
 def test_challenge_round_trip_and_tampering():
     issued = challenge.issue("k", 60, 3)
     assert issued["actions"][0] == challenge.NEUTRAL and len(issued["actions"]) == 4
+    assert sorted(issued["actions"][1:]) == ["smile", "turn_left", "turn_right"]
     assert challenge.verify("k", issued["token"])["id"] == issued["challengeId"]
     with pytest.raises(challenge.ChallengeError, match="challenge_invalid"):
         challenge.verify("other-key", issued["token"])

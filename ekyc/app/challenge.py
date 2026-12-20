@@ -15,7 +15,9 @@ import json
 import secrets
 import time
 
-ACTIONS = ("turn_left", "turn_right", "eyes_closed", "smile")
+# `eyes_closed` is no longer asked (2026-12-20): people found it awkward with a phone. A photo of it is
+# still checked, so a challenge issued before the change still verifies until it expires.
+ACTIONS = ("turn_left", "turn_right", "smile")
 NEUTRAL = "neutral"
 
 
