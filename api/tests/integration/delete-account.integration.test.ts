@@ -215,6 +215,24 @@ describe('scripts/delete-account.mjs', () => {
     await expect(client`delete from audit_log where organization_id = ${solo.id}`).rejects.toThrow(/append-only/);
   });
 
+  it('refuses an account whose email is also a member (end user) of an organization', async () => {
+    const { ana, other } = await scene();
+    const [shopper] = await db.insert(schema.customers).values({ email: 'Ana@Example.com' }).returning();
+    await db.insert(schema.organizationCustomers).values({ organizationId: other.id, customerId: shopper.id });
+    await expect(script.planAccountDeletion(client, 'ana@example.com')).rejects.toThrow(
+      /also a member \(end user\) of other/,
+    );
+    await expect(script.deleteAccount(client, 'ana@example.com')).rejects.toThrow(/nothing was deleted/);
+    expect(await count('system_users', client`id = ${ana.id}`)).toBe(1);
+    expect(await count('organizations')).toBe(3);
+
+    // A shopper of no organization is no one's member: the account can go.
+    await db.delete(schema.organizationCustomers);
+    await expect(script.planAccountDeletion(client, 'ana@example.com')).resolves.toMatchObject({
+      user: { email: 'ana@example.com' },
+    });
+  });
+
   it('refuses a System Admin and an unknown email', async () => {
     await user('admin@example.com', { systemRole: 'SYSTEM_ADMIN' });
     await expect(script.planAccountDeletion(client, 'admin@example.com')).rejects.toThrow(/SYSTEM_ADMIN/);

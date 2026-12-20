@@ -21,7 +21,8 @@
 //
 // What stays: records on Sui and Walrus (points, vouchers, sealed days' anchors), copies in an
 // Owner's own Google Drive, emails already sent, logs, and a shared organization's own records of
-// what the account did there. A System Admin account is refused.
+// what the account did there. Refused: a System Admin account, an email that is also a member (end
+// user) of any organization, and a database at another migration than SCHEMA_MIGRATION.
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { createInterface } from 'node:readline/promises';
@@ -199,6 +200,21 @@ export async function planAccountDeletion(sql, email) {
   if (!user) throw new Error(`No console account has the email ${email}`);
   if (user.systemRole !== 'SYSTEM_USER')
     throw new Error(`${user.email} is a ${user.systemRole}: this script never deletes one`);
+  // A member (end user) of any organization is refused: their points and history belong to that
+  // organization's program too, and the shopper side is not this script's to delete.
+  const memberOf = await sql`
+    SELECT DISTINCT o.slug
+    FROM customers c
+    JOIN organization_customers oc ON oc.customer_id = c.id
+    JOIN organizations o ON o.id = oc.organization_id
+    WHERE lower(c.email) = lower(${user.email})
+    ORDER BY o.slug
+  `;
+  if (memberOf.length > 0)
+    throw new Error(
+      `${user.email} is also a member (end user) of ${memberOf.map((org) => org.slug).join(', ')}: ` +
+        'this script never deletes one; nothing was deleted',
+    );
 
   const memberships = await sql`
     SELECT

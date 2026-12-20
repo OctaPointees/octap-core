@@ -693,6 +693,8 @@ Guards before anything is deleted:
   A database at any other migration is refused, so a table the script doesn't know can't be left
   half deleted. Deploy the matching image, or update the script.
 - **No System Admin.** A System Admin account is refused.
+- **No end user.** An email that is also a member (end user) of any organization is refused, with
+  the organizations named: the shopper side and their points stay that program's.
 - **Nothing missed.** `delete-account-coverage.integration.test.ts` fails CI when a migration adds a
   link to an account or organization the script doesn't list (`COVERAGE`), or moves past
   `SCHEMA_MIGRATION`.
