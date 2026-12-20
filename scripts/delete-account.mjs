@@ -71,6 +71,76 @@ export const NON_CASCADING = [
   'audit_log',
 ];
 
+/**
+ * How every link to an account or an organization that the database won't follow by itself is
+ * handled. api/tests/integration/delete-account-coverage.integration.test.ts reads the schema and
+ * fails when a table or column is added that isn't listed here, so this script is updated with it.
+ */
+export const COVERAGE = {
+  /** Foreign keys to `system_users` that would block deleting the account. */
+  accountBlockers: {
+    'evidence_drive_connections.connected_by_user_id': 'deleted: its Drive connections, in every organization',
+    'platform_announcements.created_by_id': 'refused: only a System Admin makes one, and one is never deleted',
+  },
+  /**
+   * Uuid columns with no foreign key. `account`: the account's own rows, deleted by its id.
+   * `organization`: an account id on an organization's record, which goes with the organization and
+   * stays as that organization's record when it is kept. `other`: not an account id.
+   */
+  unlinkedIds: {
+    'api_request_logs.request_id': 'other',
+    'assistant_chats.chat_id': 'other',
+    'assistant_chats.user_id': 'organization',
+    'assistant_turn_usage.request_id': 'other',
+    'assistant_turn_usage.user_id': 'organization',
+    'audit_log.actor_id': 'organization',
+    'audit_log.request_id': 'other',
+    'documents.user_id': 'account',
+    'founder_change_documents.uploaded_by_id': 'organization',
+    'identity_consents.user_id': 'organization',
+    'identity_data_alerts.actor_id': 'organization',
+    'identity_data_alerts.resolved_by_id': 'organization',
+    'loyalty_transactions.level_id': 'other',
+    'mcp_tool_calls.call_id': 'other',
+    'mcp_tool_calls.request_id': 'other',
+    'mcp_tool_calls.user_id': 'organization',
+    'membership_customer_levels.reversed_transaction_id': 'other',
+    'membership_level_changes.actor_id': 'organization',
+    'membership_level_changes.from_level_id': 'other',
+    'membership_level_changes.to_level_id': 'other',
+    'organization_authorization_papers.user_id': 'organization',
+    'organization_registration_certificates.reviewer_id': 'organization',
+    'organization_registration_certificates.user_id': 'organization',
+    'organization_verification_reviews.reviewer_id': 'organization',
+    'organization_verifications.user_id': 'organization',
+    'organizations.founding_owner_id': 'organization',
+    'program_rule_changes.change_request_id': 'other',
+    'unrecognised_activities.refund_transaction_id': 'other',
+    'unrecognised_activities.replacement_ownership_id': 'other',
+    'unrecognised_activities.taken_transaction_id': 'other',
+    'unrecognised_activities.voucher_ownership_id': 'other',
+    'voucher_ownerships.pending_operation_id': 'other',
+    'voucher_refund_policies.created_by_credential_id': 'other',
+    'voucher_refund_policies.created_by_user_id': 'organization',
+  },
+  /** Text columns holding an email or a phone number. */
+  contacts: {
+    'customers.email': "members': not a console account",
+    'evidence_drive_connections.account_email': 'deleted with its Drive connection',
+    'invitations.email': 'deleted: invitations sent to it',
+    'one_time_codes.destination': 'deleted: sign-in codes sent to its email or phone',
+    'organization_customers.phone_number': "members': not a console account",
+    'outbound_emails.to_address': 'deleted: emails addressed to it',
+    'system_users.email': 'deleted: the account',
+    'system_users.phone_number': 'deleted: the account',
+  },
+};
+
+/** The account's own rows in tables with no foreign key to it (`COVERAGE.unlinkedIds`, `account`). */
+const ACCOUNT_ROWS = Object.entries(COVERAGE.unlinkedIds)
+  .filter(([, handling]) => handling === 'account')
+  .map(([column]) => column.split('.'));
+
 /** Files kept outside Postgres, per bucket: the table and the column naming the object. */
 const FILES = {
   identity: [
@@ -176,6 +246,12 @@ export async function planAccountDeletion(sql, email) {
         WHERE connected_by_user_id = ${user.id} AND NOT (organization_id = ANY(${ids}::uuid[]))) AS "driveConnectionsElsewhere"
   `;
 
+  const accountRows = {};
+  for (const [table, column] of ACCOUNT_ROWS) {
+    const [{ count }] = await sql`SELECT count(*)::int AS count FROM ${sql(table)} WHERE ${sql(column)} = ${user.id}`;
+    if (count > 0) accountRows[table] = count;
+  }
+
   return {
     user: { id: user.id, email: user.email, fullName: user.fullName },
     deleteOrganizations: doomed.map(({ id, slug, name, status, otherMembers, rows }) => ({
@@ -187,7 +263,7 @@ export async function planAccountDeletion(sql, email) {
       rows,
     })),
     keepOrganizations: kept.map(({ id, slug, name, role, otherOwners }) => ({ id, slug, name, role, otherOwners })),
-    personal,
+    personal: { ...personal, accountRows },
     files: { identity: files.identity.length, exports: files.exports.length },
     fileKeys: files,
   };
@@ -238,6 +314,7 @@ export async function deleteAccount(sql, email, deps = {}) {
     await tx`DELETE FROM outbound_emails WHERE lower(to_address) = lower(${plan.user.email})`;
     // Its own Drive connection in a shared organization would block deleting the account.
     await tx`DELETE FROM evidence_drive_connections WHERE connected_by_user_id = ${userId}`;
+    for (const [table, column] of ACCOUNT_ROWS) await tx`DELETE FROM ${tx(table)} WHERE ${tx(column)} = ${userId}`;
 
     if (ids.length > 0) {
       for (const table of NON_CASCADING.filter((t) => t !== 'audit_log'))
@@ -279,7 +356,10 @@ export function formatPlan(plan) {
     `Also: ${p.invitationsToIt} invitation(s) to it, ${p.signInCodes} sign-in code(s), ${p.emailsToIt} email(s) to it` +
       (p.driveConnectionsElsewhere
         ? `, ${p.driveConnectionsElsewhere} Google Drive connection(s) in kept organizations`
-        : ''),
+        : '') +
+      Object.entries(p.accountRows ?? {})
+        .map(([table, count]) => `, ${table} ${count}`)
+        .join(''),
     `Stored files: ${plan.files.identity} identity file(s) deleted; ${plan.files.exports} export file(s), which the bucket removes within a day`,
     "Stays: records on Sui and Walrus, copies in an Owner's Google Drive, emails already sent, logs.",
   );

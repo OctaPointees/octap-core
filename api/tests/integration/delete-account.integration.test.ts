@@ -13,7 +13,13 @@ interface Plan {
   user: { id: string; email: string };
   deleteOrganizations: { id: string; slug: string; otherMembers: number; rows: Record<string, number> }[];
   keepOrganizations: { id: string; role: string; otherOwners: number }[];
-  personal: { invitationsToIt: number; signInCodes: number; emailsToIt: number; driveConnectionsElsewhere: number };
+  personal: {
+    invitationsToIt: number;
+    signInCodes: number;
+    emailsToIt: number;
+    driveConnectionsElsewhere: number;
+    accountRows: Record<string, number>;
+  };
   files: { identity: number; exports: number };
   fileKeys: { identity: string[]; exports: string[] };
 }
@@ -84,6 +90,8 @@ describe('scripts/delete-account.mjs', () => {
       values (${solo.id}, 'members', '{}', 'Asia/Ho_Chi_Minh', 'members.csv', 'READY', 2, 'exports/solo/members.csv')`;
     await client`insert into invitations (organization_id, invited_by_id, email, token, expires_at)
       values (${other.id}, ${cara.id}, 'ANA@example.com', 'token-1', now() + interval '1 day')`;
+    // A row of its own in a table with no foreign key to it.
+    await client`insert into documents (user_id, title) values (${ana.id}, 'Notes')`;
     await client`insert into one_time_codes (channel, destination, purpose, code_hash, expires_at)
       values ('SMS', '+84900000001', 'PHONE', 'h', now() + interval '5 minutes'), ('EMAIL', 'ben@example.com', 'X', 'h', now() + interval '5 minutes')`;
     return { ana, ben, cara, solo, shared, other };
@@ -107,7 +115,13 @@ describe('scripts/delete-account.mjs', () => {
       [shared.id, 'OWNER', 1],
       [other.id, 'BUSINESS_DEVELOPER', 1],
     ]);
-    expect(plan.personal).toEqual({ invitationsToIt: 1, signInCodes: 1, emailsToIt: 0, driveConnectionsElsewhere: 1 });
+    expect(plan.personal).toEqual({
+      invitationsToIt: 1,
+      signInCodes: 1,
+      emailsToIt: 0,
+      driveConnectionsElsewhere: 1,
+      accountRows: { documents: 1 },
+    });
     expect(script.formatPlan(plan)).toContain('Organization deleted: ');
     expect(await count('organizations')).toBe(3);
     expect(await count('system_users')).toBe(3);
@@ -147,6 +161,7 @@ describe('scripts/delete-account.mjs', () => {
     // What was sent to Ana goes; Ben's code stays.
     expect(await count('invitations')).toBe(0);
     expect(await count('one_time_codes')).toBe(1);
+    expect(await count('documents')).toBe(0);
 
     // audit_log is append-only again for everyone else.
     await expect(client`delete from audit_log where organization_id = ${shared.id}`).rejects.toThrow(/append-only/);

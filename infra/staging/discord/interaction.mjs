@@ -171,7 +171,10 @@ export function describePlan(plan, userId) {
     `• Also: ${p.invitationsToIt} invitation(s) to it, ${p.signInCodes} sign-in code(s), ${p.emailsToIt} email(s) to it` +
       (p.driveConnectionsElsewhere
         ? `, ${p.driveConnectionsElsewhere} Google Drive connection(s) in kept organizations`
-        : ''),
+        : '') +
+      Object.entries(p.accountRows ?? {})
+        .map(([table, count]) => `, ${table} ${count}`)
+        .join(''),
     `• Files: ${plan.files.identity} identity file(s); ${plan.files.exports} export(s), which expire within a day`,
     "Stays: records on Sui and Walrus, copies in an Owner's Google Drive, emails already sent, logs.",
   );
