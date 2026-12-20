@@ -46,6 +46,66 @@ def test_reads_the_tax_id_the_name_and_every_legal_representative():
     ]
 
 
+# The forms of Circular 68/2025/TT-BTC, in use since 1/7/2025.
+NEW_FORM = """
+GIẤY CHỨNG NHẬN ĐĂNG KÝ DOANH NGHIỆP
+CÔNG TY CỔ PHẦN
+Mã số doanh nghiệp: 0100109106
+Tên công ty viết bằng tiếng Việt: CÔNG TY CỔ PHẦN AN
+4. Người đại diện theo pháp luật của công ty
+Họ, chữ đệm và tên: NGUYỄN VĂN AN Giới tính: Nam
+Ngày, tháng, năm sinh: 02/01/1990 Quốc tịch: Việt Nam
+Số định danh cá nhân: 079200001234
+Chức danh: Giám đốc
+Địa chỉ liên lạc: 1 Lê Lợi, Phường Hoàn Kiếm
+Họ, chữ đệm và tên: TRẦN THỊ BÌNH Giới tính: Nữ
+Số định danh cá nhân: 079200005678
+"""
+
+
+def test_reads_the_form_in_use_since_july_2025():
+    both = [("NGUYỄN VĂN AN", "079200001234"), ("TRẦN THỊ BÌNH", "079200005678")]
+    for text in (
+        NEW_FORM,
+        NEW_FORM.replace("và tên:", "và tên (ghi bằng chữ in hoa):"),
+        NEW_FORM.replace("Họ, chữ đệm", "Ho chu dem"),
+    ):
+        reading = parse_certificate_text(text)
+        assert reading.tax_id == "0100109106"
+        assert [(r.full_name, r.national_id) for r in reading.representatives] == both
+
+
+def test_reads_an_id_or_a_birth_date_on_the_name_line():
+    heading = NEW_FORM.split("Họ, chữ đệm")[0]
+    for line in (
+        "Họ và tên: NGUYỄN VĂN AN Giới tính: Nam Số định danh cá nhân: 079200001234",
+        "Họ và tên: NGUYỄN VĂN AN Ngày sinh: 02/01/1990 Số định danh cá nhân: 079200001234",
+    ):
+        representatives = parse_certificate_text(heading + line).representatives
+        assert [(r.full_name, r.national_id) for r in representatives] == [("NGUYỄN VĂN AN", "079200001234")]
+
+
+def test_a_private_enterprise_is_represented_by_its_owner():
+    person = "Giới tính: Nam\nSố định danh cá nhân: 079200001234"
+    for label in ("Họ và tên", "Họ, chữ đệm và tên"):
+        text = f"""GIẤY CHỨNG NHẬN ĐĂNG KÝ DOANH NGHIỆP
+DOANH NGHIỆP TƯ NHÂN
+Mã số doanh nghiệp: 0100109106
+4. Chủ doanh nghiệp
+{label}: NGUYỄN VĂN AN {person}"""
+        reading = parse_certificate_text(text)
+        assert [(r.full_name, r.national_id) for r in reading.representatives] == [("NGUYỄN VĂN AN", "079200001234")]
+        # Any other company's owner is not its legal representative.
+        other = text.replace("DOANH NGHIỆP TƯ NHÂN", "CÔNG TY TNHH MỘT THÀNH VIÊN")
+        assert parse_certificate_text(other).representatives == []
+
+
+def test_an_old_nine_digit_id_is_left_empty():
+    text = CERTIFICATE.replace("079 200 001 234", "012345678")
+    first = parse_certificate_text(text).representatives[0]
+    assert (first.full_name, first.national_id) == ("NGUYỄN VĂN AN", None)
+
+
 def test_fixes_ocr_letter_for_digit_mixups_in_numbers():
     text = CERTIFICATE.replace("0100109106", "O1OO1O91O6").replace("079200005678", "O792OOOO5678")
     reading = parse_certificate_text(text)

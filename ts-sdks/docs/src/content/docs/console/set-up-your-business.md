@@ -33,7 +33,7 @@ Open the organization and click **Verify organization**.
 **Company**: verified by one of its legal representatives, with their own account, in two steps.
 
 1. **Your identity**: type your own CCCD number, tick **The CCCD is mine.**, then the CCCD photos and the camera check, as above.
-2. **Business registration certificate**: upload it (PDF or photo, up to 10 MB) and click **Send the certificate**. Nothing is typed: OctaP reads it, checks that its tax ID is this company's and that it lists you as a legal representative, with your CCCD. If it does, the company is verified at once.
+2. **Business registration certificate**: upload it (PDF or photo, up to 10 MB) and click **Send the certificate**. Nothing is typed: OctaP reads it, checks that its tax ID is this company's and that it lists you as a legal representative, with your CCCD. If it does, the company is verified at once. If it names you without your 12-digit CCCD (an older certificate with a 9-digit CMND), an OctaP admin checks it by hand: this uses no try. A private enterprise is verified by its owner.
 
 The check asks for your consent first; you can withdraw it later on the same page. If your identity was verified before, a new household of yours is verified at once, and a company goes straight to its certificate.
 
@@ -66,7 +66,7 @@ When the 5 tries are used up, email your CCCD, and for a company the business re
 | Status | Meaning |
 | --- | --- |
 | **Not verified** | Not verified yet. A failed try shows the reason, what to do, and the tries left. With none left, OctaP decides by hand from the papers you email. Rejected authorization papers show the reason here. |
-| In review | OctaP checks it by hand: an authorized person’s papers, or the checks passed but another OctaP account already holds this tax ID or CCCD. |
+| In review | OctaP checks it by hand: an authorized person’s papers, a certificate without your CCCD, or the checks passed but another OctaP account already holds this tax ID or CCCD. |
 | **Verified** | Ready to use. You are the Owner. |
 | Not accepted | OctaP rejected it. This is final. |
 
