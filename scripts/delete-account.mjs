@@ -72,6 +72,27 @@ export const NON_CASCADING = [
 ];
 
 /**
+ * The last migration this script (and COVERAGE below) was checked against: its tag and its time in
+ * api/db/postgres/migrations/meta/_journal.json. A database at any other migration is refused before
+ * anything is read or deleted, since a table this script doesn't know could be left half deleted.
+ * The coverage test fails until this matches the newest migration, so a new one means checking
+ * COVERAGE again and moving this with it.
+ */
+export const SCHEMA_MIGRATION = { tag: '0102_retier_plans', when: 1797711658581 };
+
+/** Refuses a database whose latest migration isn't `expected`. */
+export async function assertSchemaMigration(sql, expected = SCHEMA_MIGRATION) {
+  const [latest] = await sql`
+    SELECT created_at::bigint::text AS "when" FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1
+  `;
+  if (latest?.when !== String(expected.when))
+    throw new Error(
+      `The database's latest migration (${latest?.when ?? 'none'}) isn't the one this script was checked ` +
+        `against (${expected.tag}, ${expected.when}). Deploy the matching image, or update the script; nothing was deleted.`,
+    );
+}
+
+/**
  * How every link to an account or an organization that the database won't follow by itself is
  * handled. api/tests/integration/delete-account-coverage.integration.test.ts reads the schema and
  * fails when a table or column is added that isn't listed here, so this script is updated with it.
@@ -169,6 +190,7 @@ async function organizationTables(sql) {
  * there is no such account, or it is a System Admin.
  */
 export async function planAccountDeletion(sql, email) {
+  await assertSchemaMigration(sql);
   const [user] = await sql`
     SELECT id, email, full_name AS "fullName", phone_number AS "phoneNumber", system_role AS "systemRole"
     FROM system_users

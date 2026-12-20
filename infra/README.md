@@ -686,7 +686,18 @@ Anyone in the server may run it (Khánh, 2026-12-20); staging must be running.
    Only the asker can press it, within 15 minutes, and the preview is replaced by the outcome.
    **Cancel** deletes nothing.
 
-A System Admin account is refused. The Lambda logs who deleted which account and which organizations
+Guards before anything is deleted:
+
+- **Preview, then confirm.** Nothing goes until Delete is pressed after the preview.
+- **Same schema.** The script names the last migration it was checked against (`SCHEMA_MIGRATION`).
+  A database at any other migration is refused, so a table the script doesn't know can't be left
+  half deleted. Deploy the matching image, or update the script.
+- **No System Admin.** A System Admin account is refused.
+- **Nothing missed.** `delete-account-coverage.integration.test.ts` fails CI when a migration adds a
+  link to an account or organization the script doesn't list (`COVERAGE`), or moves past
+  `SCHEMA_MIGRATION`.
+
+The Lambda logs who deleted which account and which organizations
 (`discord_done`, `step: delete`). The same script runs locally:
 `node --env-file=.env scripts/delete-account.mjs --email you@example.com` (preview), then `--yes`.
 

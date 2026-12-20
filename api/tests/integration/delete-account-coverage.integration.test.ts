@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type postgres from 'postgres';
 import { connectTestDb } from './support/db.js';
@@ -10,6 +11,8 @@ const scriptUrl = pathToFileURL(fileURLToPath(new URL('../../../scripts/delete-a
 
 type Handling = 'account' | 'organization' | 'other';
 interface Script {
+  SCHEMA_MIGRATION: { tag: string; when: number };
+  assertSchemaMigration(sql: postgres.Sql, expected?: { tag: string; when: number }): Promise<void>;
   NON_CASCADING: string[];
   COVERAGE: {
     accountBlockers: Record<string, string>;
@@ -42,6 +45,19 @@ describe('what scripts/delete-account.mjs covers', () => {
     ).map((row) => row.name);
 
   const sorted = (values: Iterable<string>) => [...values].sort();
+
+  it('was checked against the newest migration, and refuses a database at any other', async () => {
+    const journal = JSON.parse(
+      readFileSync(new URL('../../db/postgres/migrations/meta/_journal.json', import.meta.url), 'utf8'),
+    ) as { entries: { tag: string; when: number }[] };
+    const newest = journal.entries.at(-1)!;
+    // A new migration: check COVERAGE (the tests below do) and move SCHEMA_MIGRATION to it.
+    expect(script.SCHEMA_MIGRATION).toEqual({ tag: newest.tag, when: newest.when });
+    await expect(script.assertSchemaMigration(client)).resolves.toBeUndefined();
+    await expect(script.assertSchemaMigration(client, { tag: '0101_older', when: newest.when - 1 })).rejects.toThrow(
+      /nothing was deleted/,
+    );
+  });
 
   it('empties exactly the tables whose link to an organization would block deleting it', async () => {
     const tables = (await blockingKeys('organizations')).map((name) => name.split('.')[0]);
