@@ -110,10 +110,32 @@ variable "sepay_bank_code" {
 
 variable "smtp_user" {
   description = <<-EOT
-    The Gmail address Core sends email from over SMTP (smtp.gmail.com:587), with an App Password as
-    the SMTP_PASSWORD secret. Not secret. Empty keeps email off: codes stay test messages and
-    invitations are shared by link. Email also needs SMTP_PASSWORD, and OUTBOUND_EMAIL_KEY for
-    invitations, in api_feature_secrets and worker_feature_secrets.
+    The SMTP login Core sends email with: a Gmail address (with an App Password as the SMTP_PASSWORD
+    secret), or a provider's user such as Resend's "resend" (with its API key as SMTP_PASSWORD).
+    Not secret. Empty keeps email off: codes stay test messages and invitations are shared by link.
+    Email also needs SMTP_PASSWORD, and OUTBOUND_EMAIL_KEY for invitations, in api_feature_secrets
+    and worker_feature_secrets.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "smtp_host" {
+  description = "The SMTP server, e.g. smtp.resend.com. Default Gmail's."
+  type        = string
+  default     = "smtp.gmail.com"
+}
+
+variable "smtp_port" {
+  description = "The SMTP port (STARTTLS on 587)."
+  type        = string
+  default     = "587"
+}
+
+variable "mail_from" {
+  description = <<-EOT
+    The sender, like "OctaP <no-reply@octap.biz>": with a provider such as Resend, an address on a
+    domain verified there. Empty uses smtp_user (a Gmail address).
   EOT
   type        = string
   default     = ""
@@ -123,8 +145,8 @@ variable "support_email" {
   description = <<-EOT
     Where a business writes when it thinks OctaP's suspension of it is a mistake (OCT-439): Core's
     OCTAP_SUPPORT_EMAIL, shown on the console banner, in the suspension webhooks and in the Owner's
-    email. Not secret. Empty falls back to smtp_user, the address those emails come from; with both
-    empty, the team is told to contact OctaP.
+    email. Not secret. Empty falls back to smtp_user when that is an email address (Gmail); otherwise,
+    or with both empty, the team is told to contact OctaP.
   EOT
   type        = string
   default     = ""

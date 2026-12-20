@@ -406,24 +406,36 @@ Then add `OTP_CODE_KEY` to `api_feature_secrets` and apply: Terraform then also 
 new customer can't finish signing up. Changing the key only makes the codes already sent stop
 working. Core refuses mock delivery on mainnet.
 
-## Email (Gmail SMTP)
+## Email (SMTP: Resend, or Gmail)
 
-Core sends email through a Gmail account: email codes (the budget cap raise) within the request,
-and invitation emails through a queue the worker retries. Turn on 2-Step Verification on that Google
-account, create an App Password (Google Account, Security, App passwords), then store it, and a key
-for the queue (an invitation's link is a one-time secret, kept encrypted until sent):
+Core sends email over SMTP: email codes within the request, and invitation emails through a queue
+the worker retries. Staging uses Resend since 2026-12-20, sending as `no-reply@octap.biz` (the domain
+must be verified in Resend). Store the SMTP password, and a key for the queue (an invitation's link is
+a one-time secret, kept encrypted until sent):
 
 ```sh
-aws secretsmanager put-secret-value --secret-id octap-staging/SMTP_PASSWORD --secret-string '<the 16-letter app password>'
+aws secretsmanager put-secret-value --secret-id octap-staging/SMTP_PASSWORD --secret-string '<the Resend API key, or a Gmail App Password>'
 aws secretsmanager put-secret-value --secret-id octap-staging/OUTBOUND_EMAIL_KEY --secret-string "$(openssl rand -base64 32)"
 ```
 
-Set `smtp_user` in `terraform.tfvars` to the Gmail address, add `SMTP_PASSWORD` and
-`OUTBOUND_EMAIL_KEY` to both `api_feature_secrets` and `worker_feature_secrets`, and apply.
-Terraform sets `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER`, `MAIL_FROM`, and on the API
-`BUSINESS_CONSOLE_URL` (the links) and `OTP_DELIVERY=smtp`: email codes are emailed, SMS codes are
-still test messages, and the internal-otp site lists both (emailed ones marked as sent). A personal Gmail account sends about 500 emails a day, and its mail can land in
-Spam.
+In `terraform.tfvars`:
+
+```hcl
+# Resend
+smtp_host     = "smtp.resend.com"
+smtp_user     = "resend"
+mail_from     = "OctaP <no-reply@octap.biz>"
+support_email = "<where suspended businesses write>"
+# Gmail instead: smtp_user = the Gmail address (2-Step Verification and an App Password); smtp_host
+# and mail_from keep their defaults.
+```
+
+Add `SMTP_PASSWORD` and `OUTBOUND_EMAIL_KEY` to both `api_feature_secrets` and
+`worker_feature_secrets`, and apply. Terraform sets `SMTP_HOST`, `SMTP_PORT` (`smtp_port`, default
+587), `SMTP_USER`, `MAIL_FROM`, and on the API `BUSINESS_CONSOLE_URL` (the links) and
+`OTP_DELIVERY=smtp`: email codes are emailed, SMS codes are still test messages, and the internal-otp
+site lists both (emailed ones marked as sent). A personal Gmail account sends about 500 emails a day,
+and its mail can land in Spam.
 
 ## The eKYC service (ekyc/)
 
