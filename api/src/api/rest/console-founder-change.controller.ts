@@ -19,6 +19,7 @@ import {
   FOUNDER_CHANGE_MAX_DOCUMENT_BYTES,
   type FounderChange,
   type PersonVerification,
+  type VerificationCardCheck,
   type VerificationChallenge,
 } from '@octap/contracts';
 import { Public } from '#infra/auth/public.decorator.js';
@@ -146,6 +147,45 @@ export class ConsoleFounderChangeController {
   ): Promise<VerificationChallenge> {
     return this.founderChanges.personChallenge(
       request.consoleIdentity.user.id,
+      (body ?? {}) as unknown as Record<string, unknown>,
+    );
+  }
+
+  /**
+   * The CCCD photos of the person's own check read alone, before the liveness check, once they agreed to
+   * the biometric check (`consentVersion`), so photos that would send it to review are taken again
+   * first. Uses no try and keeps nothing; limited to a few an hour.
+   */
+  @Post('me/verification/card-check')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'front', maxCount: 1 },
+        { name: 'back', maxCount: 1 },
+      ],
+      { limits: { fileSize: MAX_PHOTO_BYTES, files: 2, fields: 5 } },
+    ),
+  )
+  @Multipart([
+    {
+      name: 'consentVersion',
+      kind: 'text',
+      required: true,
+      description: 'The wording version of the biometric-check consent the person was shown',
+    },
+    { name: 'front', kind: 'file', required: true, description: 'The front of the CCCD' },
+    { name: 'back', kind: 'file', required: true, description: 'The back of the CCCD' },
+  ])
+  personCardCheck(
+    @Req() request: ConsoleRequest,
+    @UploadedFiles() files: VerificationUploads | undefined,
+    @Body() body: PersonVerificationChallengeBodyDto,
+  ): Promise<VerificationCardCheck> {
+    return this.founderChanges.personCardCheck(
+      request.consoleIdentity.user.id,
+      files,
       (body ?? {}) as unknown as Record<string, unknown>,
     );
   }

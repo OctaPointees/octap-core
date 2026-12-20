@@ -19671,6 +19671,82 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/console/organizations/{organizationId}/verification/card-check": {
+      "post": {
+        "operationId": "ConsoleOnboardingController_checkCard",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleOnboardingController_checkCard_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Onboarding"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "front",
+                  "back"
+                ],
+                "properties": {
+                  "front": {
+                    "description": "The front of the CCCD",
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "back": {
+                    "description": "The back of the CCCD",
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/console/organizations/{organizationId}/verification/attempts": {
       "post": {
         "operationId": "ConsoleOnboardingController_submitVerification",
@@ -20524,6 +20600,78 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ConsoleFounderChangeController_personVerificationChallenge_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/me/verification/card-check": {
+      "post": {
+        "operationId": "ConsoleFounderChangeController_personCardCheck",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleFounderChangeController_personCardCheck_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Founder Change"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "consentVersion",
+                  "front",
+                  "back"
+                ],
+                "properties": {
+                  "consentVersion": {
+                    "description": "The wording version of the biometric-check consent the person was shown",
+                    "type": "string"
+                  },
+                  "front": {
+                    "description": "The front of the CCCD",
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "back": {
+                    "description": "The back of the CCCD",
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
               }
             }
           }
@@ -24532,6 +24680,37 @@
         "$ref": "#/components/schemas/FounderChange",
         "description": "A request to change the organization's founder (`GET /v1/console/organizations/:id/founder-change`):\nthe newest one, or none. Ownership isn't handed over: the new founder is already an Owner, and the\nold one stays an Owner."
       },
+      "ConsoleFounderChangeController_personCardCheck_Body": {
+        "type": "object",
+        "properties": {
+          "consentVersion": {
+            "description": "The consent wording version the person agreed to (`IDENTITY_CONSENT_VERSION`).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consentVersion"
+        ]
+      },
+      "ConsoleFounderChangeController_personCardCheck_Response": {
+        "description": "The CCCD photos read alone, before the liveness check (`POST .../verification/card-check`), so photos\nthat would send the attempt to review are taken again first. Uses no try and keeps nothing.\n`readable` false: `issues` lists the card's own reasons (`id_unreadable`, `id_read_by_ocr_only`,\n`id_sources_disagree`, `id_expired`, `portrait_not_found`), then, unless it expired, hints why:\n`blurry`, `glare` (a reflection), `rotated` (taken sideways).",
+        "type": "object",
+        "properties": {
+          "readable": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "issues",
+          "readable"
+        ]
+      },
       "ConsoleFounderChangeController_personVerificationChallenge_Body": {
         "type": "object",
         "properties": {
@@ -26930,6 +27109,25 @@
         },
         "required": [
           "ok"
+        ]
+      },
+      "ConsoleOnboardingController_checkCard_Response": {
+        "description": "The CCCD photos read alone, before the liveness check (`POST .../verification/card-check`), so photos\nthat would send the attempt to review are taken again first. Uses no try and keeps nothing.\n`readable` false: `issues` lists the card's own reasons (`id_unreadable`, `id_read_by_ocr_only`,\n`id_sources_disagree`, `id_expired`, `portrait_not_found`), then, unless it expired, hints why:\n`blurry`, `glare` (a reflection), `rotated` (taken sideways).",
+        "type": "object",
+        "properties": {
+          "readable": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "issues",
+          "readable"
         ]
       },
       "ConsoleOnboardingController_onboardingStep_Body": {

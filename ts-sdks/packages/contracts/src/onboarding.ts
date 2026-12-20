@@ -195,6 +195,18 @@ export interface VerificationChallenge {
   token: string;
 }
 
+/**
+ * The CCCD photos read alone, before the liveness check (`POST .../verification/card-check`), so photos
+ * that would send the attempt to review are taken again first. Uses no try and keeps nothing.
+ * `readable` false: `issues` lists the card's own reasons (`id_unreadable`, `id_read_by_ocr_only`,
+ * `id_sources_disagree`, `id_expired`, `portrait_not_found`), then, unless it expired, hints why:
+ * `blurry`, `glare` (a reflection), `rotated` (taken sideways).
+ */
+export interface VerificationCardCheck {
+  readable: boolean;
+  issues: string[];
+}
+
 /** The card as the eKYC service read it. Never the full CCCD number or the address. */
 export interface VerificationIdCard {
   nationalIdLast4: string | null;

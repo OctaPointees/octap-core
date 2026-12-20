@@ -277,6 +277,14 @@ The steps of the check:
   `VERIFICATION_ATTEMPTS`: every attempt plus a restart each) an hour; past it a 429. Each start asks
   the eKYC service for a challenge, and a submission it refuses spends one without counting as an
   attempt, so without the limit one account could keep the face models busy.
+- `POST /v1/console/organizations/:id/verification/card-check` (multipart: `front`, `back`): the CCCD
+  photos read alone by the eKYC service (`/v1/id-cards/read`), before the challenge, so photos that would
+  send the attempt to review are taken again first. Answers `{ readable, issues }`: the card's own reasons
+  (`id_unreadable`, `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired`, `portrait_not_found`),
+  then hints why (`blurry`, `glare`, `rotated`). Same access and consent as a challenge; uses no try,
+  keeps nothing; `CARD_CHECKS_PER_HOUR` (20) a person, then a 429. The person's own check (founder
+  change) has `POST /v1/console/me/verification/card-check`, with `consentVersion`. Core waits up to 120 s
+  for the eKYC service: a card it can't read runs every fallback, and it serves one request at a time.
 - `POST /v1/console/organizations/:id/verification/attempts` (multipart: `token`, `front`, `back`, `frames` in
   the challenge's order, `mirrored`, and `nationalId` for a household with no CCCD on file): Core
   checks access and that the typed CCCD is not another account's, then takes the challenge, and

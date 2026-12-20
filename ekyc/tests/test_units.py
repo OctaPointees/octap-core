@@ -4,15 +4,28 @@ from __future__ import annotations
 
 import time
 
+import numpy as np
 import pytest
 
 from app import challenge
 from app.antispoof import scaled_box
 from app.config import load_settings
-from app.idcard import IdCardData, check_digit, combine, find_mrz_lines, parse_front_text, parse_mrz, parse_qr_text
+from app.idcard import (
+    IdCardData,
+    IdCardResult,
+    check_digit,
+    combine,
+    find_mrz_lines,
+    mrz_name_agrees,
+    mrz_name_of,
+    parse_front_text,
+    parse_mrz,
+    parse_qr_text,
+)
+from app.images import glare_share
 from app.landmarks import FaceShape
 from app.names import normalise_name
-from app.pipeline import action_performed, card_reasons, decide
+from app.pipeline import action_performed, card_reasons, decide, mirrored_camera
 
 # A made-up card: ID 001099012345, born 1999-01-02, expires 2039-01-02.
 NATIONAL_ID = "001099012345"
@@ -105,6 +118,48 @@ def test_combine_prefers_qr_and_flags_disagreements():
     assert result.conflicts == ["nationalId"]
 
 
+def test_parse_mrz_drops_fillers_read_as_letters():
+    for line3 in ("NGUYEN<<VAN<AN<<<<K<<<<<<<<<<", "NGUYEN<<VAN<ANKKKK<<<<<<<<<<<<", "NGUYEN<<VAN<AN<<KKERKRKK<<<<<<"):
+        lines = td1_lines()
+        lines[2] = line3
+        assert parse_mrz(lines).full_name == "NGUYEN VAN AN", line3
+
+
+def test_mrz_name_of_cuts_to_the_line():
+    assert mrz_name_of("Nguyễn Văn An") == "NGUYEN VAN AN"
+    # TON<<NU<HOANG<PHUONG<THAO<NGUYEN is 32 characters: the line keeps 30.
+    assert mrz_name_of("Tôn Nữ Hoàng Phương Thảo Nguyên") == "TON NU HOANG PHUONG THAO NGUY"
+
+
+@pytest.mark.parametrize(
+    ("mrz", "agrees"),
+    [
+        ("MAI NGUYEN DUY KHANH", True),
+        ("MAI NGUYEN DUY KMANH", True),  # one letter misread
+        ("MAIKKNGUYEN DUY KHANH", True),  # the `<<` read as letters
+        ("MAINGUYEN DUYKHANH", True),  # words merged at the fillers
+        ("MAI NGUYEN DUY", False),  # a name left out
+        ("TRAN THI BINH", False),
+    ],
+)
+def test_mrz_name_agrees_allows_ocr_slips_only(mrz, agrees):
+    assert mrz_name_agrees("Mai Nguyễn Duy Khánh", mrz) is agrees
+
+
+def test_mrz_name_agrees_with_a_name_cut_to_fit():
+    assert mrz_name_agrees("Tôn Nữ Hoàng Phương Thảo Nguyên", "TON NU HOANG PHUONG THAO NGUY")
+
+
+def test_combine_takes_an_mrz_name_slip_for_no_disagreement():
+    qr = IdCardData(national_id=NATIONAL_ID, full_name="Nguyễn Văn An", date_of_birth="1999-01-02")
+    slipped = IdCardData(national_id=NATIONAL_ID, full_name="NGUYEN VAM AN", date_of_birth="1999-01-02")
+    other = IdCardData(national_id=NATIONAL_ID, full_name="TRAN THI BINH", date_of_birth="1999-01-02")
+    assert combine(qr, slipped, None).conflicts == []
+    assert combine(qr, other, None).conflicts == ["fullName"]
+    assert combine(qr, slipped, None).name_source == "qr"
+    assert combine(None, slipped, None).name_source == "mrz"
+
+
 def test_normalise_name():
     assert normalise_name("  Nguyễn Văn  Đức ") == "NGUYEN VAN DUC"
 
@@ -149,6 +204,45 @@ def test_card_reasons_and_decision():
     assert decide([]) == "passed"
     assert decide(["name_mismatch"]) == "review"
     assert decide(["name_mismatch", "face_mismatch"]) == "failed"
+
+
+def test_card_reasons_compare_an_mrz_name_with_allowance():
+    card = IdCardResult(
+        data=IdCardData(national_id=NATIONAL_ID, full_name="NGUYEN VAM AN"), sources=["mrz"], name_source="mrz"
+    )
+    assert card_reasons(card, NATIONAL_ID, "Nguyễn Văn An") == []
+    assert card_reasons(card, NATIONAL_ID, "Trần Thị Bình") == ["name_mismatch"]
+
+
+LEFT, RIGHT = FaceShape(yaw=0.35, eyes_closed=0.0, smile=0.0), FaceShape(yaw=-0.35, eyes_closed=0.0, smile=0.0)
+FRONT, SMILE = FaceShape(yaw=0.0, eyes_closed=0.0, smile=0.0), FaceShape(yaw=0.0, eyes_closed=0.0, smile=0.8)
+ACTIONS = ["neutral", "turn_left", "smile", "turn_right"]
+
+
+def test_mirrored_camera_when_every_turn_shows_the_other_way():
+    s = load_settings()
+    assert mirrored_camera(ACTIONS, [FRONT, RIGHT, SMILE, LEFT], s)
+
+
+@pytest.mark.parametrize(
+    ("actions", "shapes"),
+    [
+        (ACTIONS, [FRONT, LEFT, SMILE, RIGHT]),  # done as asked: nothing to excuse
+        (ACTIONS, [FRONT, RIGHT, SMILE, RIGHT]),  # the same way twice
+        (ACTIONS, [FRONT, RIGHT, FRONT, LEFT]),  # the smile not done
+        (ACTIONS, [FRONT, RIGHT, SMILE, None]),  # a frame without a face
+        (["neutral", "turn_left", "smile"], [FRONT, RIGHT, SMILE]),  # one turn: its direction must count
+    ],
+)
+def test_not_a_mirrored_camera(actions, shapes):
+    assert not mirrored_camera(actions, shapes, load_settings())
+
+
+def test_glare_share():
+    image = np.full((100, 100, 3), 120, dtype=np.uint8)
+    assert glare_share(image) == 0.0
+    image[:10, :10] = 255
+    assert glare_share(image) == pytest.approx(0.01)
 
 
 def test_scaled_box_stays_inside_the_image():

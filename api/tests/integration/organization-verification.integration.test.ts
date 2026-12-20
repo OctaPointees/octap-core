@@ -9,8 +9,14 @@ import {
 import type { Test } from 'supertest';
 import { createTestApp } from './support/app.js';
 import { resetDb, schema, seedCredential, seedLicensePlans, seedOrganization } from './support/db.js';
-import { EkycClient, type CertificateReading, type EkycVerification } from '#infra/clients/ekyc/ekyc.client.js';
+import {
+  EkycClient,
+  type CertificateReading,
+  type EkycCardReading,
+  type EkycVerification,
+} from '#infra/clients/ekyc/ekyc.client.js';
 import { VerificationEvidenceRetentionWorker } from '#domain/identity/verification-evidence-retention.worker.js';
+import { CARD_CHECKS_PER_HOUR } from '#domain/identity/organization-verification.service.js';
 import {
   OrganizationVerificationsRepository,
   packPhotos,
@@ -63,8 +69,15 @@ describe('organization onboarding: phone, limits and eKYC', () => {
   /** What the eKYC service reads from the next certificate (`uploadCertificate` sets it); null: nothing. */
   let nextReading: CertificateReading | null = null;
   let certificateReads = 0;
+  /** What the eKYC service says of the next CCCD photos checked alone; readable unless a test sets it. */
+  let nextCard: EkycCardReading | null = null;
+  let cardReads = 0;
   const unreadable: CertificateReading = { isCertificate: false, taxId: null, companyName: null, representatives: [] };
   const ekyc = {
+    readCard: async () => {
+      cardReads += 1;
+      return nextCard ?? { readable: true, issues: [] };
+    },
     readCertificate: async () => {
       certificateReads += 1;
       return nextReading ?? unreadable;
@@ -157,6 +170,8 @@ describe('organization onboarding: phone, limits and eKYC', () => {
     sent.length = 0;
     nextReading = null;
     certificateReads = 0;
+    nextCard = null;
+    cardReads = 0;
     objects.clear();
     bucket.configured = false;
     ids = {};
@@ -1017,6 +1032,38 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       const elsewhere = (await challenge(otherOrg).expect(201)).body.token as string;
       await submit(orgId, elsewhere).expect(400);
       await submit(orgId, mine).expect(201);
+    });
+
+    it('checks the CCCD photos alone before the liveness check, using no try, a few times an hour', async () => {
+      const orgId = await organizationOf((await apply(household('card')).expect(201)).body.id);
+      const check = (actor = 'applicant', back = true) => {
+        const req = ctx
+          .http()
+          .post(`/v1/console/organizations/${orgId}/verification/card-check`)
+          .set('Authorization', bearer(actor))
+          .attach('front', png('front'), { filename: 'front.png', contentType: 'image/png' });
+        return back ? req.attach('back', png('back'), { filename: 'back.png', contentType: 'image/png' }) : req;
+      };
+      // Only once the person agreed to the check, like the challenge, and only the person who may verify.
+      await check().expect(409);
+      await consents(orgId);
+      await check('stranger').expect(403);
+      await check('applicant', false).expect(400);
+      expect(cardReads).toBe(0);
+
+      expect((await check().expect(200)).body).toEqual({ readable: true, issues: [] });
+      nextCard = { readable: false, issues: ['id_unreadable', 'blurry', 'rotated'] };
+      expect((await check().expect(200)).body).toEqual(nextCard);
+      const state = await ctx
+        .http()
+        .get(`/v1/console/organizations/${orgId}/verification`)
+        .set('Authorization', bearer('applicant'))
+        .expect(200);
+      expect(state.body).toMatchObject({ attemptsLeft: VERIFICATION_ATTEMPTS, latest: null });
+
+      for (let done = 2; done < CARD_CHECKS_PER_HOUR; done += 1) await check().expect(200);
+      await check().expect(429);
+      expect(cardReads).toBe(CARD_CHECKS_PER_HOUR);
     });
 
     it('counts an unsure check as a failed try: no photo kept, nothing for a System Admin', async () => {

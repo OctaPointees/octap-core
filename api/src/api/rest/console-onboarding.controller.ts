@@ -29,6 +29,7 @@ import type {
   RegisteredBusiness,
   ApplicationCheck,
   SentPhoneCode,
+  VerificationCardCheck,
   VerificationChallenge,
   IdentityAccessReport,
   IdentityDataAlert,
@@ -283,6 +284,34 @@ export class ConsoleOnboardingController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
   ): Promise<VerificationChallenge> {
     return this.verification.challenge(request.consoleIdentity.user.id, orgId);
+  }
+
+  /**
+   * The CCCD photos read alone, before the liveness check, so photos that would send the attempt to
+   * review are taken again first. Uses no try and keeps nothing; limited to a few an hour.
+   */
+  @Post('organizations/:organizationId/verification/card-check')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'front', maxCount: 1 },
+        { name: 'back', maxCount: 1 },
+      ],
+      { limits: { fileSize: MAX_PHOTO_BYTES, files: 2, fields: 5 } },
+    ),
+  )
+  @Multipart([
+    { name: 'front', kind: 'file', required: true, description: 'The front of the CCCD' },
+    { name: 'back', kind: 'file', required: true, description: 'The back of the CCCD' },
+  ])
+  checkCard(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @UploadedFiles() files: VerificationUploads | undefined,
+  ): Promise<VerificationCardCheck> {
+    return this.verification.checkCard(request.consoleIdentity.user.id, orgId, files);
   }
 
   /**
