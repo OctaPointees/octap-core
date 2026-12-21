@@ -5,7 +5,7 @@ Loyalty points for an organization's end users.
 - `credits.service.ts`: balance snapshot and transaction history.
 - `earn.service.ts`: earn points, idempotent on `idempotencyKey`; a changed request under a used key is a 409.
 - `pos-redemption.service.ts`: shared customer-signed on-chain redemption lifecycle for POS and paid voucher claims. Reserve points first, sponsor bytes, obtain the customer's signature and finalize. Rewards reserves its stock/ownership and points atomically before calling the shared sponsorship method. Only a chain verdict activates a paid voucher and debits the confirmed projection.
-Unsigned POS/voucher holds are released after 30 minutes on the next balance read or POS reserve; voucher claims also have worker recovery. Cleanup cancels reserved coupons and returns stock in the same transaction. Holds with a submitted digest are left to chain reconciliation.
+Unsigned POS/voucher holds are released after 30 minutes, by the reconciler's next pass (about a minute) or sooner on the member's next balance read or POS reserve. Cleanup cancels reserved coupons and returns stock in the same transaction. Holds with a submitted digest are left to chain reconciliation.
 
 - `reversal.service.ts`: reverses a CONFIRMED earn/redeem exactly once (`reverses_transaction_id`
   is unique), idempotent on its own `idempotencyKey`. An earn is reversible only while its bucket

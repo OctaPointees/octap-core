@@ -228,9 +228,10 @@ export class OperationsRepository {
   /**
    * Commands whose chain outcome nobody has learned, untouched for `olderThanMs`, oldest first:
    * UNKNOWN chain-submit earns, and POS redemptions whose finalize recorded a digest but never
-   * settled (`executeSponsoredRedeem` or the wait after it threw). A POS reserve with no digest was
-   * never finalized, so there is nothing on-chain to ask about; only an unsigned hold of
-   * `abandonedUnsignedCommandTypes` is listed, once it is old enough to be abandoned.
+   * settled (`executeSponsoredRedeem` or the wait after it threw). A customer redeem with no digest
+   * was never finalized, so there is nothing on-chain to ask about: an unsigned hold of
+   * `abandonedUnsignedCommandTypes` (a checkout redemption, a paid claim, a voucher use) is listed
+   * once it is old enough to be abandoned, to be released.
    */
   async listUnresolvedChainOutcomes(params: {
     /** Worker-signed commands: only an UNKNOWN one needs settling (earn, reversal). */

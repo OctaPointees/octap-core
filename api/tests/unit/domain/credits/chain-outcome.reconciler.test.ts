@@ -113,7 +113,11 @@ describe('ChainOutcomeReconciler', () => {
         VOUCHER_GRANT_COMMAND_TYPE,
       ],
       customerRedeemCommandTypes: [...CUSTOMER_REDEEM_COMMAND_TYPES, VOUCHER_USE_COMMAND_TYPE],
-      abandonedUnsignedCommandTypes: [VOUCHER_CLAIM_RESERVE_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE],
+      abandonedUnsignedCommandTypes: [
+        POS_RESERVE_COMMAND_TYPE,
+        VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
+        VOUCHER_USE_COMMAND_TYPE,
+      ],
       abandonedAfterMs: ABANDONED_POS_HOLD_GRACE_MS,
       olderThanMs: 5 * 60 * 1000,
       limit: 20,
@@ -122,6 +126,36 @@ describe('ChainOutcomeReconciler', () => {
 
   const unsignedClaim = () =>
     posFinalize({ commandType: VOUCHER_CLAIM_RESERVE_COMMAND_TYPE, suiTxDigest: null, suiTxExpirationEpoch: null });
+
+  const unsignedCheckout = () => posFinalize({ suiTxDigest: null, suiTxExpirationEpoch: null, tenantId: 'org-1' });
+
+  it('releases a checkout redemption the customer never confirmed, as the member’s next visit would', async () => {
+    const releaseAbandonedPosHoldsForMember = vi.fn(async () => 80);
+    const { reconciler, ops, reader } = fixture({
+      operations: [unsignedCheckout()],
+      creditsRepo: {
+        releaseAbandonedPosHoldsForMember,
+        failPosRedemptionOnChain: () => expect.fail('released by the shared path'),
+      },
+    });
+    await expect(reconciler.reconcileOnce()).resolves.toEqual(['failed']);
+    expect(releaseAbandonedPosHoldsForMember).toHaveBeenCalledWith({
+      organizationId: 'org-1',
+      organizationEndUserId: 'user-1',
+    });
+    // The shared release settles the command itself; nothing is asked of the chain.
+    expect(ops.settleFromChain).not.toHaveBeenCalled();
+    expect(reader.findTransaction).not.toHaveBeenCalled();
+  });
+
+  it('leaves a checkout redemption whose finalize recorded its digest first to the digest path', async () => {
+    const { reconciler, ops } = fixture({
+      operations: [unsignedCheckout()],
+      creditsRepo: { releaseAbandonedPosHoldsForMember: vi.fn(async () => 0) },
+    });
+    await expect(reconciler.reconcileOnce()).resolves.toEqual(['waiting']);
+    expect(ops.settleFromChain).not.toHaveBeenCalled();
+  });
 
   it('abandons an unsigned voucher claim, releasing its hold before settling the command', async () => {
     const failPosRedemptionOnChain = vi.fn(async () => true);

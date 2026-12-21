@@ -7,6 +7,7 @@ import {
   ABANDONED_POS_HOLD_GRACE_MS,
   CUSTOMER_REDEEM_COMMAND_TYPES,
   CreditsRepository,
+  POS_RESERVE_COMMAND_TYPE,
   VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
 } from '#infra/db/repositories/credits.repository.js';
 import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
@@ -98,7 +99,12 @@ export class ChainOutcomeReconciler {
         VOUCHER_GRANT_COMMAND_TYPE,
       ],
       customerRedeemCommandTypes: [...CUSTOMER_REDEEM_COMMAND_TYPES, VOUCHER_USE_COMMAND_TYPE],
-      abandonedUnsignedCommandTypes: [VOUCHER_CLAIM_RESERVE_COMMAND_TYPE, VOUCHER_USE_COMMAND_TYPE],
+      // A checkout redemption too: its held points go back without waiting for the member's next visit.
+      abandonedUnsignedCommandTypes: [
+        POS_RESERVE_COMMAND_TYPE,
+        VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
+        VOUCHER_USE_COMMAND_TYPE,
+      ],
       abandonedAfterMs: ABANDONED_POS_HOLD_GRACE_MS,
       olderThanMs: RECONCILE_AFTER_MS,
       limit: BATCH_SIZE,
@@ -126,9 +132,12 @@ export class ChainOutcomeReconciler {
   }
 
   private async reconcile(operation: Operation, currentEpoch: () => Promise<bigint>): Promise<ReconcileOutcome> {
+    if (!operation.suiTxDigest && operation.commandType === POS_RESERVE_COMMAND_TYPE) {
+      return this.releaseUnsignedCheckout(operation);
+    }
     if (!operation.suiTxDigest) {
-      // A worker-signed command, or a voucher claim the customer never signed: nothing was ever
-      // sent. (A POS reserve needs a digest to be listed.)
+      // A worker-signed command, or a voucher claim or use the customer never signed: nothing was
+      // ever sent.
       return this.fail(operation, 'no transaction was ever sent for this command');
     }
 
@@ -283,6 +292,25 @@ export class ChainOutcomeReconciler {
     await this.operationsRepo.settleFromChain(operation.id, 'SUBMITTED');
     this.logger.log(`POS redemption ${loyaltyTx.id} confirmed from digest ${outcome.digest}`);
     return 'confirmed';
+  }
+
+  /**
+   * A checkout redemption the customer never confirmed, past its grace: released the way the member's
+   * own next balance read releases it (`releaseAbandonedPosHolds`: the points back, `NOT_SIGNED`, the
+   * license count back, the event), so both paths agree and a finalize racing it still wins or loses
+   * on the one conditional update.
+   */
+  private async releaseUnsignedCheckout(operation: Operation): Promise<ReconcileOutcome> {
+    const { organizationEndUserId } = operation.payload as unknown as PosRedeemPayload;
+    // Every unconfirmed hold of this member past its grace goes, this one included unless a finalize
+    // recorded its digest first (then it is listed again by digest).
+    const released = await this.creditsRepo.releaseAbandonedPosHoldsForMember({
+      organizationId: operation.tenantId,
+      organizationEndUserId,
+    });
+    if (released === 0) return 'waiting';
+    this.logger.warn(`released ${released} held point(s) of checkout redemptions never confirmed (${operation.id})`);
+    return 'failed';
   }
 
   private async fail(operation: Operation, reason: string, moveAbort?: ChainMoveAbort): Promise<ReconcileOutcome> {

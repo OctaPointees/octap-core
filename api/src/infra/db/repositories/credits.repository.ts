@@ -404,8 +404,8 @@ export const POS_RESERVE_COMMAND_TYPE = 'CREDIT_POS_REDEEM_RESERVE';
 
 /**
  * A paid voucher claim's hold (OCT-231). Signed, finalized and settled exactly like a POS reserve,
- * but it also holds catalog stock, so `ChainOutcomeReconciler` releases it once it is abandoned
- * unsigned instead of waiting for the member's next balance read.
+ * and it also holds catalog stock. `ChainOutcomeReconciler` releases either once it is abandoned
+ * unsigned, without waiting for the member's next balance read.
  */
 export const VOUCHER_CLAIM_RESERVE_COMMAND_TYPE = 'VOUCHER_CLAIM_RESERVE';
 
