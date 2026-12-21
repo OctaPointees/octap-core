@@ -277,6 +277,25 @@ describe('PublicReceiptsService', () => {
       },
     );
 
+    it('never shows what a pending redemption waits for: that is for the business console', async () => {
+      const waiting = {
+        reason: 'CUSTOMER' as const,
+        since: '2026-12-20T11:36:57.000Z',
+        confirmBy: '2026-12-20T11:46:57.000Z',
+        releasableFrom: '2026-12-20T12:06:57.000Z',
+      };
+      const { service } = setup({
+        tx: {
+          transactionType: 'REDEEM',
+          pointsAmount: -300,
+          status: 'PENDING',
+          ledger: { status: 'PENDING', digest: null, confirmedAt: null, waiting },
+        },
+      });
+      const receipt = await service.transaction('ip', signReceiptToken(TX));
+      expect(receipt.step.ledger).toEqual({ status: 'PENDING', digest: null, confirmedAt: null });
+    });
+
     it('names the network the deployment runs on', async () => {
       vi.stubEnv('SUI_NETWORK', 'mainnet');
       const { service } = setup();

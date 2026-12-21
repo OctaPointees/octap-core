@@ -272,6 +272,7 @@ describe('trace: one key followed to the chain', () => {
         {
           step: 'earn',
           record: { status: 'CONFIRMED', digest, confirmedAt: expect.any(String) },
+          failureCode: null,
           request: null,
           requestAbsent: 'NOT_LOGGED',
           expiredRequest: null,
@@ -388,6 +389,7 @@ describe('trace: one key followed to the chain', () => {
       expect(await absent({ type: 'CREDENTIAL', id: key.id, requestId }, old)).toEqual({
         step: 'earn',
         record: expect.objectContaining({ status: 'CONFIRMED' }),
+        failureCode: null,
         request: null,
         requestAbsent: 'EXPIRED',
         expiredRequest: {

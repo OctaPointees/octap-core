@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
+
+**Why a transaction is still pending.** A pending ledger record can say what it waits for:
+`LedgerRecord.waiting` (new optional `LedgerWaiting`) is `CUSTOMER` (with `confirmBy` and
+`releasableFrom`), `QUEUED`, `SENT`, `CHECKING` or `BUDGET` (with `until`). The console's
+transactions, Trace and members' vouchers fill it; public receipts don't.
+
+**Breaking for code that builds these (additive for readers):** `TraceWrite.failureCode`,
+`RequestLogDetail.transactions` and `AuditLogEntry.transactionNow` are new required fields. The last
+two use the new `TransactionNow`: a points transaction as it stands now, next to the request or the
+audit row that made it.
+
+**Card check before the liveness step (#289).** New `VerificationCardCheck` (`readable`, `issues`):
+the answer of `POST .../verification/card-check`, which reads the CCCD photos alone so photos that
+would send the attempt to review are taken again first. The liveness challenge's doc now says
+`turn_left`, `turn_right` and `smile` follow `neutral` in a random order; `eyes_closed` is no longer
+asked.
+
+**Program set-up needs no review (#286), wording only.** The governance and onboarding docs now say
+the Owner's set-up is created `APPROVED` once `confirmation` holds the organization's slug, and that
+one set-up runs at a time. No type changed.
 
 ## 0.7.0
 

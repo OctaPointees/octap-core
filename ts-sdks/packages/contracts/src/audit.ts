@@ -1,3 +1,5 @@
+import type { TransactionNow } from './loyalty.js';
+
 /**
  * The organization's audit log (OCT-333): who did what, and when. Durable and append-only, written
  * in the transaction of each change. `GET /v1/console/organizations/{organizationId}/audit-log`:
@@ -28,6 +30,12 @@ export interface AuditLogEntry {
   requestId: string | null;
   /** Field names and non-personal values only, e.g. `{ status: { from: 'ACTIVE', to: 'BLOCKED' } }`. */
   changes: Record<string, unknown> | null;
+  /**
+   * When the target is a points transaction (`loyalty_transaction`): how it stands now, read live
+   * (the row above is what was recorded then and never changes). Null for any other target, or
+   * one no longer found.
+   */
+  transactionNow: TransactionNow | null;
 }
 
 /**

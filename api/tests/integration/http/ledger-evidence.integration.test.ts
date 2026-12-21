@@ -347,7 +347,13 @@ describe('on-chain evidence: org history, account ids, policy and balance reconc
           ),
         );
       expect(await ledgerOf()).toEqual({
-        [reversal.id]: { status: 'PENDING', digest: null, confirmedAt: null },
+        // Its mirror is being sent: the record says so.
+        [reversal.id]: {
+          status: 'PENDING',
+          digest: null,
+          confirmedAt: null,
+          waiting: { reason: 'SENT', since: expect.any(String) },
+        },
         [earn.id]: { status: 'CONFIRMED', digest: expect.stringMatching(/^D-/), confirmedAt: expect.any(String) },
       });
       await ctx.db
