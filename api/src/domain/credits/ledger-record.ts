@@ -171,7 +171,13 @@ export function timelineOf(write: {
     moments.push({ kind: endOf(transaction.failureCode), at: transaction.updatedAt ?? command?.updatedAt ?? start! });
   else if (!transaction && command?.status === 'FAILED')
     moments.push({
-      kind: command.errorMessage === VOUCHER_USE_CANCELLED ? 'CANCELLED' : command.suiTxDigest ? 'FAILED' : 'RELEASED',
+      kind:
+        command.errorMessage === VOUCHER_USE_CANCELLED
+          ? 'CANCELLED'
+          : // Released only what the customer held: a write OctaP sends itself just failed.
+            command.suiTxDigest || !customer
+            ? 'FAILED'
+            : 'RELEASED',
       at: command.updatedAt,
     });
   return moments

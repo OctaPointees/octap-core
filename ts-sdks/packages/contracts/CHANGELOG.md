@@ -5,8 +5,8 @@
 Role gaps (#297) and the trace timeline (#298). Widens the `^0.8.0` ranges in sdk, verify and api to `^0.9.0`.
 
 **A trace write's timeline (#298).** `TraceWrite.timeline` (new `TraceMoment`, `TraceMomentKind`) lists
-what happened to a write and when, oldest first: `HELD` or `ACCEPTED`, `ASKED` (the customer was
-shown it in OctaP's box), `SIGNED` or `SENT`, then `CONFIRMED`, `RELEASED`, `CANCELLED` or
+what happened to a write and when, oldest first: `HELD` or `ACCEPTED`, `ASKED` (OctaP's box asked to
+show it to the customer), `SIGNED` or `SENT`, then `CONFIRMED`, `RELEASED`, `CANCELLED` or
 `FAILED`. A write from before these times were kept lists fewer moments. Breaking for code that
 builds a `TraceWrite` (a new required field); additive for readers.
 

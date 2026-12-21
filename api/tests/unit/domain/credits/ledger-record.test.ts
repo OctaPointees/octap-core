@@ -242,6 +242,22 @@ describe('timelineOf (Trace phase 2)', () => {
     expect(use('no transaction was ever sent for this command')).toEqual(['HELD', 'RELEASED']);
   });
 
+  it('says a write OctaP sends itself FAILED, never RELEASED, when it fails before sending', () => {
+    expect(
+      timelineOf({
+        command: {
+          status: 'FAILED',
+          suiTxDigest: null,
+          updatedAt: at('2026-12-21T10:00:02Z'),
+          createdAt: at('2026-12-21T10:00:00Z'),
+          commandType: 'VOUCHER_GRANT',
+          errorMessage: 'InsufficientGas while resolving',
+        },
+        record: { status: 'FAILED', digest: null, confirmedAt: null },
+      }).map((moment) => moment.kind),
+    ).toEqual(['ACCEPTED', 'FAILED']);
+  });
+
   it('has no timeline for a write with no chain side', () => {
     expect(
       timelineOf({

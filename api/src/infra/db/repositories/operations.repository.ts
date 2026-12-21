@@ -198,7 +198,7 @@ export class OperationsRepository {
       .set({
         suiTxDigest,
         suiTxExpirationEpoch: expirationEpoch,
-        digestRecordedAt: sql`coalesce(${operations.digestRecordedAt}, now())`,
+        digestRecordedAt: sql`coalesce(${operations.digestRecordedAt}, ${new Date().toISOString()}::timestamptz)`,
         updatedAt: new Date(),
       })
       .where(and(eq(operations.id, id), eq(operations.status, 'PROCESSING')))
@@ -221,7 +221,7 @@ export class OperationsRepository {
       .set({
         suiTxDigest: params.suiTxDigest,
         suiTxExpirationEpoch: params.expirationEpoch,
-        digestRecordedAt: sql`coalesce(${operations.digestRecordedAt}, now())`,
+        digestRecordedAt: sql`coalesce(${operations.digestRecordedAt}, ${new Date().toISOString()}::timestamptz)`,
         updatedAt: new Date(),
       })
       .where(
@@ -366,7 +366,7 @@ export class OperationsRepository {
     // Scoped by tenant like `recordSubmitDigestForCommand`, its neighbour on the same row.
     const rows = await this.db
       .update(operations)
-      .set({ customerAskedAt: sql`coalesce(${operations.customerAskedAt}, now())` })
+      .set({ customerAskedAt: sql`coalesce(${operations.customerAskedAt}, ${new Date().toISOString()}::timestamptz)` })
       .where(
         and(
           eq(operations.tenantId, tenantId),

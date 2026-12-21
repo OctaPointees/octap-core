@@ -120,7 +120,8 @@ export type TraceSealedAbsent = 'NOT_CONFIRMED' | 'NOT_SEALED_YET' | 'NOT_IN_LED
  * One moment in a write's life, oldest first (`TraceWrite.timeline`):
  * - `HELD`: a customer-signed write was accepted; its points (or the voucher) are held for it.
  * - `ACCEPTED`: a write OctaP sends itself (an earn, a grant, a reversal…) was accepted.
- * - `ASKED`: the customer was shown it in OctaP's confirmation box.
+ * - `ASKED`: OctaP's confirmation box asked Core to approve it, to show it to the customer (with
+ *   several at once, all are approved just before the box opens).
  * - `SIGNED`: the customer confirmed it, and it was sent.
  * - `SENT`: OctaP sent a write of its own.
  * - `CONFIRMED`: the chain confirmed it.
