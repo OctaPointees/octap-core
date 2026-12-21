@@ -60,6 +60,15 @@ export interface CertificateReading {
   source?: string;
 }
 
+/**
+ * The eKYC service's reading of a card alone (`POST /v1/id-cards/read`): `readable` is whether the card
+ * would give no reason of its own in a verification; `issues` are those reasons, then hints why.
+ */
+export interface EkycCardReading {
+  readable: boolean;
+  issues: string[];
+}
+
 /** The eKYC service refused a request it should have taken (a bad photo is a 4xx with a reason). */
 export class EkycRequestError extends Error {
   constructor(
@@ -71,7 +80,12 @@ export class EkycRequestError extends Error {
   }
 }
 
-const TIMEOUT_MS = 60_000;
+/**
+ * How long Core waits for the eKYC service. A card that can't be read runs every fallback (tens of
+ * seconds on a small CPU), and the service takes one request at a time per task: a second person
+ * sending photos meanwhile waits for the first.
+ */
+const TIMEOUT_MS = 120_000;
 
 /** Whether the eKYC service is set up: `EKYC_URL` and `EKYC_SERVICE_KEY`. */
 export function ekycConfigured(): boolean {
@@ -100,6 +114,18 @@ export class EkycClient {
     if (input.expectedNationalId) form.append('expectedNationalId', input.expectedNationalId);
     if (input.expectedFullName) form.append('expectedFullName', input.expectedFullName);
     return (await this.call('/v1/verifications', { method: 'POST', body: form })) as EkycVerification;
+  }
+
+  /** Reads the two sides of a CCCD alone, before a verification: whether the photos will do. */
+  async readCard(front: EkycImage, back: EkycImage): Promise<EkycCardReading> {
+    const form = new FormData();
+    form.append('front', blob(front), 'front');
+    form.append('back', blob(back), 'back');
+    const answer = (await this.call('/v1/id-cards/read', { method: 'POST', body: form })) as Partial<EkycCardReading>;
+    return {
+      readable: answer.readable === true,
+      issues: Array.isArray(answer.issues) ? answer.issues.filter((issue) => typeof issue === 'string') : [],
+    };
   }
 
   /** Reads a business registration certificate (a PDF or a photo) by OCR; Core compares what it read. */

@@ -29,6 +29,7 @@ import type {
   RegisteredBusiness,
   ApplicationCheck,
   SentPhoneCode,
+  VerificationCardCheck,
   VerificationChallenge,
   IdentityAccessReport,
   IdentityDataAlert,
@@ -36,6 +37,7 @@ import type {
 import { IdentityAccessService } from '#domain/identity/identity-access.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsolePhoneService } from '#domain/identity/console-phone.service.js';
+import { localeFrom } from '#domain/messages/locale.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import { OnboardingMonitorService } from '#domain/identity/onboarding-monitor.service.js';
 import {
@@ -142,7 +144,12 @@ export class ConsoleOnboardingController {
     @Body() body: ConsolePhoneCodeBodyDto,
     @Ip() ip: string,
   ): Promise<SentPhoneCode> {
-    return this.phone.send(request.consoleIdentity.user.id, body ?? {}, ip);
+    return this.phone.send(
+      request.consoleIdentity.user.id,
+      body ?? {},
+      localeFrom(request.headers['accept-language']),
+      ip,
+    );
   }
 
   /** The code: the number becomes the user's verified one. 409 when another account has it. */
@@ -283,6 +290,34 @@ export class ConsoleOnboardingController {
     @Param('organizationId', ParseUUIDPipe) orgId: string,
   ): Promise<VerificationChallenge> {
     return this.verification.challenge(request.consoleIdentity.user.id, orgId);
+  }
+
+  /**
+   * The CCCD photos read alone, before the liveness check, so photos that would send the attempt to
+   * review are taken again first. Uses no try and keeps nothing; limited to a few an hour.
+   */
+  @Post('organizations/:organizationId/verification/card-check')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'front', maxCount: 1 },
+        { name: 'back', maxCount: 1 },
+      ],
+      { limits: { fileSize: MAX_PHOTO_BYTES, files: 2, fields: 5 } },
+    ),
+  )
+  @Multipart([
+    { name: 'front', kind: 'file', required: true, description: 'The front of the CCCD' },
+    { name: 'back', kind: 'file', required: true, description: 'The back of the CCCD' },
+  ])
+  checkCard(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @UploadedFiles() files: VerificationUploads | undefined,
+  ): Promise<VerificationCardCheck> {
+    return this.verification.checkCard(request.consoleIdentity.user.id, orgId, files);
   }
 
   /**

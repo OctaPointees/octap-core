@@ -1,6 +1,7 @@
 import { Body, Controller, Header, HttpCode, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
 import type { EmailCodeSent, EmailCodeVerified } from '@octap/contracts';
 import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
+import { localeFrom } from '#domain/messages/locale.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
 import type { EmailCodeCheckBodyDto } from '../dto/console.dto.js';
@@ -24,7 +25,12 @@ export class ConsoleEmailCodeController {
     @Req() req: ConsoleRequest & { ip?: string },
     @Param('organizationId', ParseUUIDPipe) organizationId: string,
   ): Promise<EmailCodeSent> {
-    return this.emailCodes.send(req.consoleIdentity, organizationId, req.ip);
+    return this.emailCodes.send(
+      req.consoleIdentity,
+      organizationId,
+      localeFrom(req.headers['accept-language']),
+      req.ip,
+    );
   }
 
   /** Checks the code. A wrong, expired or used one is a 400. */

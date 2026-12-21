@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Header, HttpCode, Ip, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { SentTestCode, TestMessagePage, TestMessagesStatus, VerifyTestCodeResult } from '@octap/contracts';
 import { TestMessagesService } from '#domain/otp/test-messages.service.js';
+import { localeFrom } from '#domain/messages/locale.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type { SendTestCodeBodyDto, TestMessageQueryDto, VerifyTestCodeBodyDto } from '../dto/console.dto.js';
@@ -35,7 +36,7 @@ export class PlatformTestMessagesController {
   @Post()
   @Header('Cache-Control', 'no-store')
   sendTestCode(@Req() req: ConsoleRequest, @Ip() ip: string, @Body() body: SendTestCodeBodyDto): Promise<SentTestCode> {
-    return this.testMessages.send(body, req.consoleIdentity.user.id, ip);
+    return this.testMessages.send(body, req.consoleIdentity.user.id, localeFrom(req.headers['accept-language']), ip);
   }
 
   /** Checks a `TEST` code: right once, then used. */

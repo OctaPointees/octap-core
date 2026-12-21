@@ -2,11 +2,21 @@ import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { createTransport, type Transporter } from 'nodemailer';
 import { requireEnv } from '../require-env.js';
 
-/** One email: plain text, from `MAIL_FROM`. */
+/** An image the HTML shows by `cid:`, sent inside the email rather than fetched. */
+export interface InlineImage {
+  cid: string;
+  filename: string;
+  contentType: string;
+  content: Buffer;
+}
+
+/** One email from `MAIL_FROM`: plain text, and HTML for clients that show it. */
 export interface Email {
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  inlineImages?: readonly InlineImage[];
 }
 
 /** Sending failed or took too long. `message` is safe to log; it never holds the email's text. */
@@ -54,7 +64,24 @@ export class Mailer implements OnModuleDestroy {
     let timer: NodeJS.Timeout | undefined;
     try {
       await Promise.race([
-        this.connect().sendMail({ from: requireEnv('MAIL_FROM', FEATURE), ...email }),
+        this.connect().sendMail({
+          from: requireEnv('MAIL_FROM', FEATURE),
+          to: email.to,
+          subject: email.subject,
+          text: email.text,
+          ...(email.html === undefined ? {} : { html: email.html }),
+          ...(email.inlineImages?.length
+            ? {
+                attachments: email.inlineImages.map((image) => ({
+                  cid: image.cid,
+                  filename: image.filename,
+                  contentType: image.contentType,
+                  content: image.content,
+                  contentDisposition: 'inline' as const,
+                })),
+              }
+            : {}),
+        }),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () => reject(new MailError(`no answer from SMTP within ${timeoutMs} ms`, true)),

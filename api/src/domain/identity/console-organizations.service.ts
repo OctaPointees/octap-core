@@ -58,6 +58,8 @@ import {
   identityProblem,
   parseIdentityChange,
 } from '#infra/db/organization-identity.rules.js';
+import { renderInvitationEmail } from '#domain/messages/invitation-email.js';
+import { DEFAULT_LOCALE, type Locale } from '#domain/messages/locale.js';
 
 const LOGO_URL_MAX_LENGTH = 2048;
 /**
@@ -84,21 +86,20 @@ export function invitationEmailsConfigured(): boolean {
 const emailDelivery = (status: OutboundEmailStatus | null | undefined): InvitationEmailDelivery | null =>
   !status ? null : status === 'SENT' ? 'SENT' : status === 'FAILED' ? 'FAILED' : 'SENDING';
 
-/** The invitation email: who invites, to what, the link and when it stops working. */
-export function invitationEmailText(context: InvitationEmailContext, token: string): { subject: string; text: string } {
-  const link = `${process.env.BUSINESS_CONSOLE_URL!.replace(/\/+$/, '')}/?invitation=${token}`;
-  const until = context.expiresAt.toISOString().slice(0, 10);
-  return {
-    subject: `${context.inviterName} invited you to ${context.organizationName} on OctaP`,
-    text: [
-      `${context.inviterName} invited you to join ${context.organizationName} on OctaP as ${context.role === 'OWNER' ? 'an Owner' : 'a Business Developer'}.`,
-      '',
-      `Accept the invitation: ${link}`,
-      '',
-      `Sign in with Google using this email address. The link works once and until ${until}.`,
-      "If you didn't expect this invitation, ignore this email.",
-    ].join('\n'),
-  };
+/**
+ * The invitation email to `to` (domain/messages): who invites, to what, as which role, the link and
+ * when it stops working, in the inviter's language.
+ */
+export function invitationEmail(context: InvitationEmailContext, token: string, to: string, locale: Locale) {
+  return renderInvitationEmail({
+    locale,
+    organizationName: context.organizationName,
+    inviterName: context.inviterName,
+    role: context.role,
+    recipientEmail: to,
+    link: `${process.env.BUSINESS_CONSOLE_URL!.replace(/\/+$/, '')}/?invitation=${token}`,
+    expiresAt: context.expiresAt,
+  });
 }
 
 /** An invitation's role as the console names it. */
@@ -551,7 +552,12 @@ export class ConsoleOrganizationsService {
       return { created: true };
     });
   }
-  invite(userId: string, orgId: string, input: Record<string, unknown>): Promise<CreatedConsoleInvitation> {
+  invite(
+    userId: string,
+    orgId: string,
+    input: Record<string, unknown>,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<CreatedConsoleInvitation> {
     if (
       typeof input?.email !== 'string' ||
       input.email.length > 254 ||
@@ -569,7 +575,7 @@ export class ConsoleOrganizationsService {
         email,
         token,
         role,
-        invitationEmailsConfigured() ? this.composer(email, token) : null,
+        invitationEmailsConfigured() ? this.composer(email, token, locale) : null,
       );
       return this.created(row, token);
     });
@@ -578,7 +584,12 @@ export class ConsoleOrganizationsService {
    * Emails a pending invitation again, with a new link: the old one stops working. Needs email to be
    * set up here; otherwise the Owner shares the link from a new invitation.
    */
-  resendInvitation(userId: string, orgId: string, invitationId: string): Promise<CreatedConsoleInvitation> {
+  resendInvitation(
+    userId: string,
+    orgId: string,
+    invitationId: string,
+    locale: Locale = DEFAULT_LOCALE,
+  ): Promise<CreatedConsoleInvitation> {
     if (!invitationEmailsConfigured())
       throw new ServiceUnavailableException(
         'Invitation emails are not set up here (SMTP_*, OUTBOUND_EMAIL_KEY, BUSINESS_CONSOLE_URL). Share the link instead.',
@@ -591,7 +602,7 @@ export class ConsoleOrganizationsService {
         orgId,
         invitationId,
         token,
-        this.composer(pending, token),
+        this.composer(pending, token, locale),
       );
       return this.created(row, token);
     });
@@ -609,13 +620,15 @@ export class ConsoleOrganizationsService {
       }));
     });
   }
-  /** The queued email for an invitation to `to`, with the link for `token`. */
-  private composer(to: string, token: string): NonNullable<ComposeInvitationEmail> {
-    return (context) =>
-      this.emails.compose(
-        { to, ...invitationEmailText(context, token) },
+  /** The queued email for an invitation to `to`, with the link for `token`, in `locale`. */
+  private composer(to: string, token: string, locale: Locale): NonNullable<ComposeInvitationEmail> {
+    return (context) => {
+      const { subject, text, html } = invitationEmail(context, token, to, locale);
+      return this.emails.compose(
+        { to, subject, text, html },
         { organizationId: context.organizationId, invitationId: context.invitationId },
       );
+    };
   }
   /** An invitation as created or resent: its email is tried for a moment before answering. */
   private async created(

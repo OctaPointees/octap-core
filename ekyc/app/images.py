@@ -75,3 +75,20 @@ def sharpness(image: np.ndarray) -> float:
 
 def brightness(image: np.ndarray) -> float:
     return float(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).mean())
+
+
+# A pixel blown out to white by a reflection: every channel at least this (clipped).
+GLARE_LEVEL = 250
+
+
+def glare_share(image: np.ndarray) -> float:
+    """The share of the image its largest patch blown out to white takes: every channel clipped
+    (`GLARE_LEVEL`), in one piece, as a reflection on the card's laminate makes. A card's light
+    background in a bright photo is neither clipped nor one patch (it measured 9-11% "bright and
+    colourless", under 0.1% clipped, in no patch). What a glare covers is lost; the person has to
+    take the photo again at another angle."""
+    clipped = (image.min(axis=2) >= GLARE_LEVEL).astype(np.uint8)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(clipped, connectivity=8)
+    if count <= 1:
+        return 0.0
+    return float(stats[1:, cv2.CC_STAT_AREA].max() / clipped.size)

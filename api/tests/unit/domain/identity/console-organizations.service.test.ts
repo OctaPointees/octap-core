@@ -398,34 +398,28 @@ describe('ConsoleOrganizationsService', () => {
 
   it('writes the invitation email with the link to the business console and when it stops working', async () => {
     vi.stubEnv('BUSINESS_CONSOLE_URL', 'https://dash.octap.example/');
-    const { invitationEmailText } = await import('#domain/identity/console-organizations.service.js');
-    const email = invitationEmailText(
-      {
-        invitationId: 'i',
-        organizationId: 'o',
-        organizationName: 'Thread & Co',
-        inviterName: 'Lan',
-        role: 'BUSINESS_DEVELOPER',
-        expiresAt: new Date('2026-12-19T10:00:00Z'),
-      },
-      'a'.repeat(64),
-    );
+    const { invitationEmail } = await import('#domain/identity/console-organizations.service.js');
+    const context = {
+      invitationId: 'i',
+      organizationId: 'o',
+      organizationName: 'Thread & Co',
+      inviterName: 'Lan',
+      role: 'BUSINESS_DEVELOPER' as const,
+      expiresAt: new Date('2026-12-19T10:00:00Z'),
+    };
+    const link = `https://dash.octap.example/?invitation=${'a'.repeat(64)}`;
+    const email = invitationEmail(context, 'a'.repeat(64), 'dev@example.com', 'en');
     expect(email.subject).toBe('Lan invited you to Thread & Co on OctaP');
-    expect(email.text).toContain('as a Business Developer.');
-    expect(email.text).toContain(`Accept the invitation: https://dash.octap.example/?invitation=${'a'.repeat(64)}`);
-    expect(email.text).toContain('until 2026-12-19');
-    const ownerEmail = invitationEmailText(
-      {
-        invitationId: 'i',
-        organizationId: 'o',
-        organizationName: 'Thread & Co',
-        inviterName: 'Lan',
-        role: 'OWNER',
-        expiresAt: new Date('2026-12-19T10:00:00Z'),
-      },
-      'a'.repeat(64),
+    expect(email.text).toContain('Lan invited you to join Thread & Co as a Business Developer.');
+    expect(email.text).toContain(`Accept invitation: ${link}`);
+    expect(email.text).toContain('The link expires on 19 Dec 2026.');
+    expect(email.html).toContain(`href="${link}"`);
+    expect(invitationEmail({ ...context, role: 'OWNER' }, 'a'.repeat(64), 'o@example.com', 'en').text).toContain(
+      'as an Owner.',
     );
-    expect(ownerEmail.text).toContain('on OctaP as an Owner.');
+    const vietnamese = invitationEmail(context, 'a'.repeat(64), 'dev@example.com', 'vi');
+    expect(vietnamese.subject).toBe('Lan mời bạn tham gia Thread & Co trên OctaP');
+    expect(vietnamese.text).toContain('với vai trò Nhà phát triển.');
     vi.unstubAllEnvs();
   });
 });

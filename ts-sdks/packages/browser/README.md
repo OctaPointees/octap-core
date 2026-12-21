@@ -108,6 +108,24 @@ The signature is the only thing that can mark a customer's voucher used: your AP
 `signAndFinalizeVoucherUse` never retries by itself. On `outcome-unknown`, read the voucher from your
 backend before you try again.
 
+## Points and a voucher at one Pay
+
+At Pay, have your backend reserve the points (`reservePosRedemption`) and prepare the voucher use, then ask
+the customer once. OctaP shows both, and your order, in one box; its Confirm signs both:
+
+```ts
+const [pointsSig, voucherSig] = await auth.signTransactions(
+  [redemption.transactionBytes, use.transactionBytes],
+  { order: { currency: 'VND', subtotal: 898000, total: 708200 } },
+);
+await fetch(`/api/orders/${id}/redeem/finalize`, { method: 'POST', body: JSON.stringify({ digest: redemption.digest, signature: pointsSig }) });
+await auth.finalizeVoucherUse(use, voucherSig);
+// then take the payment
+```
+
+They are still two transactions: one can land while the other fails, so finalize and check each.
+`order` is yours: the box shows it under your store's name, and it is never signed.
+
 ## Lower-level signing
 
 `auth.signTransaction(transactionBytes)` is the lower-level call: it returns the zkLogin signature

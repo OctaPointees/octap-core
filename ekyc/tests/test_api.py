@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from test_limits import png_header
+from test_units import td1_lines
 
 from app.body_limit import BodyLimit
 from app.main import MAX_BODY_BYTES, app
@@ -96,6 +97,48 @@ def test_id_card_read_from_the_qr_code(client):
     assert body["idCard"]["fullName"] == "Nguyễn Văn An"
     assert "qr" in body["idCard"]["sources"]
     assert body["portraitFound"] is False
+    # No portrait: a verification with these photos would go to review, so they are not "readable".
+    assert body["readable"] is False
+    assert body["issues"][0] == "portrait_not_found"
+
+
+def card_back_with_mrz() -> np.ndarray:
+    back = np.full((540, 860, 3), 235, dtype=np.uint8)
+    for index, line in enumerate(td1_lines(NATIONAL_ID)):
+        cv2.putText(back, line, (30, 400 + index * 45), cv2.FONT_HERSHEY_DUPLEX, 1.05, (20, 20, 20), 2, cv2.LINE_AA)
+    return back
+
+
+@pytest.mark.parametrize("turn", [None, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_180])
+def test_id_card_read_from_the_mrz_however_the_back_was_turned(client, turn):
+    back = card_back_with_mrz() if turn is None else cv2.rotate(card_back_with_mrz(), turn)
+    response = client.post(
+        "/v1/id-cards/read",
+        headers=KEY,
+        files={
+            "front": ("f.png", png(card_front_with_qr()), "image/png"),
+            "back": ("b.png", png(back), "image/png"),
+        },
+    )
+    card = response.json()["idCard"]
+    assert card["sources"] == ["qr", "mrz"]
+    assert card["conflicts"] == []
+    assert card["expiryDate"] == "2039-01-02"
+
+
+def test_id_card_read_says_why_a_card_cannot_be_read(client):
+    response = client.post(
+        "/v1/id-cards/read",
+        headers=KEY,
+        files={
+            "front": ("f.png", png(blank()), "image/png"),
+            "back": ("b.png", png(blank(480, 640)), "image/png"),
+        },
+    )
+    body = response.json()
+    assert body["readable"] is False
+    assert body["issues"][:2] == ["id_unreadable", "portrait_not_found"]
+    assert "rotated" in body["issues"]
 
 
 def test_verification_with_a_bad_token_fails_without_reading_images(client):

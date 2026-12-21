@@ -19,6 +19,7 @@ import type {
   OrganizationVerification,
   PlatformVerification,
   PlatformVerificationDetail,
+  VerificationCardCheck,
   VerificationChallenge,
   VerificationOutcome,
 } from '@octap/contracts';
@@ -137,7 +138,46 @@ export const challengeKey = (token: string) => `ekyc:challenge:${createHash('sha
  * face models busy at will.
  */
 export const CHALLENGES_PER_HOUR = 2 * VERIFICATION_ATTEMPTS;
+/**
+ * Card checks one person may run in an hour: a few retakes for each attempt. A check of a card that
+ * can't be read keeps the eKYC service busy for seconds, so it is limited like a challenge.
+ */
+export const CARD_CHECKS_PER_HOUR = 4 * VERIFICATION_ATTEMPTS;
 const HOUR_SECONDS = 3600;
+
+/**
+ * Reads the two sides of a CCCD alone, before the liveness check: for the organization's eKYC and the
+ * person's own (founder change). Uses no try and keeps nothing; the caller checked access first.
+ */
+export async function checkCardPhotos(
+  ekyc: EkycClient,
+  redis: Redis,
+  userId: string,
+  uploads: Pick<VerificationUploads, 'front' | 'back'> | undefined,
+  /** Wraps the eKYC call alone, e.g. to time it for the onboarding monitor. */
+  around: <T>(call: () => Promise<T>) => Promise<T> = (call) => call(),
+): Promise<VerificationCardCheck> {
+  const front = single(uploads?.front, 'front');
+  const back = single(uploads?.back, 'back');
+  image(front);
+  image(back);
+  let count: number;
+  try {
+    const key = `ekyc:card-checks:user:${userId}`;
+    await redis.set(key, 0, 'EX', HOUR_SECONDS, 'NX');
+    count = await redis.incr(key);
+  } catch {
+    throw new ServiceUnavailableException('Rate limiting is temporarily unavailable; refusing to fail open');
+  }
+  if (count > CARD_CHECKS_PER_HOUR)
+    throw new HttpException('Too many card checks in the last hour. Try again later.', HttpStatus.TOO_MANY_REQUESTS);
+  try {
+    return await around(() => ekyc.readCard(front, back));
+  } catch (error) {
+    if (error instanceof EkycRequestError) throw new BadRequestException(error.message);
+    throw error;
+  }
+}
 
 @Injectable()
 export class OrganizationVerificationService {
@@ -357,6 +397,21 @@ export class OrganizationVerificationService {
         'Too many identity checks started in the last hour. Try again later.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
+  }
+
+  /**
+   * The CCCD photos read alone, before the liveness check, so photos that would send the attempt to
+   * review are taken again first: for the person who may verify the organization now. Uses no try.
+   */
+  async checkCard(
+    userId: string,
+    organizationId: string,
+    uploads: VerificationUploads | undefined,
+  ): Promise<VerificationCardCheck> {
+    await this.run(() => this.verifications.begin(userId, organizationId, undefined, 'challenge'));
+    return checkCardPhotos(this.ekyc, this.redis, userId, uploads, (call) =>
+      this.timed(userId, organizationId, 'card', call),
+    );
   }
 
   async submit(

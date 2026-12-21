@@ -222,7 +222,7 @@ resource "aws_ecs_task_definition" "api" {
       var.openai_model == "" ? [] : [
         { name = "OPENAI_MODEL", value = var.openai_model },
       ],
-      # Email over Gmail SMTP (local.smtp_environment): on once smtp_user is set and SMTP_PASSWORD is
+      # Email over SMTP (local.smtp_environment): on once smtp_user is set and SMTP_PASSWORD is
       # in api_feature_secrets. Invitation emails also need OUTBOUND_EMAIL_KEY there; they link to the
       # business console.
       local.email_enabled ? concat(local.smtp_environment, [

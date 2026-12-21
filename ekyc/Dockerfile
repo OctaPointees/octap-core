@@ -25,9 +25,12 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY --from=models /build/models /app/models
 COPY app /app/app
+# OMP_THREAD_LIMIT=1: Tesseract's OpenMP threads fight over the task's one vCPU and run about twice as
+# slow; a card that can't be read took 40 s on staging, near Core's wait.
 ENV EKYC_MODELS_DIR=/app/models \
     PYTHONUNBUFFERED=1 \
     OMP_NUM_THREADS=2 \
+    OMP_THREAD_LIMIT=1 \
     MPLCONFIGDIR=/tmp/matplotlib \
     OPENCV_IO_MAX_IMAGE_PIXELS=40000000
 USER ekyc
