@@ -56,6 +56,7 @@ import { requireLicenseCapacity, requireLicenseFeature } from './license-enforce
 import { pendingPointValueText } from './program-rule-changes.js';
 import {
   applicationReady,
+  organizationsOfAccount,
   requireApplicantAllowed,
   requireApplicantReady,
   requireClaimsFreeToVerify,
@@ -63,7 +64,7 @@ import {
   requireTaxIdFree,
 } from './onboarding-rules.js';
 import { SYSTEM_ACTOR } from '#observability/request-context.js';
-import { organizationRegistrationCertificates } from '../schema/organizations.schema.js';
+import { organizationRegistrationCertificates, organizationVerifications } from '../schema/organizations.schema.js';
 export {
   ConsoleAccessError,
   ConsoleConflictError,
@@ -312,6 +313,29 @@ export async function settleApplication(
   });
 }
 
+/**
+ * Of these organizations, those whose application can no longer be changed by its applicant
+ * (decided 2026-12-21): a passed eKYC try, or a business registration certificate sent. Its details
+ * are what was verified from then on.
+ */
+async function lockedApplications(tx: Tx, organizationIds: string[]): Promise<Set<string>> {
+  if (organizationIds.length === 0) return new Set();
+  const passed = await tx
+    .selectDistinct({ id: organizationVerifications.organizationId })
+    .from(organizationVerifications)
+    .where(
+      and(
+        inArray(organizationVerifications.organizationId, organizationIds),
+        eq(organizationVerifications.outcome, 'PASSED'),
+      ),
+    );
+  const sent = await tx
+    .selectDistinct({ id: organizationRegistrationCertificates.organizationId })
+    .from(organizationRegistrationCertificates)
+    .where(inArray(organizationRegistrationCertificates.organizationId, organizationIds));
+  return new Set([...passed, ...sent].map((row) => row.id));
+}
+
 @Injectable()
 export class ConsoleOrganizationsRepository {
   constructor(
@@ -494,6 +518,145 @@ export class ConsoleOrganizationsRepository {
     });
   }
   /**
+   * The applicant's own waiting application, locked, with its organization: one they applied for
+   * themselves (`ConsoleNotFoundError` otherwise), still `PENDING` (`ConsoleConflictError`).
+   */
+  private async ownWaitingApplication(tx: Tx, userId: string, requestId: string) {
+    const [row] = await tx
+      .select({ request: organizationChangeRequests, org: organizations })
+      .from(organizationChangeRequests)
+      .innerJoin(organizations, eq(organizations.id, organizationChangeRequests.organizationId))
+      .where(
+        and(
+          eq(organizationChangeRequests.id, requestId),
+          eq(organizationChangeRequests.requestType, 'CREATE_ORGANIZATION'),
+          eq(organizationChangeRequests.requestedById, userId),
+          sql`${applicantKey} = ${userId}`,
+        ),
+      )
+      .for('update');
+    if (!row) throw new ConsoleNotFoundError('Application not found');
+    if (row.request.status !== 'PENDING') throw new ConsoleConflictError('This application was already decided');
+    return row;
+  }
+  /**
+   * The applicant changes their waiting application in place (decided 2026-12-21): same request,
+   * same organization, so its slug, its place under the limit and its failed eKYC tries stay. Every
+   * detail but its type, checked like a new application; a household's CCCD kept when none is sent.
+   * Refused once its eKYC passed or a certificate was sent: from then on its details are what was
+   * verified. Not audited (decided 2026-12-21): before a decision nothing is OctaP's yet, and keeping
+   * an earlier CCCD typed would keep a number that may not even be the person's.
+   */
+  async editApplication(userId: string, requestId: string, input: OrganizationApplicationInput) {
+    return this.db.transaction(async (tx) => {
+      const { request, org } = await this.ownWaitingApplication(tx, userId, requestId);
+      if (org.status !== 'PENDING_APPROVAL' || org.verificationStatus !== 'NOT_VERIFIED')
+        throw new ConsoleConflictError('Your identity check has passed: this application can no longer be changed');
+      if ((await lockedApplications(tx, [org.id])).size)
+        throw new ConsoleConflictError('Your identity check has passed: this application can no longer be changed');
+      if (input.organizationType !== org.organizationType)
+        throw new ConsoleValidationError(
+          'The organization type cannot be changed: withdraw this application and send a new one',
+        );
+      if (input.slug !== org.slug && (await takenSlugs(tx, [input.slug], org.id)).size)
+        throw new ConsoleConflictError('That organization slug is already reserved');
+      const own = [...(await organizationsOfAccount(tx, userId)), org.id];
+      const household = input.organizationType === 'INDIVIDUAL_HOUSEHOLD';
+      if (input.taxId && input.taxId !== org.taxId) await requireTaxIdFree(tx, own, input.taxId);
+      if (household && input.nationalId) {
+        const [person] = await tx
+          .select({ encrypted: systemUsers.identityNationalIdEncrypted })
+          .from(systemUsers)
+          .where(eq(systemUsers.id, userId));
+        if (person?.encrypted && this.identityCipher.decrypt(person.encrypted, userId) !== input.nationalId)
+          throw new ConsoleConflictError(
+            'A household business is verified by its owner: use your own CCCD, the one your identity was verified with',
+          );
+        await requireNationalIdFree(tx, own, [userId], this.identityCipher.lookup(input.nationalId));
+      }
+      const now = new Date();
+      const [updated] = await tx
+        .update(organizations)
+        .set({
+          name: input.name,
+          slug: input.slug,
+          termsUrl: input.termsUrl,
+          description: input.description,
+          website: input.website,
+          legalName: input.legalName ?? null,
+          taxId: household ? null : (input.taxId ?? null),
+          address: input.address ?? null,
+          ...(household ? { representativeName: input.representativeName ?? org.representativeName } : {}),
+          updatedAt: now,
+        })
+        .where(eq(organizations.id, org.id))
+        .returning({ verificationStatus: organizations.verificationStatus })
+        .catch((error: unknown) => {
+          // Taken between the check and the write.
+          if ((error as { code?: string }).code === '23505')
+            throw new ConsoleConflictError('That organization slug is already reserved');
+          throw error;
+        });
+      if (household && input.nationalId) await this.saveNationalId(tx, org.id, input.nationalId);
+      await tx
+        .update(organizationChangeRequests)
+        .set({ payload: { ...(request.payload as Record<string, unknown>), requestedSlug: input.slug } })
+        .where(eq(organizationChangeRequests.id, request.id));
+      return {
+        id: request.id,
+        organizationId: org.id,
+        verificationStatus: updated.verificationStatus as 'NOT_VERIFIED',
+      };
+    });
+  }
+  /**
+   * The applicant withdraws their waiting application (decided 2026-12-21): it is `CANCELLED`, its
+   * organization archived under a placeholder slug, so the slug and its place under the limit are
+   * free again. A certificate waiting for a System Admin is closed with it, so the retention sweep
+   * deletes the file in time. Its failed eKYC tries still count for the person
+   * (`OrganizationVerificationsRepository`): withdrawing doesn't start the tries over.
+   */
+  async withdrawApplication(userId: string, requestId: string) {
+    return this.db.transaction(async (tx) => {
+      const { request, org } = await this.ownWaitingApplication(tx, userId, requestId);
+      const now = new Date();
+      await tx
+        .update(organizations)
+        .set({ status: 'ARCHIVED', slug: `withdrawn-${randomUUID()}`, updatedAt: now })
+        .where(eq(organizations.id, org.id));
+      await tx
+        .update(organizationRegistrationCertificates)
+        .set({ status: 'REJECTED', reason: 'The application was withdrawn', decidedAt: now })
+        .where(
+          and(
+            eq(organizationRegistrationCertificates.organizationId, org.id),
+            eq(organizationRegistrationCertificates.status, 'PENDING'),
+          ),
+        );
+      await tx
+        .update(organizationChangeRequests)
+        .set({
+          status: 'CANCELLED',
+          reviewedAt: now,
+          updatedAt: now,
+          payload: {
+            ...(request.payload as Record<string, unknown>),
+            requestedSlug: requestedSlug(request.payload, org.slug),
+            cancelReason: 'Withdrawn by the applicant',
+          },
+        })
+        .where(eq(organizationChangeRequests.id, request.id));
+      await recordChangeRequestAudit(tx, {
+        organizationId: org.id,
+        changeRequestId: request.id,
+        requestType: 'CREATE_ORGANIZATION',
+        outcome: 'withdrawn',
+        reason: null,
+      });
+      return { id: request.id, organizationId: org.id, status: 'CANCELLED' as const };
+    });
+  }
+  /**
    * A System Admin's platform read (OCT-352): one transaction on the connection's own role, after
    * checking the role. With `organizationId`, that organization must exist, in any status (a System
    * Admin also looks at suspended ones), and reads of it still go through `withTenant`. Without,
@@ -616,9 +779,25 @@ export class ConsoleOrganizationsRepository {
             withOwners.map((row) => row.id),
           )
         : null;
+      const waiting = withOwners.filter((row) => row.status === 'PENDING' && row.verificationStatus === 'NOT_VERIFIED');
+      const locked = platform
+        ? null
+        : await lockedApplications(
+            tx,
+            waiting.map((row) => row.organizationId),
+          );
       return withOwners.map(({ payload, ...row }) => ({
         ...row,
         ...(prior ? { priorRejections: prior.get(row.id)! } : {}),
+        // The applicant's own list: whether they may still change it (`editApplication`).
+        ...(locked
+          ? {
+              editable:
+                row.status === 'PENDING' &&
+                row.verificationStatus === 'NOT_VERIFIED' &&
+                !locked.has(row.organizationId),
+            }
+          : {}),
         // A rejection's reason is for System Admins; the applicant is told in general words.
         reason: !platform && row.status === 'REJECTED' ? null : row.reason,
         slug: requestedSlug(payload, row.slug),

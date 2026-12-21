@@ -7101,6 +7101,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "slug": {
           "type": "string"
         },
+        "editable": {
+          "type": "boolean"
+        },
         "priorRejections": {
           "type": "array",
           "items": {
@@ -7350,6 +7353,82 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "previousSlug",
       "redirectUntil",
       "slug"
+    ]
+  },
+  "ConsoleOrganizationsController_editApplication_Body": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "slug": {
+        "type": "string"
+      },
+      "organizationType": {
+        "$ref": "#/components/schemas/OrganizationType"
+      },
+      "termsUrl": {
+        "description": "The business's terms of use: an `https:` URL of up to 2048 characters. Required.",
+        "type": "string"
+      },
+      "description": {
+        "description": "What the business does: 1 to 1000 characters. Required.",
+        "type": "string"
+      },
+      "website": {
+        "description": "The business's website: an `https:` URL of up to 2048 characters. Required. It and the terms page\nmust open with content, the terms on the website's domain.\n\nHousehold: `nationalId` (the owner's CCCD, unless their identity is verified already: then it is\ntheirs) and `representativeName` are required. Company: `taxId` only. Its name and address are the\nnational register's (`GET /v1/console/tax-ids/:taxId` shows them), never typed: a `legalName` sent\nis ignored, a tax ID the register lacks or lists as not operating is refused, and the register out\nof reach is a 503. Its legal representative is the account holder, named by their certificate.",
+        "type": "string"
+      },
+      "address": {
+        "description": "Ignored when sent: a company's registered address, which Core takes from the national register.",
+        "type": "string"
+      },
+      "legalName": {
+        "type": "string"
+      },
+      "taxId": {
+        "type": "string"
+      },
+      "representativeName": {
+        "type": "string"
+      },
+      "nationalId": {
+        "description": "CCCD, 12 digits, write-only: responses only ever return its last four digits.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "description",
+      "name",
+      "organizationType",
+      "slug",
+      "termsUrl",
+      "website"
+    ]
+  },
+  "ConsoleOrganizationsController_editApplication_Response": {
+    "description": "`POST /v1/console/organization-requests`: the request, and the organization it created. Also\n`PUT /v1/console/organization-requests/:id`'s answer: the same request and organization, changed.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "verificationStatus": {
+        "description": "`VERIFIED` when the account holder's identity was verified by eKYC before: the organization is\napproved at once. `NOT_VERIFIED` otherwise: it waits for its eKYC check.",
+        "enum": [
+          "NOT_VERIFIED",
+          "VERIFIED"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "organizationId",
+      "verificationStatus"
     ]
   },
   "ConsoleOrganizationsController_invitations_Response": {
@@ -7909,6 +7988,27 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "status"
       ]
     }
+  },
+  "ConsoleOrganizationsController_withdrawApplication_Response": {
+    "description": "`POST /v1/console/organization-requests/:id/withdraw`: the applicant withdrew their waiting\napplication. Its organization is archived, its slug and its place under the limit free again; its\nfailed eKYC tries still count for the person.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "const": "CANCELLED"
+      }
+    },
+    "required": [
+      "id",
+      "organizationId",
+      "status"
+    ]
   },
   "ConsoleRefundPolicyController_current_Response": {
     "type": "object",
@@ -16185,6 +16285,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         },
         "slug": {
           "type": "string"
+        },
+        "editable": {
+          "type": "boolean"
         },
         "priorRejections": {
           "type": "array",

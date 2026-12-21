@@ -51,7 +51,10 @@ export interface OrganizationApplicationInput extends OrganizationIdentityInput 
   /** Ignored when sent: a company's registered address, which Core takes from the national register. */
   address?: string;
 }
-/** `POST /v1/console/organization-requests`: the request, and the organization it created. */
+/**
+ * `POST /v1/console/organization-requests`: the request, and the organization it created. Also
+ * `PUT /v1/console/organization-requests/:id`'s answer: the same request and organization, changed.
+ */
 export interface OrganizationApplicationCreated {
   id: string;
   organizationId: string;
@@ -60,6 +63,16 @@ export interface OrganizationApplicationCreated {
    * approved at once. `NOT_VERIFIED` otherwise: it waits for its eKYC check.
    */
   verificationStatus: 'NOT_VERIFIED' | 'VERIFIED';
+}
+/**
+ * `POST /v1/console/organization-requests/:id/withdraw`: the applicant withdrew their waiting
+ * application. Its organization is archived, its slug and its place under the limit free again; its
+ * failed eKYC tries still count for the person.
+ */
+export interface OrganizationApplicationWithdrawn {
+  id: string;
+  organizationId: string;
+  status: 'CANCELLED';
 }
 /**
  * `POST /v1/console/organization-requests/check`: the application form's details step. The website and
@@ -104,6 +117,11 @@ export interface OrganizationApplication {
   website: string | null;
   /** The eKYC check of the applicant: once `VERIFIED` (or `IN_REVIEW`) the application waits for a System Admin. */
   verificationStatus: OrganizationVerificationStatus;
+  /**
+   * Only in the applicant's own list: whether they may still change it
+   * (`PUT /v1/console/organization-requests/:id`): waiting, and no eKYC try passed nor certificate sent.
+   */
+  editable?: boolean;
   /**
    * Only in a System Admin's list: earlier applications with the same CCCD or tax ID that a System
    * Admin rejected, newest first. Empty for an application whose CCCD and tax ID were never rejected.

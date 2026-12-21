@@ -69,7 +69,7 @@ async function markMcpCall(tx: DrizzleDb, organizationId: string, actor: AuditAc
 }
 
 /**
- * Records a change request being proposed, approved or rejected (OCT-352), on the caller's `tx` like
+ * Records a change request being proposed, approved, rejected or withdrawn (OCT-352), on the caller's `tx` like
  * every audited write. The actor is the caller: the proposer, or the System Admin who decided. The
  * row holds the type and the reason, never the payload (a legal-details request carries a CCCD).
  * The request itself, by `targetId`, has the rest.
@@ -80,7 +80,7 @@ export async function recordChangeRequestAudit(
     organizationId: string;
     changeRequestId: string;
     requestType: string;
-    outcome: 'proposed' | 'approved' | 'rejected';
+    outcome: 'proposed' | 'approved' | 'rejected' | 'withdrawn';
     reason: string | null;
     /** Defaults to the caller; `SYSTEM` when Core decided it (eKYC approved an application). */
     actor?: AuditActor;

@@ -337,6 +337,35 @@ export class ConsoleOrganizationsService {
     }
   }
   async apply(userId: string, input: Record<string, unknown>, adminActorId?: string) {
+    // The account may apply at all before the register is asked or a page fetched; then the
+    // per-minute allowance (B2).
+    const ready = async () => {
+      await this.run(() => this.organizations.requireApplicantReady(userId, !adminActorId));
+      if (!adminActorId) await this.throttle(userId);
+    };
+    const application = await this.validApplication(input, ready);
+    return this.run(async () => this.organizations.apply(userId, application, adminActorId));
+  }
+  /**
+   * `PUT /v1/console/organization-requests/:id`: the applicant changes their waiting application,
+   * checked like a new one (2026-12-21). Its type stays; a household's CCCD is kept when none is sent.
+   */
+  async editApplication(userId: string, requestId: string, input: Record<string, unknown>) {
+    const application = await this.validApplication(input, () => this.throttle(userId));
+    return this.run(() => this.organizations.editApplication(userId, requestId, application));
+  }
+  /** `POST /v1/console/organization-requests/:id/withdraw`: the applicant withdraws their waiting application. */
+  withdrawApplication(userId: string, requestId: string) {
+    return this.run(() => this.organizations.withdrawApplication(userId, requestId));
+  }
+  /**
+   * An application's details, checked and normalized: a new one's or a changed one's. `ready` runs
+   * once the body itself is sound, before the register is asked or a page fetched.
+   */
+  private async validApplication(
+    input: Record<string, unknown>,
+    ready: () => Promise<void>,
+  ): Promise<OrganizationApplicationInput> {
     if (typeof input?.name !== 'string' || input.name.trim().length < 2 || input.name.length > 160)
       throw new BadRequestException('Invalid name');
     const name = input.name.trim();
@@ -349,10 +378,7 @@ export class ConsoleOrganizationsService {
     }
     const organizationType = identity.organizationType;
     if (!organizationType) throw new BadRequestException('Choose Individual / Household business or Company');
-    // The account may apply at all before the register is asked or a page fetched; then the
-    // per-minute allowance (B2).
-    await this.run(() => this.organizations.requireApplicantReady(userId, !adminActorId));
-    if (!adminActorId) await this.throttle(userId);
+    await ready();
     // A company's name and address are the register's, never typed. With the register down they stay
     // empty, and the application waits for a System Admin to fill them in from it.
     const company = organizationType === 'COMPANY';
@@ -384,25 +410,19 @@ export class ConsoleOrganizationsService {
     const slug = normalizeSlug(input.slug);
     const slugIssue = slugProblem(slug);
     if (slugIssue) throw new BadRequestException(slugProblemMessage(slugIssue));
-    return this.run(async () =>
-      this.organizations.apply(
-        userId,
-        {
-          name,
-          legalName,
-          taxId: identity.taxId ?? undefined,
-          representativeName: organizationType === 'COMPANY' ? undefined : (identity.representativeName ?? undefined),
-          nationalId: identity.nationalId,
-          slug,
-          organizationType,
-          termsUrl,
-          description: about,
-          address: registeredAddress,
-          website,
-        } satisfies OrganizationApplicationInput,
-        adminActorId,
-      ),
-    );
+    return {
+      name,
+      legalName,
+      taxId: identity.taxId ?? undefined,
+      representativeName: organizationType === 'COMPANY' ? undefined : (identity.representativeName ?? undefined),
+      nationalId: identity.nationalId,
+      slug,
+      organizationType,
+      termsUrl,
+      description: about,
+      address: registeredAddress,
+      website,
+    };
   }
   applications(userId: string, platform = false, applicant?: string) {
     return this.run(() => this.organizations.applications(userId, platform, applicant));

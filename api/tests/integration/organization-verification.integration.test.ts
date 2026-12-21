@@ -2735,4 +2735,112 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect((await file(orgId, 'letter').expect(200)).body.toString()).toBe('%PDF-1.7 letter');
     });
   });
+
+  describe('changing or withdrawing a waiting application', () => {
+    const edit = (requestId: string, body: object, actor = 'applicant') =>
+      ctx.http().put(`/v1/console/organization-requests/${requestId}`).set('Authorization', bearer(actor)).send(body);
+    const withdraw = (requestId: string, actor = 'applicant') =>
+      ctx.http().post(`/v1/console/organization-requests/${requestId}/withdraw`).set('Authorization', bearer(actor));
+    const ownList = async (actor = 'applicant') =>
+      (await ctx.http().get('/v1/console/organization-requests').set('Authorization', bearer(actor)).expect(200))
+        .body as {
+        id: string;
+        slug: string;
+        name: string;
+        status: string;
+        editable?: boolean;
+        nationalIdLast4: string | null;
+      }[];
+
+    it('changes the application in place until eKYC passes, keeping a CCCD not sent again, never its type', async () => {
+      withEkyc();
+      const request = (await apply(household('first-try')).expect(201)).body.id as string;
+      const orgId = await organizationOf(request);
+      expect((await ownList()).find((item) => item.id === request)).toMatchObject({ editable: true });
+
+      const changed = await edit(request, {
+        ...household('second-try', '079200005678'),
+        name: 'Shop renamed',
+        representativeName: 'Nguyen Van Binh',
+      }).expect(200);
+      expect(changed.body).toEqual({ id: request, organizationId: orgId, verificationStatus: 'NOT_VERIFIED' });
+      expect(await organization(orgId)).toMatchObject({
+        name: 'Shop renamed',
+        slug: 'second-try',
+        representativeName: 'Nguyen Van Binh',
+        status: 'PENDING_APPROVAL',
+      });
+      expect((await ownList()).find((item) => item.id === request)).toMatchObject({
+        slug: 'second-try',
+        nationalIdLast4: '5678',
+        editable: true,
+      });
+      // One application still: the old slug is free, and no other organization was made.
+      const requests = await ctx.db.select().from(schema.organizationChangeRequests);
+      expect(requests.filter((row) => row.requestType === 'CREATE_ORGANIZATION')).toHaveLength(1);
+      // Not audited (decided 2026-12-21): only the application being sent.
+      const audit = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.organizationId, orgId));
+      expect(audit.map((row) => row.action)).toEqual(['change_request.proposed']);
+
+      // A CCCD not sent again stays; the type never changes.
+      const withoutCccd: Record<string, string> = { ...household('second-try') };
+      delete withoutCccd.nationalId;
+      await edit(request, withoutCccd).expect(200);
+      expect((await ownList()).find((item) => item.id === request)).toMatchObject({ nationalIdLast4: '5678' });
+      await edit(request, { ...withoutCccd, organizationType: 'COMPANY', taxId: '0101234567' }).expect(400);
+      // Only the applicant's own.
+      await edit(request, household('stolen'), 'other').expect(404);
+
+      // Once eKYC passed, what was verified stays.
+      answers.push(answer('passed', [], '079200005678'));
+      await attempt(orgId);
+      expect((await ownList()).find((item) => item.id === request)).toMatchObject({ editable: false });
+      await edit(request, household('too-late', '079200005678')).expect(409);
+      expect(await organization(orgId)).toMatchObject({ slug: 'second-try' });
+    });
+
+    it('withdraws a waiting application: its slug and place free again, its failed tries still counted', async () => {
+      withEkyc();
+      const request = (await apply(household('withdrawn')).expect(201)).body.id as string;
+      const orgId = await organizationOf(request);
+      for (let index = 1; index <= VERIFICATION_ATTEMPTS; index += 1) {
+        answers.push(answer('failed', ['face_mismatch']));
+        await attempt(orgId);
+      }
+      await withdraw(request, 'other').expect(404);
+      expect((await withdraw(request).expect(200)).body).toEqual({
+        id: request,
+        organizationId: orgId,
+        status: 'CANCELLED',
+      });
+      await withdraw(request).expect(409);
+      await edit(request, household('withdrawn')).expect(409);
+      const archived = await organization(orgId);
+      expect(archived.status).toBe('ARCHIVED');
+      expect(archived.slug).toMatch(/^withdrawn-/);
+      expect((await ownList()).find((item) => item.id === request)).toMatchObject({
+        status: 'CANCELLED',
+        slug: 'withdrawn',
+        editable: false,
+      });
+      const audit = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.organizationId, orgId));
+      expect(audit.map((row) => row.action)).toContain('change_request.withdrawn');
+      const feed = (
+        await ctx.http().get('/v1/console/me/notifications').set('Authorization', bearer('applicant')).expect(200)
+      ).body as { items: { kind: string }[] };
+      expect(feed.items.map((item) => item.kind)).toContain('APPLICATION_CANCELLED');
+
+      // Applying again with the same slug works, but the tries don't start over.
+      const again = await organizationOf((await apply(household('withdrawn')).expect(201)).body.id as string);
+      const state = (
+        await ctx
+          .http()
+          .get(`/v1/console/organizations/${again}/verification`)
+          .set('Authorization', bearer('applicant'))
+          .expect(200)
+      ).body as { retryAt: string | null };
+      expect(state.retryAt).not.toBeNull();
+      await challenge(again).expect(409);
+    });
+  });
 });

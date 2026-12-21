@@ -22,6 +22,10 @@ New: the account's own notifications (`AccountNotification`, `AccountNotificatio
 Admin each application's `priorRejections` (`PriorRejection`: earlier rejected applications with the
 same CCCD or tax ID, with their reason) and `?applicant=<email>` on `GET /v1/platform/organization-requests`.
 `ORGANIZATIONS_PER_ACCOUNT` is 6 (was 5).
+The applicant may change a waiting application until its eKYC passes
+(`PUT /v1/console/organization-requests/:id`, answered with `OrganizationApplicationCreated`;
+`OrganizationApplication.editable` in their own list) or withdraw it
+(`POST /v1/console/organization-requests/:id/withdraw`, `OrganizationApplicationWithdrawn`).
 
 ## 0.7.0
 

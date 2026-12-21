@@ -429,7 +429,9 @@ export class OrganizationVerificationsRepository {
   /**
    * When the next try may start (`nextTryAt`), from the failed tries of the last 24 hours: every
    * `FAILED` or `REVIEW` eKYC try and every certificate that didn't verify (kept as `FAILED`
-   * attempts), since the last System Admin decision. Null when one may start now.
+   * attempts), since the last System Admin decision. Null when one may start now. The tries of
+   * applications the same applicant withdrew count too (2026-12-21): withdrawing and applying again
+   * doesn't start the tries over.
    */
   private async retryAt(tx: Tx, organizationId: string, now = new Date()): Promise<Date | null> {
     const failed = await tx
@@ -437,12 +439,24 @@ export class OrganizationVerificationsRepository {
       .from(organizationVerifications)
       .where(
         and(
-          eq(organizationVerifications.organizationId, organizationId),
           inArray(organizationVerifications.outcome, ['FAILED', 'REVIEW']),
           gt(organizationVerifications.createdAt, new Date(now.getTime() - TRIES_WINDOW_MS)),
-          sql`${organizationVerifications.createdAt} > coalesce(
-            (select max(r.created_at) from organization_verification_reviews r where r.organization_id = ${organizationId}),
-            '-infinity'::timestamptz)`,
+          or(
+            and(
+              eq(organizationVerifications.organizationId, organizationId),
+              sql`${organizationVerifications.createdAt} > coalesce(
+                (select max(r.created_at) from organization_verification_reviews r where r.organization_id = ${organizationId}),
+                '-infinity'::timestamptz)`,
+            ),
+            sql`${organizationVerifications.organizationId} in (
+              select w.organization_id from organization_change_requests w
+              where w.request_type = 'CREATE_ORGANIZATION' and w.status = 'CANCELLED'
+                and coalesce(w.payload ->> 'initialOwnerId', w.requested_by_id::text) = (
+                  select coalesce(a.payload ->> 'initialOwnerId', a.requested_by_id::text)
+                  from organization_change_requests a
+                  where a.organization_id = ${organizationId} and a.request_type = 'CREATE_ORGANIZATION'
+                  limit 1))`,
+          ),
         ),
       );
     return nextTryAt(

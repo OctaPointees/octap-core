@@ -343,6 +343,23 @@ passed; verification itself stays automatic. Where eKYC is set up (`ekycConfigur
   verification gives `reviewReason: null` once rejected. A sent-back certificate still carries its
   reason, since it says what to correct.
 
+### Changing or withdrawing a waiting application
+
+Decided by Khánh, 2026-12-21. Until its eKYC passes, the applicant changes their waiting application
+in place (`PUT /v1/console/organization-requests/:id`, the same body as applying): the same request
+and organization, so its slug, its place under the limit and its failed tries stay. Every detail is
+checked as for a new application (sites, register, slug, a tax ID or CCCD no other account holds); a
+household's CCCD is kept when none is sent, and the type never changes (400). Once a try passed or a
+certificate was sent it is refused (409): from then on the details are what was verified. Their own
+list says which they may still change (`editable`). Changes are not audited: before a decision
+nothing is OctaP's yet, and an earlier CCCD typed may not even be the person's, so none is kept.
+
+They may also withdraw a waiting application (`POST …/:id/withdraw`): `CANCELLED`, its organization
+archived under a `withdrawn-…` slug, so the slug and its place under the limit are free again; a
+certificate waiting for a System Admin is closed with it (audited as `change_request.withdrawn`; the
+account's notifications show it). Its failed tries still count: `retryAt` counts the tries of the
+same applicant's withdrawn applications too, so withdrawing and applying again doesn't start over.
+
 ## The account's own notifications
 
 Outside any organization, the console reads `GET /v1/console/me/notifications` (newest 50) and
