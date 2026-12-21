@@ -488,34 +488,41 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     origin: string,
     request: SignRequest,
   ): Promise<Record<string, unknown>> {
-    const entry = await liveKey(publicKey);
-    if (!entry) return { error: 'no-key' };
-    const approvals: Array<{ signingDigest: string; summary: SignerFrameSummary }> = [];
-    for (const transactionBytes of transactions) {
-      const approved = await approveOne(transactionBytes, origin);
-      if ('error' in approved) return approved;
-      approvals.push(approved);
-    }
-    // The customer's yes, on this frame's page, to what Core says the transactions do.
-    const confirm = env.confirm;
-    const ask: ((confirmation: SignerFrameConfirmation) => Question) | null = confirm
-      ? (confirmation) => {
-          let close: () => void = () => undefined;
-          const closed = new Promise<boolean>((resolve) => (close = () => resolve(false)));
-          return { answer: Promise.race([confirm(confirmation), closed]), close: () => close() };
-        }
-      : env.document
-        ? (confirmation) => askOnPage(env.document!, confirmation)
-        : null;
-    if (!ask) return { error: 'unavailable', message: "OctaP's signer cannot ask you to confirm here." };
-    const confirmation: SignerFrameConfirmation = { summaries: approvals.map((a) => a.summary), order };
+    // Registered before Core is asked, so a cancel from the SDK (its 30 seconds ran out while the
+    // approvals were still going) is never lost: the box would otherwise open in a hidden frame nobody
+    // can answer, and every later signature would wait behind it (review of #274, of #294).
     const question: { cancelled: boolean; close?: () => void } = { cancelled: false };
     questions.set(request.id, question);
-    // The SDK waits for a person from here, not for the frame: a request queued behind another
-    // confirmation must not run out of time while it waits its turn.
-    request.notify('waiting');
+    const cancelled = { error: 'cancelled', message: 'The page stopped waiting. Nothing was signed.' };
     let confirmed: boolean;
+    let entry: StoredKey | undefined;
+    const approvals: Array<{ signingDigest: string; summary: SignerFrameSummary }> = [];
     try {
+      entry = await liveKey(publicKey);
+      if (!entry) return { error: 'no-key' };
+      for (const transactionBytes of transactions) {
+        if (question.cancelled) return cancelled;
+        const approved = await approveOne(transactionBytes, origin);
+        if ('error' in approved) return approved;
+        approvals.push(approved);
+      }
+      if (question.cancelled) return cancelled;
+      // The customer's yes, on this frame's page, to what Core says the transactions do.
+      const confirm = env.confirm;
+      const ask: ((confirmation: SignerFrameConfirmation) => Question) | null = confirm
+        ? (confirmation) => {
+            let close: () => void = () => undefined;
+            const closed = new Promise<boolean>((resolve) => (close = () => resolve(false)));
+            return { answer: Promise.race([confirm(confirmation), closed]), close: () => close() };
+          }
+        : env.document
+          ? (confirmation) => askOnPage(env.document!, confirmation)
+          : null;
+      if (!ask) return { error: 'unavailable', message: "OctaP's signer cannot ask you to confirm here." };
+      const confirmation: SignerFrameConfirmation = { summaries: approvals.map((a) => a.summary), order };
+      // The SDK waits for a person from here, not for the frame: a request queued behind another
+      // confirmation must not run out of time while it waits its turn.
+      request.notify('waiting');
       confirmed = await inTurn(() => {
         if (question.cancelled) return Promise.resolve(false);
         request.notify('show');
@@ -526,10 +533,10 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     } finally {
       questions.delete(request.id);
     }
-    if (question.cancelled) return { error: 'cancelled', message: 'The page stopped waiting. Nothing was signed.' };
+    if (question.cancelled) return cancelled;
     if (!confirmed) return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
     const signatures: string[] = [];
-    for (const approval of approvals) signatures.push(await signDigest(entry, approval.signingDigest));
+    for (const approval of approvals) signatures.push(await signDigest(entry!, approval.signingDigest));
     return { signatures };
   }
 

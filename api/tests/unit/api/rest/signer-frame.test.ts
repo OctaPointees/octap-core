@@ -29,7 +29,14 @@ interface Harness {
   parent: { postMessage: ReturnType<typeof vi.fn> };
   setNow(ms: number): void;
   /** `summaries`: one per approval, in order, before falling back to `summary`; `refuse`: the approvals (1-based) Core refuses. */
-  approve: { ok: boolean; failWith?: number | 'network'; summary?: unknown; summaries?: unknown[]; refuse?: number[] };
+  approve: {
+    ok: boolean;
+    failWith?: number | 'network';
+    summary?: unknown;
+    summaries?: unknown[];
+    refuse?: number[];
+    gate?: Promise<void>;
+  };
   /** The customer's answer in the confirmation, and each summary the frame showed. */
   customer: { confirms: boolean; asked: unknown[]; answer?: () => Promise<boolean> };
   /** The `show` requests the frame sent its parent, in order. */
@@ -127,6 +134,7 @@ function start(
       fetch: (async (path: string, init: RequestInit) => {
         const body = JSON.parse(init.body as string) as { transactionBytes: string };
         approvals.push({ path, ...JSON.parse(init.body as string), credentials: init.credentials });
+        if (approve.gate) await approve.gate;
         if (approve.failWith === 'network') throw new TypeError('Failed to fetch');
         if (approve.failWith) return new Response('{}', { status: approve.failWith });
         if (!approve.ok || approve.refuse?.includes(approvals.length))
@@ -634,6 +642,24 @@ describe('the signing frame, several transactions with one confirmation', () => 
   ])('leaves out an order with %s', async (_case, order) => {
     await h.send(request(2, 'signMany', { publicKey, transactionBytes: [await txBytes()], order }));
     expect(h.customer.asked).toEqual([SUMMARY]);
+  });
+
+  it('never shows a box the page stopped waiting for while Core was still approving', async () => {
+    let release: () => void = () => undefined;
+    h.approve.gate = new Promise<void>((resolve) => (release = resolve));
+    void h.send(request(2, 'signMany', { publicKey, transactionBytes: [await txBytes(), await txBytes()] }));
+    for (let i = 0; i < 50 && h.approvals.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    void h.send(request(9, 'cancel', { target: 2 }));
+    release();
+    expect(await replyTo(h, 2)).toMatchObject({ ok: false, error: 'cancelled' });
+    expect(h.customer.asked).toEqual([]);
+    expect(h.shows).toEqual([]);
+    expect(h.approvals).toHaveLength(1);
+    // the next signature is asked at once, not stuck behind it
+    h.approve.gate = undefined;
+    expect(await h.send(request(3, 'sign', { publicKey, transactionBytes: await txBytes() }))).toMatchObject({
+      ok: true,
+    });
   });
 
   it('closes the one confirmation when the page stops waiting, and signs none', async () => {
