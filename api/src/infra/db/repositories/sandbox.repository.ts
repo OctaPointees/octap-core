@@ -7,6 +7,7 @@ import { withTenant } from '../rls.js';
 import { withActiveMember } from './member-eligibility.js';
 import { hashPayload, OperationPayloadConflictError } from './operations.repository.js';
 import { recordAudit } from './audit.repository.js';
+import { orderEarnTaken, requireOrderFree } from './credits.repository.js';
 
 export type SandboxTransaction = typeof sandboxLoyaltyTransactions.$inferSelect;
 export type SandboxBalance = Pick<
@@ -73,6 +74,13 @@ export class SandboxRepository {
       ...(params.campaignId !== undefined ? { campaignId: params.campaignId } : {}),
     });
     return withActiveMember(this.db, params.organizationId, params.organizationEndUserId, async (tx) => {
+      // A replay first: its order number is its own. Then one earn per order number, as live.
+      const prior = await this.byKey(tx, params.organizationId, params.idempotencyKey, false);
+      if (prior) {
+        if (prior.payloadHash !== payloadHash) throw new OperationPayloadConflictError(params.idempotencyKey);
+        return { transaction: prior, balance: await this.readBalance(tx, params.organizationEndUserId) };
+      }
+      await requireOrderFree(tx, sandboxLoyaltyTransactions, params.organizationId, params.receiptReference);
       const [inserted] = await tx
         .insert(sandboxLoyaltyTransactions)
         .values({
@@ -91,7 +99,10 @@ export class SandboxRepository {
           campaignAutoApplied: params.campaignId === undefined && params.autoCampaignId !== undefined,
           digest: sandboxDigest(),
         })
-        .onConflictDoNothing()
+        // Only the same key racing: another earn racing for the order number is refused below.
+        .onConflictDoNothing({
+          target: [sandboxLoyaltyTransactions.organizationId, sandboxLoyaltyTransactions.idempotencyKey],
+        })
         .returning();
       if (!inserted) {
         const existing = await this.byKey(tx, params.organizationId, params.idempotencyKey);
@@ -116,7 +127,9 @@ export class SandboxRepository {
         })
         .returning();
       return { transaction: inserted, balance };
-    });
+    }).catch((error: unknown) =>
+      orderEarnTaken(error, this.db, sandboxLoyaltyTransactions, params.organizationId, params.receiptReference),
+    );
   }
 
   /**

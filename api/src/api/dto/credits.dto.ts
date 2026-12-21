@@ -2,6 +2,12 @@ export interface EarnPointsBodyDto {
   organizationEndUserId: string;
   purchaseAmount: number;
   idempotencyKey: string;
+  /**
+   * The store's order number. One earn per order number: an earn with another key for an order that
+   * already earned (pending, confirmed or reversed) is a 409 `ORDER_ALREADY_EARNED` naming that
+   * transaction (`transactionId`). Only a FAILED earn frees it. The same `idempotencyKey` still
+   * replays the first earn.
+   */
   receiptReference?: string;
   metadata?: Record<string, unknown>;
   /**

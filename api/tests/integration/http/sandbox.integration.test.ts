@@ -136,6 +136,21 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     expect((await rows.liveTransactions()).length).toBe(0);
   });
 
+  it('keeps one earn per order number like live: another key for the order is a 409 naming the first', async () => {
+    const first = (await earn(sandbox, { receiptReference: 'ORDER-7' }).expect(201)).body;
+    // The same key still replays.
+    expect((await earn(sandbox, { receiptReference: 'ORDER-7' }).expect(201)).body).toEqual(first);
+    const refused = await earn(sandbox, { idempotencyKey: 'earn-2', receiptReference: 'ORDER-7' }).expect(409);
+    expect(refused.body).toMatchObject({
+      code: 'ORDER_ALREADY_EARNED',
+      receiptReference: 'ORDER-7',
+      transactionId: first.transactionId,
+    });
+    // Another order number earns.
+    await earn(sandbox, { idempotencyKey: 'earn-3', receiptReference: 'ORDER-8' }).expect(201);
+    expect((await rows.liveTransactions()).length).toBe(0);
+  });
+
   it('answers like live: too small a purchase earns 0 points, an unknown member is refused', async () => {
     expect((await earn(sandbox, { purchaseAmount: 50 }).expect(201)).body).toMatchObject({
       isSandbox: true,

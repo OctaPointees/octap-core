@@ -30,6 +30,7 @@ import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository
 import { assertValidReserveRequest } from '../credits/pos-redemption.service.js';
 import { parseReceiptReference, parseTransactionRange } from '../credits/transaction-range.js';
 import { mapMemberEligibilityError } from '../credits/member-eligibility-error.js';
+import { mapOrderAlreadyEarned } from '../credits/order-earn-error.js';
 
 /** A digest the sandbox issued. Finalize routes on it, since a finalize carries no key. */
 export const isSandboxDigest = (digest: string) => digest.startsWith('sandbox_');
@@ -262,7 +263,7 @@ const TX_STATUSES = ['PENDING', 'AWAITING_BUDGET', 'CONFIRMED', 'FAILED', 'REVER
 function mapWriteError(error: unknown): never {
   if (error instanceof OperationPayloadConflictError) throw new ConflictException(error.message);
   if (error instanceof SandboxInsufficientPointsError) throw new BadRequestException(error.message);
-  throw mapMemberEligibilityError(error);
+  throw mapMemberEligibilityError(mapOrderAlreadyEarned(error));
 }
 
 /** Base64 of a JSON marker: signable bytes for a client, plainly not a Sui transaction. */

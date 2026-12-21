@@ -91,6 +91,10 @@ export const sandboxLoyaltyTransactions = pgTable(
   (t) => [
     uniqueIndex('sandbox_loyalty_tx_org_idempotency_idx').on(t.organizationId, t.idempotencyKey),
     index('sandbox_loyalty_tx_member_created_idx').on(t.organizationCustomerId, t.createdAt),
+    // One earn per order number, as on the live ledger.
+    uniqueIndex('sandbox_loyalty_tx_org_order_earn_idx')
+      .on(t.organizationId, t.receiptReference)
+      .where(sql`${t.transactionType} = 'EARN' and ${t.status} <> 'FAILED' and ${t.receiptReference} is not null`),
     check('sandbox_tx_type', sql`${t.transactionType} in ('EARN', 'REDEEM')`),
     check('sandbox_tx_digest', sql`${t.digest} like 'sandbox\\_%'`),
     check('sandbox_tx_campaign_auto_applied', sql`not ${t.campaignAutoApplied} or ${t.campaignId} is not null`),

@@ -10419,6 +10419,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "receiptReference": {
+        "description": "The store's order number. One earn per order number: an earn with another key for an order that\nalready earned (pending, confirmed or reversed) is a 409 `ORDER_ALREADY_EARNED` naming that\ntransaction (`transactionId`). Only a FAILED earn frees it. The same `idempotencyKey` still\nreplays the first earn.",
         "type": "string"
       },
       "metadata": {

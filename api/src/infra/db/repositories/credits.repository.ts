@@ -16,6 +16,7 @@ import {
   loyaltyTransactions,
 } from '../schema/credits.schema.js';
 import { operations } from '../schema/operations.schema.js';
+import { sandboxLoyaltyTransactions } from '../schema/sandbox.schema.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import {
   acceptCommand,
@@ -451,6 +452,82 @@ export function parsePosRedemptionReference(reference: string | null | undefined
 }
 
 /** A redemption's on-chain `reference`. Every redemption is reserved with one. */
+/**
+ * Thrown when an earn names an order number that already earned (one earn per order): another key's
+ * earn, PENDING, waiting for budget, CONFIRMED or REVERSED, holds it. Only a FAILED earn frees it.
+ */
+export class OrderAlreadyEarnedError extends Error {
+  constructor(
+    readonly receiptReference: string,
+    readonly transactionId: string,
+  ) {
+    super(`Order "${receiptReference}" already earned points in transaction ${transactionId}`);
+    this.name = 'OrderAlreadyEarnedError';
+  }
+}
+
+/** The earn that holds an order number, if any: an EARN row with that reference that did not fail. */
+export async function findOrderEarn(
+  db: DrizzleDb,
+  table: typeof loyaltyTransactions | typeof sandboxLoyaltyTransactions,
+  organizationId: string,
+  receiptReference: string,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(
+      and(
+        eq(table.organizationId, organizationId),
+        eq(table.transactionType, 'EARN'),
+        eq(table.receiptReference, receiptReference),
+        ne(table.status, 'FAILED'),
+      ),
+    )
+    .limit(1);
+  return row?.id;
+}
+
+/**
+ * Refuses an earn for an order number that already earned. Checked before the insert so the refusal
+ * names the earn; the unique index behind it (`orderEarnTaken`) catches two earns racing for one order.
+ */
+export async function requireOrderFree(
+  db: DrizzleDb,
+  table: typeof loyaltyTransactions | typeof sandboxLoyaltyTransactions,
+  organizationId: string,
+  receiptReference: string | undefined,
+): Promise<void> {
+  if (!receiptReference) return;
+  const holder = await findOrderEarn(db, table, organizationId, receiptReference);
+  if (holder) throw new OrderAlreadyEarnedError(receiptReference, holder);
+}
+
+/**
+ * An earn that lost the race for its order number to another one (the unique index): read the winner
+ * and refuse with it. Anything else is rethrown as it was.
+ */
+export async function orderEarnTaken(
+  error: unknown,
+  db: DrizzleDb,
+  table: typeof loyaltyTransactions | typeof sandboxLoyaltyTransactions,
+  organizationId: string,
+  receiptReference: string | undefined,
+): Promise<never> {
+  const pg = (e: unknown) => e as { code?: unknown; constraint_name?: unknown; cause?: unknown } | null;
+  const cause = pg(error)?.code === '23505' ? pg(error) : pg(pg(error)?.cause);
+  const index = cause?.constraint_name;
+  if (
+    receiptReference &&
+    cause?.code === '23505' &&
+    (index === 'loyalty_tx_org_order_earn_idx' || index === 'sandbox_loyalty_tx_org_order_earn_idx')
+  ) {
+    const holder = await findOrderEarn(db, table, organizationId, receiptReference);
+    if (holder) throw new OrderAlreadyEarnedError(receiptReference, holder);
+  }
+  throw error;
+}
+
 export function requireReceiptReference(transaction: { id: string; receiptReference: string | null }): string {
   if (!transaction.receiptReference) throw new Error(`Redemption ${transaction.id} has no on-chain reference`);
   return transaction.receiptReference;
@@ -623,6 +700,18 @@ export class CreditsRepository {
     return row?.organizationId ?? null;
   }
 
+  /** An earn's database transaction; losing the race for its order number is refused with the winner. */
+  private earnTransaction<T>(
+    params: { organizationId: string; receiptReference?: string },
+    work: (outer: DrizzleDb) => Promise<T>,
+  ): Promise<T> {
+    return this.db
+      .transaction(work)
+      .catch((error: unknown) =>
+        orderEarnTaken(error, this.db, loyaltyTransactions, params.organizationId, params.receiptReference),
+      );
+  }
+
   /**
    * The member's real zkLogin Sui address, via organization_customers -> customers. Always
    * populated by the time a member can earn or redeem at all: `organization_customers` can only
@@ -728,7 +817,7 @@ export class CreditsRepository {
     multiplierBps?: number;
     level?: { levelId: string; name: string; multiplierBps: number };
   }) {
-    return this.db.transaction(async (outer) => {
+    return this.earnTransaction(params, async (outer) => {
       await lockIdempotencyKey(outer, params.organizationId, params.idempotencyKey);
       const existing = await outer.query.loyaltyTransactions.findFirst({
         where: and(
@@ -754,6 +843,7 @@ export class CreditsRepository {
       return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
         // Closing (#19): a purchase too small for a point is refused like any earn.
         await requireNotClosing(tx, params.organizationId);
+        await requireOrderFree(tx, loyaltyTransactions, params.organizationId, params.receiptReference);
         const [transaction] = await tx
           .insert(loyaltyTransactions)
           .values({
@@ -836,7 +926,7 @@ export class CreditsRepository {
      */
     awaitingBudget?: boolean;
   }) {
-    return this.db.transaction(async (outer) => {
+    return this.earnTransaction(params, async (outer) => {
       await lockIdempotencyKey(outer, params.organizationId, params.idempotencyKey);
       const loyaltyTransactionId = randomUUID();
       const { isNew } = await acceptCommand(outer, {
@@ -893,6 +983,7 @@ export class CreditsRepository {
       return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
         // Closing (#19): no new earns; redemptions and confirmations go on.
         await requireNotClosing(tx, params.organizationId);
+        await requireOrderFree(tx, loyaltyTransactions, params.organizationId, params.receiptReference);
         await params.gate?.(tx);
         let ownership = await tx.query.creditOwnerships.findFirst({
           where: eq(creditOwnerships.organizationCustomerId, params.organizationEndUserId),
