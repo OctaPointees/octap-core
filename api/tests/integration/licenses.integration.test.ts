@@ -308,7 +308,11 @@ describe('licenses (OCT-329, part 1)', () => {
             tier: 'STARTER',
             name: 'Starter Plus',
             monthlyPriceVnd: 1_490_000,
-            entitlements: plans.STARTER.entitlements,
+            termMonthsAllowed: [12],
+            entitlements: {
+              features: ['webhooks'],
+              limits: { transactionsMonthly: 20_000, members: 8000, apiKeys: 3, teamMembers: 5 },
+            },
           })
           .expect(201)
       ).body;

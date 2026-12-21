@@ -463,6 +463,8 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
   it('shows each shop’s rules in force and the change it announced, with its date', async () => {
     const DAY = 24 * 60 * 60 * 1000;
     const effectiveAt = new Date(Date.now() + 14 * DAY);
+    // The shop's set-up wrote its own first version: these replace it.
+    await ctx.db.delete(schema.programRuleChanges).where(eq(schema.programRuleChanges.organizationId, w.shopOne.id));
     await ctx.db.insert(schema.programRuleChanges).values([
       {
         organizationId: w.shopOne.id,

@@ -326,13 +326,13 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
   });
 
   it('is refused (403 SANDBOX_NOT_SUPPORTED) on every write route that does not handle sandbox', async () => {
-    const reverse = await ctx
+    // Role gaps: a reverse is handled on the sandbox now, so an unknown one is a sandbox 404.
+    await ctx
       .http()
       .post(`/v1/credits/transactions/${randomUUID()}/reverse`)
       .set(sandbox)
       .send({ idempotencyKey: 'r', reason: 'x' })
-      .expect(403);
-    expect(reverse.body.code).toBe('SANDBOX_NOT_SUPPORTED');
+      .expect(404);
     const voucher = await ctx.http().post('/v1/rewards/vouchers').set(sandbox).send({}).expect(403);
     expect(voucher.body.code).toBe('SANDBOX_NOT_SUPPORTED');
     // Reads still work.

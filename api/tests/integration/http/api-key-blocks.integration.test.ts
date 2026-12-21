@@ -115,8 +115,11 @@ describe('a System Admin blocks one API key', () => {
     expect(await emailsTo('owner@example.com')).toHaveLength(1);
     expect(await emailsTo('developer@example.com')).toEqual([]);
 
-    // Blocking again changes nothing and keeps the first reason.
-    expect((await block({ reasonCode: 'KEY_EXPOSED' }).expect(200)).body.blocked.reasonCode).toBe('UNUSUAL_TRAFFIC');
+    // Blocking again for the same reason is a retry; for another, a 409 says the new one wasn't kept.
+    expect((await block({ reasonCode: 'UNUSUAL_TRAFFIC' }).expect(200)).body.blocked.reasonCode).toBe(
+      'UNUSUAL_TRAFFIC',
+    );
+    await block({ reasonCode: 'KEY_EXPOSED' }).expect(409);
     expect(await orgAudit('api_key.blocked')).toHaveLength(1);
 
     expect((await unblock({ note: 'Owner rotated their server' }).expect(200)).body.blocked).toBeNull();

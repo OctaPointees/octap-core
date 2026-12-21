@@ -256,17 +256,16 @@ describe('who may give', () => {
     await give('outsider', theirs.id, body(foreign, { idempotencyKey: 'same-key' }), otherOrgId).expect(201);
   });
 
-  it('shows the entry to the Owner, not to a Business Developer', async () => {
+  it('shows the entry to the Owner and, since role gaps, to a Business Developer', async () => {
     const coffee = await voucher();
     await give('owner', coffee.id, body(alice)).expect(201);
     const log = (actor: Actor) =>
       ctx.http().get(`/v1/console/organizations/${orgId}/audit-log`).query({ targetType: 'voucher' }).set(as(actor));
     const { body: owners } = await log('owner').expect(200);
     expect(owners.items.map((item: { action: string }) => item.action)).toContain('voucher.given');
-    const developers = await log('developer');
-    if (developers.status === 200)
-      expect(developers.body.items.map((item: { action: string }) => item.action)).not.toContain('voucher.given');
-    else expect(developers.status).toBe(403);
+    // Role gaps (Hiếu 2026-12-21): a Business Developer reads the full audit log too.
+    const { body: developers } = await log('developer').expect(200);
+    expect(developers.items.map((item: { action: string }) => item.action)).toContain('voucher.given');
   });
 });
 

@@ -221,7 +221,10 @@ describe('platform observability: analytics, audit log and request logs for a Sy
         get(`/v1/platform/organizations/${orgA}/members${path}`, 'admin', query).expect(200);
 
       expect((await platform('', { status: 'ACTIVE' })).body).toEqual((await own('', { status: 'ACTIVE' })).body);
-      expect((await platform(`/${memberId}`)).body).toEqual((await own(`/${memberId}`)).body);
+      // The detail says when it was read (`observedAt`), which differs between the two reads.
+      const withoutTime = (body: unknown) =>
+        JSON.parse(JSON.stringify(body, (key, value) => (key === 'observedAt' ? undefined : value)));
+      expect(withoutTime((await platform(`/${memberId}`)).body)).toEqual(withoutTime((await own(`/${memberId}`)).body));
       expect((await platform(`/${memberId}/transactions`, { limit: '5' })).body).toEqual(
         (await own(`/${memberId}/transactions`, { limit: '5' })).body,
       );

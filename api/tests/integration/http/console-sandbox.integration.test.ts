@@ -122,7 +122,7 @@ describe('the sandbox from the console: earn, redeem and reset without an API ke
     await redeem('developer').expect(201);
 
     const cleared = (await ctx.http().delete(path('')).set(as('developer')).expect(200)).body;
-    expect(cleared).toEqual({ isSandbox: true, balancesCleared: 1, transactionsCleared: 2 });
+    expect(cleared).toEqual({ isSandbox: true, balancesCleared: 1, transactionsCleared: 2, vouchersCleared: 0 });
     expect(await sandboxRows()).toHaveLength(0);
     const balance = await ctx.db
       .select()
