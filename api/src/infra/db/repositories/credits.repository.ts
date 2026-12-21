@@ -24,6 +24,7 @@ import {
   lockIdempotencyKey,
   OperationPayloadConflictError,
 } from './operations.repository.js';
+import { closeCreditedDisputes } from './disputes.repository.js';
 import { recordEvent } from './events.repository.js';
 import { deadlineBeforeClosing, requireNotClosing } from './organization-closures.repository.js';
 import { recordAudit } from './audit.repository.js';
@@ -50,6 +51,7 @@ async function lockPendingTransaction(tx: DrizzleDb, loyaltyTransactionId: strin
       organizationId: loyaltyTransactions.organizationId,
       pointsAmount: loyaltyTransactions.pointsAmount,
       purchaseAmount: loyaltyTransactions.purchaseAmount,
+      receiptReference: loyaltyTransactions.receiptReference,
       createdAt: loyaltyTransactions.createdAt,
     })
     .from(loyaltyTransactions)
@@ -1307,6 +1309,14 @@ export class CreditsRepository {
             },
           });
         }
+        // Role gaps: the member's open "not credited" disputes for this order are fixed now.
+        if (pending.receiptReference)
+          await closeCreditedDisputes(tx, {
+            organizationId: pending.organizationId,
+            organizationCustomerId: params.organizationEndUserId,
+            orderReference: pending.receiptReference,
+            transactionId: params.loyaltyTransactionId,
+          });
         // Last, so an earn's locks are always taken before its customer's level row (OCT-408).
         await requestLevelCheck(tx, pending.organizationId, params.organizationEndUserId);
 

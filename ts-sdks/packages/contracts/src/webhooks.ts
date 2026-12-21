@@ -1,3 +1,4 @@
+import type { DisputeKind, DisputeRejectReason, DisputeResolution } from './disputes.js';
 import type { ProgramRuleChange, ProgramRulesVersion } from './program-terms.js';
 import type {
   LicenseExpiryNoticeEventData,
@@ -248,6 +249,8 @@ export type WebhookEventType =
   | 'membership.level.changed'
   | 'membership.settings.changed'
   | 'member.created'
+  | 'member.dispute.opened'
+  | 'member.dispute.resolved'
   | 'credits.redemption.failed'
   | 'voucher.member_expiring'
   | 'webhook.test';
@@ -407,6 +410,36 @@ export interface MemberCreatedEventData {
   /** Whether the customer agreed to share their phone number with the business as they joined (OCT-424). */
   phoneShared: boolean;
   joinedAt: string;
+}
+
+/**
+ * `member.dispute.opened` (role gaps): a member filed a dispute on the member portal. For
+ * `NOT_CREDITED`, re-send the earn for `orderReference` if your system missed it: the dispute closes
+ * once its points are confirmed. Answer the others in the console.
+ */
+export interface MemberDisputeOpenedEventData {
+  disputeId: string;
+  organizationEndUserId: string;
+  kind: DisputeKind;
+  transactionId: string | null;
+  voucherOwnershipId: string | null;
+  orderReference: string | null;
+  purchasedOn: string | null;
+  purchaseAmount: number | null;
+}
+
+/** `member.dispute.resolved` (role gaps): a dispute was closed, fixed (`RESOLVED`) or `REJECTED`. */
+export interface MemberDisputeResolvedEventData {
+  disputeId: string;
+  organizationEndUserId: string;
+  kind: DisputeKind;
+  status: 'RESOLVED' | 'REJECTED';
+  resolution: DisputeResolution | null;
+  rejectReason: DisputeRejectReason | null;
+  /** The reversal or the earn that fixed it. */
+  resultTransactionId: string | null;
+  /** The new voucher copy that fixed it. */
+  resultVoucherOwnershipId: string | null;
 }
 
 /**
@@ -786,6 +819,8 @@ export type WebhookEvent =
   | WebhookEventOf<'membership.level.changed', MembershipLevelChangedEventData>
   | WebhookEventOf<'membership.settings.changed', MembershipSettingsChangedEventData>
   | WebhookEventOf<'member.created', MemberCreatedEventData>
+  | WebhookEventOf<'member.dispute.opened', MemberDisputeOpenedEventData>
+  | WebhookEventOf<'member.dispute.resolved', MemberDisputeResolvedEventData>
   | WebhookEventOf<'credits.redemption.failed', CreditsRedemptionFailedEventData>
   | WebhookEventOf<'voucher.member_expiring', VoucherMemberExpiringEventData>
   | WebhookEventOf<'webhook.test', WebhookTestEventData>;
@@ -840,6 +875,8 @@ export const WEBHOOK_EVENT_TYPES = [
   'membership.level.changed',
   'membership.settings.changed',
   'member.created',
+  'member.dispute.opened',
+  'member.dispute.resolved',
   'webhook.test',
 ] as const satisfies readonly WebhookEventType[];
 

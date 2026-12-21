@@ -167,6 +167,8 @@ export function auditTargetOfEvent(
     type === 'member.created' ||
     type === 'membership.level.changed' ||
     type === 'activity.unrecognised' ||
+    type === 'member.dispute.opened' ||
+    type === 'member.dispute.resolved' ||
     type === 'points.expiring'
   )
     return { type: 'member', id: id('organizationEndUserId') };

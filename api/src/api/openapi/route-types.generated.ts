@@ -8,6 +8,7 @@ import type { ConsoleAssistantUsageController } from '../rest/console-assistant-
 import type { ConsoleAssistantController } from '../rest/console-assistant.controller.js';
 import type { ConsoleAuditLogController } from '../rest/console-audit-log.controller.js';
 import type { ConsoleCampaignsController } from '../rest/console-campaigns.controller.js';
+import type { ConsoleDisputesController } from '../rest/console-disputes.controller.js';
 import type { ConsoleEmailCodeController } from '../rest/console-email-code.controller.js';
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
 import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
@@ -136,6 +137,18 @@ export type ConsoleCampaignsController_activateVouchers_Body = Parameters<Consol
 export type ConsoleCampaignsController_pauseVouchers_Response = Awaited<ReturnType<ConsoleCampaignsController['pauseVouchers']>>;
 export type ConsoleCampaignsController_resumeVouchers_Response = Awaited<ReturnType<ConsoleCampaignsController['resumeVouchers']>>;
 export type ConsoleCampaignsController_archiveVouchers_Response = Awaited<ReturnType<ConsoleCampaignsController['archiveVouchers']>>;
+export type ConsoleDisputesController_list_Response = Awaited<ReturnType<ConsoleDisputesController['list']>>;
+export type ConsoleDisputesController_list_Query = Parameters<ConsoleDisputesController['list']>[2];
+export type ConsoleDisputesController_reject_Response = Awaited<ReturnType<ConsoleDisputesController['reject']>>;
+export type ConsoleDisputesController_reject_Body = Parameters<ConsoleDisputesController['reject']>[3];
+export type ConsoleDisputesController_resolve_Response = Awaited<ReturnType<ConsoleDisputesController['resolve']>>;
+export type ConsoleDisputesController_resolve_Body = Parameters<ConsoleDisputesController['resolve']>[3];
+export type ConsoleDisputesController_reverse_Response = Awaited<ReturnType<ConsoleDisputesController['reverse']>>;
+export type ConsoleDisputesController_reverse_Body = Parameters<ConsoleDisputesController['reverse']>[3];
+export type ConsoleDisputesController_reissue_Response = Awaited<ReturnType<ConsoleDisputesController['reissue']>>;
+export type ConsoleDisputesController_reissue_Body = Parameters<ConsoleDisputesController['reissue']>[3];
+export type ConsoleDisputesController_credit_Response = Awaited<ReturnType<ConsoleDisputesController['credit']>>;
+export type ConsoleDisputesController_credit_Body = Parameters<ConsoleDisputesController['credit']>[3];
 export type ConsoleEmailCodeController_sendEmailCode_Response = Awaited<ReturnType<ConsoleEmailCodeController['sendEmailCode']>>;
 export type ConsoleEmailCodeController_verifyEmailCode_Response = Awaited<ReturnType<ConsoleEmailCodeController['verifyEmailCode']>>;
 export type ConsoleEmailCodeController_verifyEmailCode_Body = Parameters<ConsoleEmailCodeController['verifyEmailCode']>[2];
@@ -435,6 +448,9 @@ export type MemberPortalController_programs_Response = Awaited<ReturnType<Member
 export type MemberPortalController_activity_Response = Awaited<ReturnType<MemberPortalController['activity']>>;
 export type MemberPortalController_activity_Query = { "before": Parameters<MemberPortalController['activity']>[2]; "limit": Parameters<MemberPortalController['activity']>[3] };
 export type MemberPortalController_vouchers_Response = Awaited<ReturnType<MemberPortalController['vouchers']>>;
+export type MemberPortalController_listDisputes_Response = Awaited<ReturnType<MemberPortalController['listDisputes']>>;
+export type MemberPortalController_fileDispute_Response = Awaited<ReturnType<MemberPortalController['fileDispute']>>;
+export type MemberPortalController_fileDispute_Body = Parameters<MemberPortalController['fileDispute']>[2];
 export type MemberPortalController_setMarketing_Response = Awaited<ReturnType<MemberPortalController['setMarketing']>>;
 export type MemberPortalController_setMarketing_Body = Parameters<MemberPortalController['setMarketing']>[2];
 export type MemberPortalController_stopSharingPhone_Response = Awaited<ReturnType<MemberPortalController['stopSharingPhone']>>;

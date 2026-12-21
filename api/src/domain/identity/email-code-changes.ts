@@ -57,6 +57,13 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     ownerOnly: true,
   },
   {
+    // Role gaps (Hiếu 2026-12-21): a fix that gives a member something, from their dispute: the Owner alone.
+    name: "fixing a member's dispute",
+    method: 'POST',
+    path: new RegExp(`^disputes/${ID}/(reverse|reissue|credit)$`),
+    ownerOnly: true,
+  },
+  {
     name: "setting a member's level by hand",
     method: 'PUT',
     path: new RegExp(`^members/${ID}/level$`),

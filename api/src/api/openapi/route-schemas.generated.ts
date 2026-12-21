@@ -2284,6 +2284,136 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "state"
     ]
   },
+  "ConsoleDisputesController_credit_Body": {
+    "type": "object",
+    "properties": {
+      "purchaseAmount": {
+        "description": "Whole ₫ above 0.",
+        "type": "number"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "purchaseAmount"
+    ]
+  },
+  "ConsoleDisputesController_credit_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
+  "ConsoleDisputesController_list_Query": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "description": "`OPEN`, or `CLOSED` (resolved and rejected); omitted: all.",
+        "enum": [
+          "CLOSED",
+          "OPEN"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleDisputesController_list_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/disputes`: newest first, at most 200.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConsoleDispute"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleDisputesController_reissue_Body": {
+    "type": "object",
+    "properties": {
+      "idempotencyKey": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey"
+    ]
+  },
+  "ConsoleDisputesController_reissue_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
+  "ConsoleDisputesController_reject_Body": {
+    "type": "object",
+    "properties": {
+      "reasonCode": {
+        "enum": [
+          "AGAINST_TERMS",
+          "ALREADY_CREDITED",
+          "ORDER_NOT_FOUND",
+          "OTHER",
+          "SUSPECTED_FRAUD"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "description": "At most 500 characters; required with `OTHER`. The member never reads it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reasonCode"
+    ]
+  },
+  "ConsoleDisputesController_reject_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
+  "ConsoleDisputesController_resolve_Body": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "description": "What was done outside OctaP; at most 500 characters.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleDisputesController_resolve_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
+  "ConsoleDisputesController_reverse_Body": {
+    "type": "object",
+    "properties": {
+      "idempotencyKey": {
+        "type": "string"
+      },
+      "reasonCode": {
+        "enum": [
+          "CUSTOMER_RETURN",
+          "ORDER_CANCELLED",
+          "OTHER",
+          "WRONG_ORDER"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "reasonCode"
+    ]
+  },
+  "ConsoleDisputesController_reverse_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
   "ConsoleEmailCodeController_sendEmailCode_Response": {
     "description": "`POST /v1/console/organizations/:id/verification-code`: where the code went, masked.",
     "type": "object",
@@ -9021,6 +9151,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title": {
         "type": "string"
       },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "DRAFT",
+          "PAUSED"
+        ],
+        "type": "string"
+      },
       "description": {
         "type": "string"
       },
@@ -9081,14 +9219,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
-      },
-      "status": {
-        "enum": [
-          "ACTIVE",
-          "DRAFT",
-          "PAUSED"
-        ],
-        "type": "string"
       },
       "expectedUpdatedAt": {
         "type": "string"
@@ -11371,6 +11501,23 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "suiAddress"
     ]
   },
+  "DisputeKind": {
+    "enum": [
+      "NOT_CREDITED",
+      "NOT_ME",
+      "RETURNED",
+      "VOUCHER_BROKEN"
+    ],
+    "type": "string"
+  },
+  "DisputeStatus": {
+    "enum": [
+      "OPEN",
+      "REJECTED",
+      "RESOLVED"
+    ],
+    "type": "string"
+  },
   "EventsController_list_Query": {
     "type": "object",
     "properties": {
@@ -12231,6 +12378,67 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "items",
       "nextCursor"
+    ]
+  },
+  "MemberPortalController_fileDispute_Body": {
+    "description": "`POST /v1/me/programs/{membershipId}/disputes`. Fields by `kind`; see `MemberPortalDisputeRequest`.",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "enum": [
+          "NOT_CREDITED",
+          "NOT_ME",
+          "RETURNED",
+          "VOUCHER_BROKEN"
+        ],
+        "type": "string"
+      },
+      "transactionId": {
+        "description": "`RETURNED`, or `NOT_ME` on a spend or claim.",
+        "type": "string"
+      },
+      "voucherOwnershipId": {
+        "description": "`VOUCHER_BROKEN`, or `NOT_ME` on a voucher use.",
+        "type": "string"
+      },
+      "orderReference": {
+        "description": "`NOT_CREDITED`: the order number, 1–100 characters.",
+        "type": "string"
+      },
+      "purchasedOn": {
+        "description": "`NOT_CREDITED`: `YYYY-MM-DD`, not in the future.",
+        "type": "string"
+      },
+      "purchaseAmount": {
+        "description": "`NOT_CREDITED`: whole ₫ above 0.",
+        "type": "number"
+      },
+      "note": {
+        "description": "At most 500 characters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "MemberPortalController_fileDispute_Response": {
+    "$ref": "#/components/schemas/MemberPortalDispute",
+    "description": "One dispute as its member sees it."
+  },
+  "MemberPortalController_listDisputes_Response": {
+    "description": "`GET /v1/me/programs/{membershipId}/disputes`: newest first.",
+    "type": "object",
+    "properties": {
+      "disputes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberPortalDispute"
+        }
+      }
+    },
+    "required": [
+      "disputes"
     ]
   },
   "MemberPortalController_profile_Response": {
@@ -13226,6 +13434,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "license.upgraded",
       "license.usage_threshold",
       "member.created",
+      "member.dispute.opened",
+      "member.dispute.resolved",
       "membership.level.changed",
       "membership.settings.changed",
       "organization.change_request.decided",
@@ -19208,6 +19418,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title": {
         "type": "string"
       },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "DRAFT",
+          "PAUSED"
+        ],
+        "type": "string"
+      },
       "description": {
         "type": "string"
       },
@@ -19268,14 +19486,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
-      },
-      "status": {
-        "enum": [
-          "ACTIVE",
-          "DRAFT",
-          "PAUSED"
-        ],
-        "type": "string"
       }
     }
   },
@@ -21114,6 +21324,274 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "reason",
       "serialCode",
+      "voucherOwnershipId"
+    ]
+  },
+  "ConsoleDispute": {
+    "description": "One dispute in the console's inbox.",
+    "type": "object",
+    "properties": {
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "memberName": {
+        "description": "The member's name, when they gave one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "rejectReason": {
+        "description": "The reject reason and its note, whatever it is.",
+        "anyOf": [
+          {
+            "enum": [
+              "AGAINST_TERMS",
+              "ALREADY_CREDITED",
+              "ORDER_NOT_FOUND",
+              "OTHER",
+              "SUSPECTED_FRAUD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "rejectNote": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolveNote": {
+        "description": "The resolve note, for `HANDLED`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resultTransactionId": {
+        "description": "The transaction or copy that fixed it: the reversal, the earn or the new voucher.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resultVoucherOwnershipId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "closedBy": {
+        "description": "Who closed it in the console; null while open or when the store's earn closed it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolution": {
+        "anyOf": [
+          {
+            "enum": [
+              "CREDITED",
+              "HANDLED",
+              "REISSUED",
+              "REVERSED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/DisputeKind"
+      },
+      "status": {
+        "$ref": "#/components/schemas/DisputeStatus"
+      },
+      "transactionId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "voucherOwnershipId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "purchasedOn": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "purchaseAmount": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "note": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "closedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "closedAt",
+      "closedBy",
+      "createdAt",
+      "id",
+      "kind",
+      "memberName",
+      "note",
+      "orderReference",
+      "organizationEndUserId",
+      "purchaseAmount",
+      "purchasedOn",
+      "rejectNote",
+      "rejectReason",
+      "resolution",
+      "resolveNote",
+      "resultTransactionId",
+      "resultVoucherOwnershipId",
+      "status",
+      "transactionId",
+      "voucherOwnershipId"
+    ]
+  },
+  "MemberPortalDispute": {
+    "description": "One dispute as its member sees it.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/DisputeKind"
+      },
+      "status": {
+        "$ref": "#/components/schemas/DisputeStatus"
+      },
+      "transactionId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "voucherOwnershipId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "purchasedOn": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "purchaseAmount": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "note": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolution": {
+        "anyOf": [
+          {
+            "enum": [
+              "CREDITED",
+              "HANDLED",
+              "REISSUED",
+              "REVERSED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "rejectReason": {
+        "description": "Only a reason in `DISPUTE_REJECT_REASONS_SHOWN`; otherwise null, even when rejected.",
+        "anyOf": [
+          {
+            "enum": [
+              "AGAINST_TERMS",
+              "ALREADY_CREDITED",
+              "ORDER_NOT_FOUND",
+              "OTHER",
+              "SUSPECTED_FRAUD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "closedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "closedAt",
+      "createdAt",
+      "id",
+      "kind",
+      "note",
+      "orderReference",
+      "purchaseAmount",
+      "purchasedOn",
+      "rejectReason",
+      "resolution",
+      "status",
+      "transactionId",
       "voucherOwnershipId"
     ]
   },
@@ -24056,12 +24534,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "label"
         ]
       },
-      "expiresAt": {
-        "description": "ISO 8601. The host has to sign in again after this.",
-        "type": "string"
-      },
       "id": {
         "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
+        "type": "string"
+      },
+      "expiresAt": {
+        "description": "ISO 8601. The host has to sign in again after this.",
         "type": "string"
       },
       "clientName": {

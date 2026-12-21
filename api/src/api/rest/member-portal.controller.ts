@@ -15,6 +15,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type {
+  MemberPortalDispute,
+  MemberPortalDisputesResponse,
   MemberPortalActivityResponse,
   MemberPortalMarketing,
   MemberPortalPhoneSharing,
@@ -26,6 +28,8 @@ import type {
 import { MemberPortalSignInService } from '#domain/identity/member-portal-sign-in.service.js';
 import { MemberPortalGuard, type MemberPortalRequest } from '#domain/member-portal/member-portal.guard.js';
 import { MemberPortalService } from '#domain/member-portal/member-portal.service.js';
+import { DisputesService } from '#domain/disputes/disputes.service.js';
+import type { MemberPortalDisputeBodyDto } from '../dto/disputes.dto.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import type { CompleteSignInBodyDto } from '../dto/identity.dto.js';
@@ -79,7 +83,10 @@ export class MemberPortalSignInController {
 @UseGuards(PublicRateLimitGuard, MemberPortalGuard)
 @Controller('v1/me')
 export class MemberPortalController {
-  constructor(private readonly portal: MemberPortalService) {}
+  constructor(
+    private readonly portal: MemberPortalService,
+    private readonly disputes: DisputesService,
+  ) {}
 
   @Get()
   @Header('Cache-Control', 'no-store')
@@ -108,6 +115,30 @@ export class MemberPortalController {
   @Header('Cache-Control', 'no-store')
   vouchers(@Req() req: MemberPortalRequest): Promise<MemberPortalVouchersResponse> {
     return this.portal.vouchers(req.memberPortal!.endUserId);
+  }
+
+  /** The customer's disputes at this shop, newest first, with the reason when it is theirs to read. */
+  @Get('programs/:membershipId/disputes')
+  @Header('Cache-Control', 'no-store')
+  listDisputes(
+    @Req() req: MemberPortalRequest,
+    @Param('membershipId') membershipId: string,
+  ): Promise<MemberPortalDisputesResponse> {
+    return this.disputes.forMember(req.memberPortal!.endUserId, membershipId);
+  }
+
+  /**
+   * "Report a problem" (role gaps): a spend or claim the customer returned or didn't make, a used
+   * voucher that didn't work or wasn't theirs, or a purchase that earned nothing. The shop answers it.
+   */
+  @Post('programs/:membershipId/disputes')
+  @Header('Cache-Control', 'no-store')
+  fileDispute(
+    @Req() req: MemberPortalRequest,
+    @Param('membershipId') membershipId: string,
+    @Body() body: MemberPortalDisputeBodyDto,
+  ): Promise<MemberPortalDispute> {
+    return this.disputes.file(req.memberPortal!.endUserId, membershipId, body);
   }
 
   /**
