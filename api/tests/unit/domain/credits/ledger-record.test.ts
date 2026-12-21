@@ -185,6 +185,25 @@ describe('timelineOf (Trace phase 2)', () => {
     ]);
   });
 
+  it('never shows it sent after it was verified, when the indexer learned the digest as it confirmed', () => {
+    const timeline = timelineOf({
+      transaction: { createdAt: at('2026-12-21T10:00:00Z'), status: 'CONFIRMED', failureCode: null },
+      command: {
+        status: 'SUBMITTED',
+        suiTxDigest: 'D',
+        updatedAt: at('2026-12-21T10:05:00Z'),
+        commandType: 'CREDIT_EARN_CHAIN_SUBMIT',
+        digestRecordedAt: at('2026-12-21T10:05:00.005Z'),
+      },
+      record: confirmed,
+    });
+    expect(timeline).toEqual([
+      { kind: 'ACCEPTED', at: '2026-12-21T10:00:00.000Z' },
+      { kind: 'SENT', at: '2026-12-21T10:05:00.000Z' },
+      { kind: 'CONFIRMED', at: '2026-12-21T10:05:00.000Z' },
+    ]);
+  });
+
   it('ends a hold the customer never confirmed with RELEASED, and a cancelled one with CANCELLED', () => {
     const held = {
       status: 'FAILED',
