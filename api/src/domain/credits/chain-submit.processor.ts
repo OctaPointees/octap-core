@@ -77,6 +77,14 @@ class EarnOutcomeUnknownError extends Error {
 }
 
 /** A definitive on-chain `earn` failure: the chain's verdict, with its Move abort if it was one. */
+/** A command settled while it was being signed (`recordBeforeSending`): not sent, nothing to do. */
+class CommandSettledError extends Error {
+  constructor() {
+    super('command settled before it was sent');
+    this.name = 'CommandSettledError';
+  }
+}
+
 class EarnFailedError extends Error {
   constructor(
     message: string,
@@ -232,7 +240,7 @@ export class ChainSubmitProcessor {
     let signed: SignedChainTransaction;
     try {
       signed = await command.sign();
-      await this.operationsRepo.recordSubmitDigest(operation.id, signed.digest, signed.expirationEpoch);
+      if (!(await this.recordBeforeSending(operation.id, signed))) return;
     } catch (err: unknown) {
       await failDefinitively(err instanceof Error ? err.message : String(err));
       return;
@@ -291,7 +299,7 @@ export class ChainSubmitProcessor {
           : payload.voucherAction === 'CANCEL'
             ? await this.suiClient.signCancelVoucher(program, { accountId, reference: payload.chainKey })
             : await this.suiClient.signReverseRedeem(program, { accountId, reference: payload.chainKey });
-      await this.operationsRepo.recordSubmitDigest(operation.id, signed.digest, signed.expirationEpoch);
+      if (!(await this.recordBeforeSending(operation.id, signed))) return;
 
       let result: Awaited<ReturnType<SuiClientService['execute']>>;
       try {
@@ -388,7 +396,7 @@ export class ChainSubmitProcessor {
     });
     // Persisted before sending, so whatever happens to `execute` below, `ChainOutcomeReconciler`
     // can ask the chain about exactly this digest instead of guessing.
-    await this.operationsRepo.recordSubmitDigest(operation.id, signed.digest, signed.expirationEpoch);
+    if (!(await this.recordBeforeSending(operation.id, signed))) throw new CommandSettledError();
 
     let result: ChainCallResult;
     try {
@@ -507,6 +515,8 @@ export class ChainSubmitProcessor {
         bucketExpiresAtMs === undefined ? null : Number(bucketExpiresAtMs),
       );
     } catch (err: unknown) {
+      // Settled while it was signed: nothing was sent, and the books already say what happened.
+      if (err instanceof CommandSettledError) return;
       const message = err instanceof Error ? err.message : String(err);
       if (err instanceof EarnOutcomeUnknownError) {
         // Releasing the hold here could under-credit a member whose earn did land, and a FAILED
@@ -574,6 +584,17 @@ export class ChainSubmitProcessor {
       this.logger.error(`earn landed (digest=${digest}) but recording it failed; left for the indexer: ${message}`);
       await this.markUnknown(operation.id, message, digest);
     }
+  }
+
+  /**
+   * Records the digest, and says whether to send. A command settled while it was being signed (the
+   * reconciler failed it after a recovery sweep, the indexer confirmed it) is never sent: the books
+   * already say what happened to it.
+   */
+  private async recordBeforeSending(operationId: string, signed: SignedChainTransaction): Promise<boolean> {
+    if (await this.operationsRepo.recordSubmitDigest(operationId, signed.digest, signed.expirationEpoch)) return true;
+    this.logger.warn(`operation ${operationId} was settled before it was sent; not sending ${signed.digest}`);
+    return false;
   }
 
   private async markUnknown(operationId: string, message: string, digest?: string): Promise<void> {

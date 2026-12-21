@@ -174,6 +174,20 @@ describe('OperationsRepository', () => {
     expect((await statusOf(otherType.id)).status).toBe('PROCESSING');
     expect((await statusOf(pending.id)).status).toBe('PENDING');
   });
+
+  it('recoverStaleProcessing never flips a command the running worker is still carrying', async () => {
+    const carried = await insertOperation({ idempotencyKey: 'carried', status: 'PROCESSING' });
+    const left = await insertOperation({ idempotencyKey: 'left', status: 'PROCESSING' });
+    await db
+      .update(schema.operations)
+      .set({ updatedAt: sql`now() - interval '10 minutes'` })
+      .where(sql`${schema.operations.id} in (${carried.id}, ${left.id})`);
+
+    const recovered = await repo.recoverStaleProcessing(['CREDIT_EARN_CHAIN_SUBMIT'], 5 * 60 * 1000, [carried.id]);
+
+    expect(recovered.map((o) => o.id)).toEqual([left.id]);
+    expect((await statusOf(carried.id)).status).toBe('PROCESSING');
+  });
 });
 
 describe('OperationsRepository outcome reconciliation (OCT-52, live)', () => {
@@ -188,8 +202,9 @@ describe('OperationsRepository outcome reconciliation (OCT-52, live)', () => {
     const open = await insertOperation({ idempotencyKey: 'open', status: 'PROCESSING' });
     const settled = await insertOperation({ idempotencyKey: 'settled', status: 'SUBMITTED', suiTxDigest: 'LANDED' });
 
-    await repo.recordSubmitDigest(open.id, 'D-PRE', 1262n);
-    await repo.recordSubmitDigest(settled.id, 'D-OTHER', 1262n);
+    // Says whether it was recorded: a settled command must not be sent.
+    expect(await repo.recordSubmitDigest(open.id, 'D-PRE', 1262n)).toBe(true);
+    expect(await repo.recordSubmitDigest(settled.id, 'D-OTHER', 1262n)).toBe(false);
 
     expect(await statusOf(open.id)).toMatchObject({
       status: 'PROCESSING',
