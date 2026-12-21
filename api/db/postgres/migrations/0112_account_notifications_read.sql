@@ -1,0 +1,1 @@
+ALTER TABLE "system_users" ADD COLUMN "account_notifications_read_at" timestamp with time zone;

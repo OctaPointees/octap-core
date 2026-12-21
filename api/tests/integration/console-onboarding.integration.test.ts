@@ -357,13 +357,14 @@ describe('console onboarding and protected portal operations', () => {
     expect(
       (await ctx.http().get('/v1/console/organization-requests').set('Authorization', bearer('owner')).expect(200))
         .body[0],
-    ).toMatchObject({ status: 'REJECTED', reason: 'Please provide a valid legal name', slug: 'new-business' });
+    ).toMatchObject({ status: 'REJECTED', reason: null, slug: 'new-business' });
+    // The reason stays with System Admins: the applicant is told in general words.
     const platform = await ctx
       .http()
       .get('/v1/platform/organization-requests')
       .set('Authorization', bearer('admin'))
       .expect(200);
-    expect(platform.body[0].slug).toBe('new-business');
+    expect(platform.body[0]).toMatchObject({ slug: 'new-business', reason: 'Please provide a valid legal name' });
     expect(platform.body[0]).not.toHaveProperty('payload');
     const saved = await ctx.db.query.organizationChangeRequests.findFirst({
       where: eq(schema.organizationChangeRequests.id, request.body.id),

@@ -74,7 +74,7 @@ are `{ "error": code, "message": text }`. Images: JPEG, PNG or WebP, up to 8 MB 
 | `POST /v1/liveness/challenges` | | `{ challengeId, actions, expiresAt, token }` |
 | `POST /v1/selfie/check` | multipart `image`, `mirrored?` | `{ ok, faceFound, issues, liveScore, pose }`: feedback before the real capture |
 | `POST /v1/id-cards/read` | multipart `front`, `back` | `{ idCard, portraitFound, readable, issues }`: the card alone, before a verification. `readable` is false when the card would give a reason of its own (`id_unreadable`, `id_read_by_ocr_only`, `id_sources_disagree`, `id_expired`, `portrait_not_found`), which `issues` lists, followed (unless expired) by hints why: `blurry`, `glare`, `rotated` |
-| `POST /v1/certificates/read` | multipart `file`: a business registration certificate, PDF or a JPEG, PNG or WebP photo, up to 10 MB | `{ isCertificate, taxId, companyName, representatives, source }` |
+| `POST /v1/certificates/read` | multipart `file`: a business registration certificate, PDF or a JPEG, PNG or WebP photo, up to 10 MB | `{ isCertificate, taxId, companyName, representatives, source }`. Kept for later: Core no longer calls it (since 2026-12-21 a System Admin checks every certificate) |
 | `POST /v1/verifications` | multipart `token`, `frames` (repeated, in order), `front`, `back`, `mirrored?`, `expectedNationalId?`, `expectedFullName?` | `{ status, reasons, challengeId, liveness, faceMatch, idCard }` |
 
 `idCard` is `{ nationalId, fullName, dateOfBirth, sex, expiryDate, issueDate, address, sources,
@@ -159,8 +159,8 @@ Deploying to staging: `infra/README.md`, "The eKYC service".
 - **Certificates are read by layout labels** (`Mã số doanh nghiệp`, `Người đại diện theo pháp luật`,
   the name's `Họ và tên`, or `Họ, chữ đệm và tên` on the forms of Circular 68/2025/TT-BTC, in use since
   1/7/2025; for a private enterprise, `Chủ doanh nghiệp`). A certificate in another layout, or a poor
-  photo, reads as nothing, which Core counts as a failed try. An old 9-digit CMND is left empty: Core
-  sends such a certificate to a System Admin.
+  photo, reads as nothing. An old 9-digit CMND is left empty. (Core no longer calls this reader: a
+  System Admin checks every certificate, so none of this decides anything today.)
 - One request at a time per task (the models aren't thread safe); ECS adds tasks for more.
 
 ## Reference

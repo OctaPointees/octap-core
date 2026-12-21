@@ -192,12 +192,6 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
   // How many organizations an account may hold at once (owned or waiting for approval), unless a
   // System Admin gave it its own limit. Unset: 5.
   { name: 'ORGANIZATIONS_PER_ACCOUNT', kind: { type: 'int', min: 1, max: 50 }, readBy: API },
-  {
-    name: 'VERIFICATION_REVIEW_EMAIL',
-    kind: text,
-    readBy: API,
-    optionalFeature: 'the email shown for documents when eKYC fails',
-  },
   // Email over SMTP (Gmail: smtp.gmail.com, port 587, the account and an App Password). The API sends
   // codes and tries invitations at once; the worker sends the queue (`outbound_emails`).
   { name: 'SMTP_HOST', kind: text, readBy: BOTH, optionalFeature: 'email delivery' },

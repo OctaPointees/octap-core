@@ -24,12 +24,15 @@ const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 /** A file still stored this long past its retention means the sweep has stopped. */
 const OVERDUE_GRACE_MS = 2 * HOUR_MS;
-// The first is a photo; the others count as certificates (an authorized person's papers come with one).
+// The first is a photo, the last a full CCCD; the others count as certificates (an authorized person's
+// papers come with one).
 const READ_ACTIONS = [
   'platform.verification_photo.read',
   'platform.registration_certificate.read',
   'platform.authorization_paper.read',
+  'platform.national_id.read',
 ];
+const NATIONAL_ID_READ = 'platform.national_id.read';
 const REPORT_READS = 500;
 
 /** Looks by one System Admin within an hour that raise `MANY_READS` (`IDENTITY_READS_ALERT_PER_HOUR`). */
@@ -60,7 +63,7 @@ export class IdentityAlertsRepository {
    */
   async noteRead(
     tx: Tx,
-    look: { actorId: string; organizationId: string; file: 'photo' | 'certificate'; inReview: boolean },
+    look: { actorId: string; organizationId: string; file: 'photo' | 'certificate' | 'national_id'; inReview: boolean },
     now = new Date(),
   ): Promise<void> {
     const hourAgo = new Date(now.getTime() - HOUR_MS);
@@ -218,7 +221,8 @@ export class IdentityAlertsRepository {
       for (const read of reads) {
         const key = read.actorId ?? 'unknown';
         const entry = byActor.get(key) ?? { actorEmail: read.actorEmail, photos: 0, certificates: 0, orgs: new Set() };
-        if (read.action === READ_ACTIONS[0]) entry.photos += 1;
+        // A full CCCD counts with the eKYC photos.
+        if (read.action === READ_ACTIONS[0] || read.action === NATIONAL_ID_READ) entry.photos += 1;
         else entry.certificates += 1;
         entry.orgs.add(read.organizationId);
         byActor.set(key, entry);
@@ -240,7 +244,12 @@ export class IdentityAlertsRepository {
           actorEmail: read.actorEmail,
           organizationId: read.organizationId,
           organizationName: read.organizationName,
-          file: read.action === READ_ACTIONS[0] ? ('photo' as const) : ('certificate' as const),
+          file:
+            read.action === READ_ACTIONS[0]
+              ? ('photo' as const)
+              : read.action === NATIONAL_ID_READ
+                ? ('national_id' as const)
+                : ('certificate' as const),
           name:
             read.action === READ_ACTIONS[0]
               ? String((read.changes as { photo?: unknown } | null)?.photo ?? '') || null

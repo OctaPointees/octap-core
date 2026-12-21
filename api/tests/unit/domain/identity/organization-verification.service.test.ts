@@ -34,13 +34,6 @@ const uploads = (frames = 2) => ({
   frames: Array.from({ length: frames }, () => photo()),
 });
 
-const reading = {
-  isCertificate: true,
-  taxId: '0312345678',
-  companyName: 'CÔNG TY TNHH AN',
-  representatives: [{ fullName: 'TRẦN THỊ BÌNH', nationalId: '079200009999' }],
-};
-
 function setup(org: Record<string, unknown> = {}, nationalId: string | null = '079200001234') {
   const repo = {
     begin: vi.fn(async () => ({
@@ -49,7 +42,6 @@ function setup(org: Record<string, unknown> = {}, nationalId: string | null = '0
       nationalId,
       ownCard: org.organizationType === 'COMPANY',
     })),
-    beginCertificate: vi.fn(async () => undefined),
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- typed so tests can read the arguments
     recordCertificate: vi.fn(async (..._args: unknown[]) => ({ verificationStatus: 'VERIFIED' })),
     certificateFile: vi.fn(async () => ({ mimetype: 'application/pdf', data: Buffer.from('%PDF-') })),
@@ -70,7 +62,6 @@ function setup(org: Record<string, unknown> = {}, nationalId: string | null = '0
       faceMatch: null,
       idCard: null,
     })),
-    readCertificate: vi.fn(async () => reading),
   };
   const store = new Map<string, string>();
   const counts = new Map<string, number>();
@@ -99,8 +90,8 @@ function setup(org: Record<string, unknown> = {}, nationalId: string | null = '0
 }
 
 describe('OrganizationVerificationService', () => {
-  it('takes a certificate only as a real PDF or photo, and has the eKYC service read it', async () => {
-    const { service, repo, ekyc } = setup();
+  it('takes a certificate only as a real PDF or photo, and keeps it for a System Admin unread', async () => {
+    const { service, repo } = setup();
     const file = (mimetype: string, buffer: Buffer) => ({ file: [{ mimetype, buffer }] });
     const pdf = Buffer.from('%PDF-1.7');
     const now = new Date('2026-12-19T02:00:00Z');
@@ -111,7 +102,7 @@ describe('OrganizationVerificationService', () => {
     await expect(upload(file('text/plain', pdf))).rejects.toThrow('PDF, JPEG, PNG or WebP');
     const big = Buffer.concat([pdf, Buffer.alloc(MAX_CERTIFICATE_BYTES)]);
     await expect(upload(file('application/pdf', big))).rejects.toThrow('10 MB');
-    expect(ekyc.readCertificate).not.toHaveBeenCalled();
+    expect(repo.recordCertificate).not.toHaveBeenCalled();
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
     const webp = Buffer.from('RIFF0000WEBPVP8 ');
     for (const [mimetype, buffer] of [
@@ -121,37 +112,18 @@ describe('OrganizationVerificationService', () => {
       ['image/webp', webp],
     ] as const)
       await upload(file(mimetype, buffer));
-    expect(ekyc.readCertificate).toHaveBeenCalledTimes(4);
-    expect(repo.recordCertificate).toHaveBeenLastCalledWith(
-      'user',
-      'org',
-      { mimetype: 'image/webp', data: webp },
-      reading,
-      now,
-    );
+    expect(repo.recordCertificate).toHaveBeenCalledTimes(4);
+    expect(repo.recordCertificate).toHaveBeenLastCalledWith('user', 'org', { mimetype: 'image/webp', data: webp }, now);
     await expect(service.certificateFile('admin', 'org')).resolves.toMatchObject({ mimetype: 'application/pdf' });
   });
 
-  it('reads nothing before access, consent and identity are checked, and counts nothing it couldn’t read', async () => {
+  it('passes the repository’s refusal on: consent, identity and access are checked as it is kept', async () => {
     const pdf = { file: [{ mimetype: 'application/pdf', buffer: Buffer.from('%PDF-1.7') }] };
     const refused = setup();
-    refused.repo.beginCertificate.mockRejectedValueOnce(
+    refused.repo.recordCertificate.mockRejectedValueOnce(
       new ConsoleConflictError('Verify your identity with eKYC first'),
     );
     await expect(refused.service.uploadCertificate('user', 'org', pdf)).rejects.toBeInstanceOf(ConflictException);
-    expect(refused.ekyc.readCertificate).not.toHaveBeenCalled();
-
-    const bad = setup();
-    bad.ekyc.readCertificate.mockRejectedValueOnce(new EkycRequestError(400, 'document_unreadable', 'Not a PDF'));
-    await expect(bad.service.uploadCertificate('user', 'org', pdf)).rejects.toBeInstanceOf(BadRequestException);
-
-    const down = setup();
-    down.ekyc.readCertificate.mockRejectedValueOnce(new ServiceUnavailableException('down'));
-    await expect(down.service.uploadCertificate('user', 'org', pdf)).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
-    );
-    expect(bad.repo.recordCertificate).not.toHaveBeenCalled();
-    expect(down.repo.recordCertificate).not.toHaveBeenCalled();
   });
 
   it('keeps a challenge for at least a second, even one the service says has expired', async () => {
@@ -208,7 +180,7 @@ describe('OrganizationVerificationService', () => {
     expect(household.store.size).toBe(1);
     await household.service.submit('user', 'org', uploads(), { token: 't', nationalId: '079200001111' });
     expect(household.repo.begin).toHaveBeenLastCalledWith('user', 'org', '079200001111', 'submit');
-    expect(household.repo.record.mock.calls[0][3]).toBe('079200001111');
+    expect(household.repo.record.mock.calls[0][4]).toBe('079200001111');
 
     // A company's check is of the person verifying it: their own card, against the CCCD they type, and
     // no name to match (their certificate, next, must name them).
@@ -225,8 +197,8 @@ describe('OrganizationVerificationService', () => {
     const sent = company.ekyc.verify.mock.calls[0] as unknown as [Record<string, unknown>];
     expect(sent[0]).toMatchObject({ expectedNationalId: '079200005555', mirrored: true });
     expect(sent[0]).not.toHaveProperty('expectedFullName');
-    expect(company.repo.record.mock.calls[0]).toHaveLength(4);
-    expect(company.repo.record.mock.calls[0][3]).toBe('079200005555');
+    expect(company.repo.record.mock.calls[0]).toHaveLength(5);
+    expect(company.repo.record.mock.calls[0][4]).toBe('079200005555');
   });
 
   it('passes the eKYC service’s reasons on as they are, a company’s too', async () => {
@@ -246,14 +218,10 @@ describe('OrganizationVerificationService', () => {
     }
   });
 
-  it('says where to email documents when VERIFICATION_REVIEW_EMAIL is set', async () => {
+  it('passes the state on as the repository gives it: no email for documents any more', async () => {
     const { service, repo } = setup();
-    repo.state.mockResolvedValue({ verificationStatus: 'IN_REVIEW' });
-    vi.stubEnv('VERIFICATION_REVIEW_EMAIL', ' review@example.vn ');
-    await expect(service.state('user', 'org')).resolves.toMatchObject({ reviewEmail: 'review@example.vn' });
-    vi.stubEnv('VERIFICATION_REVIEW_EMAIL', '');
-    await expect(service.state('user', 'org')).resolves.toMatchObject({ reviewEmail: null });
-    vi.unstubAllEnvs();
+    repo.state.mockResolvedValue({ verificationStatus: 'NOT_VERIFIED', retryAt: null });
+    await expect(service.state('user', 'org')).resolves.toEqual({ verificationStatus: 'NOT_VERIFIED', retryAt: null });
   });
 
   it('records what the service answered, an unknown status as a failure', async () => {
@@ -289,10 +257,12 @@ describe('OrganizationVerificationService', () => {
         faceMatchScore: null,
         liveScore: null,
       }),
+      expect.any(Array),
       undefined,
     );
-    // No photo is passed on: a failed try keeps none (2026-12-19).
-    expect(repo.record.mock.calls[0]).toHaveLength(4);
+    // The photos go to the repository, which keeps them only from a passed check (2026-12-21).
+    const photos = repo.record.mock.calls[0][3] as { name: string }[];
+    expect(photos.map((photo) => photo.name)).toEqual(['front', 'back', 'frame-0', 'frame-1']);
   });
 
   it('turns a photo the service refused into a 400, and passes other failures on', async () => {
@@ -324,9 +294,13 @@ describe('OrganizationVerificationService', () => {
     await expect(service.photo('admin', 'org', '../front')).rejects.toBeInstanceOf(NotFoundException);
     await service.photo('admin', 'org', 'frame-3');
     expect(repo.photo).toHaveBeenCalledWith('admin', 'org', 'frame-3');
-    expect(() => service.review('admin', 'org', true, '  ')).toThrow(BadRequestException);
-    expect(() => service.review('admin', 'org', true, 'x'.repeat(1001))).toThrow(BadRequestException);
-    await service.review('admin', 'org', false, ' fake ');
+    await expect(service.review('admin', 'org', true, '  ')).rejects.toThrow(BadRequestException);
+    await expect(service.review('admin', 'org', true, 'x'.repeat(1001))).rejects.toThrow(BadRequestException);
+    repo.review.mockResolvedValueOnce({ organizationId: 'org', verificationStatus: 'REJECTED', applicationId: null });
+    await expect(service.review('admin', 'org', false, ' fake ')).resolves.toEqual({
+      organizationId: 'org',
+      verificationStatus: 'REJECTED',
+    });
     expect(repo.review).toHaveBeenCalledWith('admin', 'org', false, 'fake');
   });
 });

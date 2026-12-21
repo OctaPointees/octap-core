@@ -21,6 +21,7 @@ import { EkycClient } from '#infra/clients/ekyc/ekyc.client.js';
 import { BusinessRegistryClient } from '#infra/clients/vietqr/business-registry.client.js';
 import { WebsiteProbeClient } from '#infra/clients/web/website-probe.client.js';
 import { ConsolePhoneService } from './console-phone.service.js';
+import { AccountNotificationsService } from './account-notifications.service.js';
 import { OnboardingMonitorService } from './onboarding-monitor.service.js';
 import { AccountLimitsService } from './account-limits.service.js';
 import { IdentityAccessService } from './identity-access.service.js';
@@ -58,8 +59,10 @@ import { FounderChangeService } from './founder-change.service.js';
     OnboardingMonitorService,
     AccountLimitsService,
     IdentityAccessService,
+    AccountNotificationsService,
   ],
   exports: [
+    AccountNotificationsService,
     OnboardingMonitorService,
     AccountLimitsService,
     IdentityAccessService,

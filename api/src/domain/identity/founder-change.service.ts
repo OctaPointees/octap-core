@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { stripImageMetadata } from './image-metadata.js';
 import { createHash } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import {
@@ -34,7 +35,6 @@ import {
   OUTCOMES,
   checkCardPhotos,
   image,
-  reviewEmail,
   single,
   type CertificateFile,
   type VerificationUploads,
@@ -114,7 +114,10 @@ export class FounderChangeService {
       this.founderChanges.request(userId, organizationId, {
         targetUserId,
         reason,
-        files: documents.map((document) => ({ mimetype: document.mimetype, data: document.buffer })),
+        files: documents.map((document) => ({
+          mimetype: document.mimetype,
+          data: stripImageMetadata(document.mimetype, document.buffer),
+        })),
       }),
     );
   }
@@ -135,7 +138,7 @@ export class FounderChangeService {
   // The person's own eKYC check.
 
   async personState(userId: string): Promise<PersonVerification> {
-    return { ...(await this.run(() => this.founderChanges.personState(userId))), reviewEmail: reviewEmail() };
+    return this.run(() => this.founderChanges.personState(userId));
   }
 
   /**
@@ -245,6 +248,6 @@ export class FounderChangeService {
         binding.consentVersion,
       ),
     );
-    return { ...view, reviewEmail: reviewEmail() };
+    return view;
   }
 }

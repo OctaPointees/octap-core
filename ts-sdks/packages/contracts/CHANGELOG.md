@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.10.0
+
+**Breaking (applications wait for a System Admin, 2026-12-21):** `OrganizationVerification` and
+`PersonVerification` drop `attemptsLeft` and `reviewEmail` for the required `retryAt` (when the
+person may try again after a round of failed tries, or null), so code that reads the old fields or
+builds one must change. `PlatformVerificationDetail` drops `attemptsUsedUp`. New:
+`VERIFICATION_WAIT_MINUTES`, `VERIFICATION_ROUNDS_PER_DAY`, `PlatformNationalId`
+(`GET /v1/platform/verifications/:organizationId/national-id`), `GovernanceRequest.verificationStatus`,
+and `'national_id'` among `IdentityAccessReport` reads. `IDENTITY_CONSENT_VERSION` is `2026-12-21`:
+`REVIEW_PHOTOS` is required to start a check.
+A company's certificate is no longer read by OCR: `POST …/verification/certificate` keeps it as
+`PENDING` and the organization `IN_REVIEW` for a System Admin, who approves it or sends it back
+(`REJECTED`, with the reason); it uses no try. `PlatformVerification.authorization.certificateRead` is
+null on new papers.
+A rejection's reason is no longer shown to the applicant: `OrganizationApplication.reason` is null in
+their own list for a rejected application (System Admins still read it), and
+`OrganizationVerification.reviewReason` is null once rejected.
+New: the account's own notifications (`AccountNotification`, `AccountNotifications`,
+`ACCOUNT_NOTIFICATION_KINDS`; `GET /v1/console/me/notifications`, `POST …/read`), and for a System
+Admin each application's `priorRejections` (`PriorRejection`: earlier rejected applications with the
+same tax ID, or the same person's CCCD: a household's on file or the applicant's own verified one, with their reason) and `?applicant=<email>` on `GET /v1/platform/organization-requests`.
+`ORGANIZATIONS_PER_ACCOUNT` is 6 (was 5).
+`GovernanceRequest.priorRejections`: each `CREATE_ORGANIZATION` on `GET /v1/platform/change-requests`
+carries its own earlier rejections.
+The applicant may change a waiting application until its eKYC passes
+(`PUT /v1/console/organization-requests/:id`, answered with `OrganizationApplicationCreated`;
+`OrganizationApplication.editable` in their own list) or withdraw it
+(`POST /v1/console/organization-requests/:id/withdraw`, `OrganizationApplicationWithdrawn`).
+
 ## 0.9.0
 
 Role gaps (#297), the trace timeline (#298) and the customer's Cancel (#299). Widens the `^0.8.0` ranges in sdk, verify and api to `^0.9.0`.

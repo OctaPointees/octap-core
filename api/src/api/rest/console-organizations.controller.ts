@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -27,6 +28,7 @@ import type {
   ReviewDecisionBodyDto,
 } from '../dto/console.dto.js';
 import type { SignInOriginsBodyDto, SignInProfileFieldsBodyDto } from '../dto/identity.dto.js';
+import type { OrganizationApplicationCreated, OrganizationApplicationWithdrawn } from '@octap/contracts';
 
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -45,6 +47,26 @@ export class ConsoleOrganizationsController {
   @Header('Cache-Control', 'no-store')
   applications(@Req() request: ConsoleRequest) {
     return this.organizations.applications(request.consoleIdentity.user.id);
+  }
+  /** The applicant changes their waiting application, until its eKYC passes (2026-12-21). */
+  @Put('organization-requests/:id')
+  @Header('Cache-Control', 'no-store')
+  editApplication(
+    @Req() request: ConsoleRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() body: OrganizationApplicationBodyDto,
+  ): Promise<OrganizationApplicationCreated> {
+    return this.organizations.editApplication(request.consoleIdentity.user.id, id, body);
+  }
+  /** The applicant withdraws their waiting application: its slug and place under the limit are free again. */
+  @Post('organization-requests/:id/withdraw')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  withdrawApplication(
+    @Req() request: ConsoleRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<OrganizationApplicationWithdrawn> {
+    return this.organizations.withdrawApplication(request.consoleIdentity.user.id, id);
   }
   @Get('organizations/:organizationId')
   @Header('Cache-Control', 'no-store')
@@ -199,8 +221,13 @@ export class PlatformOrganizationRequestsController {
   constructor(private readonly organizations: ConsoleOrganizationsService) {}
   @Get()
   @Header('Cache-Control', 'no-store')
-  list(@Req() request: ConsoleRequest) {
-    return this.organizations.applications(request.consoleIdentity.user.id, true);
+  list(@Req() request: ConsoleRequest, @Query('applicant') applicant?: string) {
+    // `?applicant=<email>`: one account's applications, every one, to judge it.
+    return this.organizations.applications(
+      request.consoleIdentity.user.id,
+      true,
+      typeof applicant === 'string' && applicant.trim() ? applicant : undefined,
+    );
   }
   @Post(':id/approve')
   @Header('Cache-Control', 'no-store')

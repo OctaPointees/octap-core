@@ -45,22 +45,6 @@ export interface EkycVerification {
 }
 
 /**
- * What the eKYC service read from a business registration certificate (`POST /v1/certificates/read`):
- * the tax ID, the company's name, and every legal representative with their ID number. Null fields: not
- * on it, or unreadable; nothing is guessed.
- */
-export interface CertificateReading {
-  /** Whether it reads as a business registration certificate (Giấy chứng nhận đăng ký doanh nghiệp). */
-  isCertificate: boolean;
-  /** Mã số doanh nghiệp: 10 digits, or with a `-NNN` branch suffix. */
-  taxId: string | null;
-  companyName: string | null;
-  representatives: { fullName: string; nationalId: string | null }[];
-  /** `pdf-text` (the PDF's own text) or `ocr`. */
-  source?: string;
-}
-
-/**
  * The eKYC service's reading of a card alone (`POST /v1/id-cards/read`): `readable` is whether the card
  * would give no reason of its own in a verification; `issues` are those reasons, then hints why.
  */
@@ -125,22 +109,6 @@ export class EkycClient {
     return {
       readable: answer.readable === true,
       issues: Array.isArray(answer.issues) ? answer.issues.filter((issue) => typeof issue === 'string') : [],
-    };
-  }
-
-  /** Reads a business registration certificate (a PDF or a photo) by OCR; Core compares what it read. */
-  async readCertificate(file: { mimetype: string; data: Buffer }): Promise<CertificateReading> {
-    const form = new FormData();
-    form.append('file', blob({ buffer: file.data, mimetype: file.mimetype }), 'certificate');
-    const answer = (await this.call('/v1/certificates/read', { method: 'POST', body: form })) as CertificateReading;
-    return {
-      isCertificate: answer.isCertificate === true,
-      taxId: typeof answer.taxId === 'string' ? answer.taxId : null,
-      companyName: typeof answer.companyName === 'string' ? answer.companyName : null,
-      representatives: Array.isArray(answer.representatives)
-        ? answer.representatives.filter((item) => typeof item?.fullName === 'string')
-        : [],
-      ...(answer.source ? { source: answer.source } : {}),
     };
   }
 

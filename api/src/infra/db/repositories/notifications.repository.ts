@@ -28,6 +28,8 @@ import { organizations } from '../schema/organizations.schema.js';
 import { licenseOrders, paymentTransfers } from '../schema/licensing.schema.js';
 import { voucherApprovalRequests, vouchers } from '../schema/rewards.schema.js';
 import { withTenant } from '../rls.js';
+import { ekycConfigured } from '#infra/clients/ekyc/ekyc.client.js';
+import { applicationReady } from './onboarding-rules.js';
 
 /**
  * One organization's feed, read under its tenant context, or `null`: every organization, a System
@@ -411,7 +413,12 @@ export class NotificationsRepository {
 
   // Platform open items. `organizationId` narrows to one organization; null reads them all.
 
-  /** Change requests waiting for a System Admin: applications and changes to organizations. */
+  /**
+   * Change requests waiting for a System Admin: changes to organizations, and applications a System Admin
+   * can decide, those whose eKYC passed (`VERIFIED`, or `IN_REVIEW` for papers, a certificate with no
+   * CCCD or a claim clash). An application still trying is the person's (decided 2026-12-21); without
+   * eKYC set up (local runs) every one is listed.
+   */
   async pendingChangeRequests(tx: DrizzleDb, organizationId: Scope): Promise<OpenItem[]> {
     const r = organizationChangeRequests;
     const rows = await tx
@@ -429,6 +436,7 @@ export class NotificationsRepository {
           eq(r.status, 'PENDING'),
           // Every request names its organization (an application creates one first); said here, not assumed.
           isNotNull(r.organizationId),
+          ekycConfigured() ? applicationReady : undefined,
           organizationId ? eq(r.organizationId, organizationId) : undefined,
         ),
       )

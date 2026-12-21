@@ -90,6 +90,11 @@ export const systemUsers = pgTable(
      * `account_organization_limit_changes`.
      */
     organizationLimit: integer('organization_limit'),
+    /**
+     * When the account last marked its own notifications read (`POST /v1/console/me/notifications/read`):
+     * newer ones are unread. Null: never.
+     */
+    accountNotificationsReadAt: timestamp('account_notifications_read_at', { withTimezone: true }),
     systemRole: systemUserRoleEnum('system_role').default('SYSTEM_USER').notNull(),
     metadata: jsonb('metadata').default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
