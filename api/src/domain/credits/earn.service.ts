@@ -85,14 +85,15 @@ export class EarnService {
     }
 
     // A retry under an accepted key skips the gates (the campaign's too): it only reports the existing
-    // earn. A different `campaignId` under the same key is still a conflict, from the payload hash.
+    // earn. A different `campaignId` or `preferAutoApply` under the same key is still a conflict, from
+    // the payload hash.
     const accepted = await this.creditsRepo.findTransactionByIdempotency(organizationId, request.idempotencyKey);
     // A purchase that earned no points has no command to replay: report it again, or refuse a changed one.
     if (accepted?.transactionType === 'EARN' && accepted.pointsAmount === 0) {
       const { transaction, newBalance } = await this.recordNoPoints(organizationId, request, null);
       return toEarnResponse(transaction, newBalance);
     }
-    const boost = accepted ? null : await campaignBoost(this.campaigns, organizationId, request.campaignId);
+    const boost = accepted ? null : await campaignBoost(this.campaigns, organizationId, request);
     // The customer's level's extra points (OCT-411), at the moment the earn is accepted. A retry skips it
     // with the other gates, so it gets the same points even after the level changed.
     const level = accepted ? null : await this.membership.findLevelBoost(organizationId, request.organizationEndUserId);
@@ -129,6 +130,7 @@ export class EarnService {
         metadata: request.metadata,
         // The request's own value, so a replay that changed it conflicts; the boost is new work's.
         campaignId: typeof request.campaignId === 'string' ? request.campaignId : undefined,
+        ...(request.preferAutoApply === true ? { preferAutoApply: true } : {}),
         ...(boost?.autoApplied ? { autoCampaignId: boost.campaignId! } : {}),
         campaignMultiplierBps,
         multiplierBps,
@@ -145,12 +147,12 @@ export class EarnService {
             const check = campaignBoost(
               { find: async () => locked, findAutoApplied: async () => undefined },
               organizationId,
-              boost.campaignId,
+              { campaignId: boost.campaignId },
             );
             if (!boost.autoApplied) await check;
-            // The store named no campaign, so one applied on its own that ended, was paused or stopped
-            // applying on its own in between is never a 422 about it: the earn is retried (409), and
-            // the retry gets whatever applies then, or none.
+            // The store asked for the one applying on its own, not for this one, so one that ended, was
+            // paused or stopped applying on its own in between is never a 422 about it: the earn is
+            // retried (409), and the retry gets whatever applies then, or what it named.
             else if (
               !(await check.then(
                 () => locked!.autoApply,
@@ -187,6 +189,7 @@ export class EarnService {
         receiptReference: request.receiptReference,
         metadata: request.metadata,
         campaignId: typeof request.campaignId === 'string' ? request.campaignId : undefined,
+        ...(request.preferAutoApply === true ? { preferAutoApply: true } : {}),
         ...(boost?.autoCampaignId ? { autoCampaignId: boost.autoCampaignId } : {}),
         ...(boost
           ? {

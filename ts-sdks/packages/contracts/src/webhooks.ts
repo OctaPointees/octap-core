@@ -265,7 +265,7 @@ export interface CreditsEarnedEventData {
   newBalance: number;
   /** The campaign whose multiplier boosted it (OCT-340); absent for an ordinary earn. */
   campaignId?: string;
-  /** With `campaignId`: true when the campaign applied on its own (`autoApply`), the earn naming none. */
+  /** With `campaignId`: true when the campaign applied on its own (`autoApply`), the earn asking for it (`preferAutoApply`). */
   campaignAutoApplied?: boolean;
   /**
    * The whole boost, in basis points: `10000` (1x) for none. A campaign's and the customer's level's

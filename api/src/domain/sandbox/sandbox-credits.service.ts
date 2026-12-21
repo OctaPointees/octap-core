@@ -64,10 +64,10 @@ export class SandboxCreditsService {
     await this.assertMember(tenant.organizationId, request.organizationEndUserId);
     const program = await requireProgramConfig(this.programsRepo, tenant.organizationId);
     // As live: a retry under an accepted key skips the campaign and level checks and reports the
-    // original earn, even once its campaign has closed. Its `campaignId` still has to match, from the
-    // payload hash. The customer's level boosts it under the same rules as live (`levelBoost`).
+    // original earn, even once its campaign has closed. Its `campaignId` and `preferAutoApply` still have
+    // to match, from the payload hash. The customer's level boosts it under the same rules as live (`levelBoost`).
     const replayed = await this.sandbox.findByKey(tenant.organizationId, request.idempotencyKey);
-    const boost = replayed ? null : await campaignBoost(this.campaigns, tenant.organizationId, request.campaignId);
+    const boost = replayed ? null : await campaignBoost(this.campaigns, tenant.organizationId, request);
     const level = boost
       ? await this.membership.findLevelBoost(tenant.organizationId, request.organizationEndUserId)
       : null;
@@ -90,6 +90,7 @@ export class SandboxCreditsService {
         receiptReference: request.receiptReference,
         metadata: request.metadata,
         campaignId: typeof request.campaignId === 'string' ? request.campaignId : undefined,
+        ...(request.preferAutoApply === true ? { preferAutoApply: true } : {}),
         ...(boost?.autoApplied ? { autoCampaignId: boost.campaignId! } : {}),
       })
       .catch(mapWriteError);

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Breaking (core #288):** a campaign that applies on its own (`autoApply`) no longer boosts every earn
+that names no campaign. It boosts an earn only when the earn sends the new `preferAutoApply: true`
+(`EarnPointsRequest`, `ConsoleSandboxEarnInput`), and then in place of the campaign named in
+`campaignId`; with none live, `campaignId` decides. An earn sending neither gets no campaign boost.
+`campaignId` may now be `null`, which means the same as leaving it out. Only one campaign applies on
+its own at a time: activating, resuming, turning on `autoApply` or moving the end of one is refused
+(409) when its window would overlap another one's that is ACTIVE or PAUSED.
+
 ## 0.7.0
 
 Many breaking changes at once, across several weeks of PRs — read every **Breaking** note below

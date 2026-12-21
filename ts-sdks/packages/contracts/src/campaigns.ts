@@ -15,8 +15,8 @@ export const CAMPAIGN_MAX_DESCRIPTION_LENGTH = 2000;
  * A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:
  * - Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the
  *   program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is
- *   refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no
- *   campaign gets it too, while it is live.
+ *   refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends
+ *   `preferAutoApply: true` gets it too, while it is live, in place of the one it names.
  * - Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing
  *   voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`).
  */
@@ -31,8 +31,9 @@ export interface CampaignDto {
   /** 20000 is 2x. `null`: the campaign boosts no earn, it only groups vouchers. */
   multiplierBps: number | null;
   /**
-   * Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are
-   * live, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.
+   * Its boost also applies, while it is live, to an earn that sends `preferAutoApply: true`, in place of
+   * the campaign that earn names. Never without a multiplier. One at a time: the windows of an
+   * organization's ACTIVE or PAUSED campaigns that apply on their own never overlap (409 otherwise).
    */
   autoApply: boolean;
   /** Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier. */
@@ -69,7 +70,11 @@ export interface CreateCampaignRequest {
    * @TJS-type ["integer", "null"]
    */
   multiplierBps?: number | null;
-  /** Also boost earns that name no campaign, while it is live. Needs `multiplierBps`. Defaults to `false`. */
+  /**
+   * Also boost the earns that send `preferAutoApply: true`, while it is live. Needs `multiplierBps`.
+   * Defaults to `false`. Activating it is refused (409) while another campaign applying on its own is
+   * ACTIVE or PAUSED with a window that overlaps its own.
+   */
   autoApply?: boolean;
 }
 
@@ -94,6 +99,10 @@ export interface UpdateCampaignRequest {
    * @TJS-type ["integer", "null"]
    */
   multiplierBps?: number | null;
+  /**
+   * On an ACTIVE or PAUSED campaign, turning it on, or moving the end of one that has it, is refused
+   * (409) when its window would overlap another campaign applying on its own, ACTIVE or PAUSED.
+   */
   autoApply?: boolean;
 }
 

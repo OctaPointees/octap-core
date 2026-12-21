@@ -19,33 +19,51 @@ export function combinedMultiplierBps(campaignMultiplierBps: number, levelMultip
 export interface CampaignBoost {
   campaignId: string | null;
   multiplierBps: number;
-  /** The campaign applied on its own (`autoApply`): the earn named none. */
+  /** The campaign applied on its own (`autoApply`), because the earn asked for it (`preferAutoApply`). */
   autoApplied: boolean;
 }
 
+/** What an earn says about campaigns: the one it names, and whether one applied on its own comes first. */
+export interface CampaignChoice {
+  campaignId?: unknown;
+  preferAutoApply?: unknown;
+}
+
 /**
- * The boost an earn naming `campaignId` gets (OCT-340). Naming none, it gets the live auto-applied
- * campaign with the highest multiplier (`CampaignsRepository.findAutoApplied`), or none (1x). A
- * campaign that is not this organization's, not ACTIVE, outside its `[startsAt, endsAt]` window, or
- * without a multiplier is a 422: the earn is refused, never earned at the base rate instead, which
- * would hide a broken POS integration. Shared with the sandbox, so both boost the same way.
+ * The boost an earn gets (OCT-340). With `preferAutoApply: true` it gets the campaign live now that
+ * the business set to apply on its own (`CampaignsRepository.findAutoApplied`), whatever it names;
+ * when none is live, it goes on as if it had not asked. Otherwise it gets the campaign it names in
+ * `campaignId`, and naming none (omitted or null) gets no campaign boost (1x): a campaign never applies
+ * to an earn that did not ask for it. A named campaign that is not this organization's, not ACTIVE,
+ * outside its `[startsAt, endsAt]` window, or without a multiplier is a 422: the earn is refused, never
+ * earned at the base rate instead, which would hide a broken POS integration. Shared with the
+ * sandbox, so both boost the same way.
  */
 export async function campaignBoost(
   repo: Pick<CampaignsRepository, 'find' | 'findAutoApplied'>,
   organizationId: string,
-  campaignId: unknown,
+  choice: CampaignChoice,
   now: Date = new Date(),
 ): Promise<CampaignBoost> {
-  if (campaignId === undefined) {
+  const { campaignId, preferAutoApply } = choice;
+  if (preferAutoApply !== undefined && typeof preferAutoApply !== 'boolean') {
+    throw new BadRequestException('preferAutoApply must be true or false');
+  }
+  if (
+    campaignId !== undefined &&
+    campaignId !== null &&
+    (typeof campaignId !== 'string' || !UUID_PATTERN.test(campaignId))
+  ) {
+    throw new BadRequestException('campaignId must be a campaign id or null');
+  }
+  if (preferAutoApply) {
     const auto = await repo.findAutoApplied(organizationId, now);
-    return auto
-      ? { campaignId: auto.id, multiplierBps: auto.multiplierBps!, autoApplied: true }
-      : { campaignId: null, multiplierBps: BASE_MULTIPLIER_BPS, autoApplied: false };
+    if (auto) return { campaignId: auto.id, multiplierBps: auto.multiplierBps!, autoApplied: true };
   }
-  if (typeof campaignId !== 'string' || !UUID_PATTERN.test(campaignId)) {
-    throw new BadRequestException('campaignId must be a campaign id');
+  if (campaignId === undefined || campaignId === null) {
+    return { campaignId: null, multiplierBps: BASE_MULTIPLIER_BPS, autoApplied: false };
   }
-  const campaign = await repo.find(organizationId, campaignId);
+  const campaign = await repo.find(organizationId, campaignId as string);
   if (!campaign) throw new UnprocessableEntityException(`Campaign ${campaignId} was not found for this organization`);
   if (campaign.status !== 'ACTIVE') {
     throw new UnprocessableEntityException(`Campaign ${campaignId} is ${campaign.status}, not ACTIVE`);
@@ -59,5 +77,5 @@ export async function campaignBoost(
   if (campaign.multiplierBps === null) {
     throw new UnprocessableEntityException(`Campaign ${campaignId} boosts no earn; it only groups vouchers`);
   }
-  return { campaignId, multiplierBps: campaign.multiplierBps, autoApplied: false };
+  return { campaignId: campaignId as string, multiplierBps: campaign.multiplierBps, autoApplied: false };
 }

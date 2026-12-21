@@ -27,7 +27,7 @@ export const campaignStatusEnum = pgEnum('campaign_status', ['DRAFT', 'ACTIVE', 
  * CAMPAIGN (OCT-340): an organization's named, time-boxed promotion ("Tết 2027", "weekend 2x points").
  * It can boost earn (`multiplierBps`, applied only to an earn that names the campaign, while it is
  * ACTIVE within `[startsAt, endsAt]`), and group vouchers (`vouchers.campaign_id`), or both. With
- * `autoApply` its boost also reaches an earn that names no campaign. The
+ * `autoApply` its boost also reaches an earn that asks for it (`preferAutoApply`). The
  * multiplier is enforced on-chain too (`credit_account::earn`, at most 10x), and every boosted earn
  * still comes out of the program's issuance budget.
  */
@@ -46,8 +46,9 @@ export const campaigns = pgTable(
     /** The earn boost in basis points (20000 is 2x); null for a campaign that only groups vouchers. */
     multiplierBps: integer('multiplier_bps'),
     /**
-     * Its boost also applies to an earn that names no campaign, while it is live. When several are,
-     * the highest multiplier wins (then the one ending first). Only a campaign with a multiplier.
+     * Its boost also applies, while it is live, to an earn that sends `preferAutoApply: true`, in place
+     * of the campaign that earn names. Only a campaign with a multiplier. One at a time: the repository
+     * refuses an ACTIVE or PAUSED one whose window overlaps another's (`requireOnlyAutoApply`).
      */
     autoApply: boolean('auto_apply').default(false).notNull(),
     createdByUserId: uuid('created_by_user_id').references(() => systemUsers.id, { onDelete: 'set null' }),

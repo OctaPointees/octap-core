@@ -11,8 +11,10 @@ import type { EarnPointsResponse, FinalizePosRedemptionResponse } from './loyalt
 export interface ConsoleSandboxEarnInput {
   /** Purchase amount in the program currency's minor unit, as for `POST /v1/credits/earn`. */
   purchaseAmount: number;
-  /** A campaign whose earn boost applies, as for a live earn. */
-  campaignId?: string;
+  /** A campaign whose earn boost applies, as for a live earn; null or omitted for none. */
+  campaignId?: string | null;
+  /** The campaign the business set to apply on its own comes first, as for a live earn. */
+  preferAutoApply?: boolean;
   /** Repeat it to retry the same earn. A new one when left out. */
   idempotencyKey?: string;
   /** The sandbox write key to record it under. The newest one when left out. @format uuid */

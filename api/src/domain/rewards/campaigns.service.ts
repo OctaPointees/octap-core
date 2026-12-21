@@ -83,8 +83,9 @@ export class CampaignsService {
 /**
  * Campaigns from the console (OCT-340). The Owner and a Business Developer read them and create them
  * as DRAFTs. Only the Owner moves a campaign's own status: activating a DRAFT is its approval, and
- * nothing is boosted before it. An earn opts into a campaign with `campaignId`, or gets an
- * auto-applied one (`campaign-boost.ts`). A DRAFT can be edited by either; an approved one only by the
+ * nothing is boosted before it. An earn opts into a campaign with `campaignId`, or asks for the one
+ * applying on its own with `preferAutoApply` (`campaign-boost.ts`); only one applies on its own at a
+ * time (`CampaignsRepository`). A DRAFT can be edited by either; an approved one only by the
  * Owner, and only its name, description, end and auto-apply (`CampaignsRepository.update`). Vouchers
  * join one when they are created, alone or in a batch, or later (`addVouchers`, `removeVouchers`).
  *

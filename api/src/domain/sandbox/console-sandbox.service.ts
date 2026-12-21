@@ -18,7 +18,7 @@ import { SandboxCreditsService } from './sandbox-credits.service.js';
 
 type Input = Record<string, unknown>;
 
-const EARN_KEYS = ['purchaseAmount', 'campaignId', 'idempotencyKey', 'credentialId'];
+const EARN_KEYS = ['purchaseAmount', 'campaignId', 'preferAutoApply', 'idempotencyKey', 'credentialId'];
 const REDEEM_KEYS = ['pointsAmount', 'discountAmount', 'currency', 'orderReference', 'idempotencyKey', 'credentialId'];
 
 /**
@@ -42,14 +42,17 @@ export class ConsoleSandboxService {
   async earn(userId: string, orgId: string, memberId: string, input: Input): Promise<ConsoleSandboxEarnResult> {
     allowOnly(input, EARN_KEYS);
     const purchaseAmount = positiveInteger(input.purchaseAmount, 'purchaseAmount');
-    if (input.campaignId !== undefined && !isUuid(input.campaignId))
-      throw new BadRequestException('campaignId must be a UUID');
+    if (input.campaignId !== undefined && input.campaignId !== null && !isUuid(input.campaignId))
+      throw new BadRequestException('campaignId must be a UUID or null');
+    if (input.preferAutoApply !== undefined && typeof input.preferAutoApply !== 'boolean')
+      throw new BadRequestException('preferAutoApply must be true or false');
     const tenant = await this.sandboxKey(userId, orgId, input.credentialId);
     return this.sandbox.earn(tenant, {
       organizationEndUserId: memberId,
       purchaseAmount,
       idempotencyKey: idempotencyKey(input.idempotencyKey),
-      ...(input.campaignId !== undefined ? { campaignId: input.campaignId as string } : {}),
+      ...(typeof input.campaignId === 'string' ? { campaignId: input.campaignId } : {}),
+      ...(input.preferAutoApply === true ? { preferAutoApply: true } : {}),
     });
   }
 

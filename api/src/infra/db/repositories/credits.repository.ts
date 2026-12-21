@@ -586,13 +586,28 @@ export async function releaseAbandonedPosHolds(
  * row's organization (`tenantOf`).
  */
 /**
- * The campaign an earn records (OCT-340): the one it named, or else the one applied on its own
- * (`autoApply`), flagged so it is told apart from a named one.
+ * The campaign an earn records (OCT-340): the one applied on its own (`autoApply`) when the earn asked
+ * for it (`preferAutoApply`) and one was live, flagged so it is told apart from a named one; or else
+ * the one it named.
  */
 function appliedCampaign(params: { campaignId?: string; autoCampaignId?: string }) {
-  if (params.campaignId !== undefined) return { campaignId: params.campaignId, campaignAutoApplied: false };
   if (params.autoCampaignId !== undefined) return { campaignId: params.autoCampaignId, campaignAutoApplied: true };
+  if (params.campaignId !== undefined) return { campaignId: params.campaignId, campaignAutoApplied: false };
   return { campaignId: null, campaignAutoApplied: false };
+}
+
+/**
+ * Whether a replayed 0-point earn asked for the same campaign as the one recorded, which keeps no
+ * intent. One applied on its own was recorded in place of what the earn named, so it matches a retry
+ * that asks for it again (`preferAutoApply`), or one that names none (an earn from before
+ * `preferAutoApply`, when one applied on its own to any earn naming none).
+ */
+function sameCampaignAsked(
+  existing: { campaignId: string | null; campaignAutoApplied: boolean },
+  params: { campaignId?: string; preferAutoApply?: boolean },
+): boolean {
+  if (existing.campaignAutoApplied) return params.preferAutoApply === true || params.campaignId === undefined;
+  return existing.campaignId === (params.campaignId ?? null);
 }
 
 @Injectable()
@@ -711,7 +726,9 @@ export class CreditsRepository {
     receiptReference?: string;
     metadata?: Record<string, unknown>;
     campaignId?: string;
-    /** The campaign applied on its own (`autoApply`) when the request named none. */
+    /** The earn asked for the campaign applying on its own first; only when true. */
+    preferAutoApply?: boolean;
+    /** The campaign applied on its own (`autoApply`), because the request asked for it. */
     autoCampaignId?: string;
     multiplierBps?: number;
     level?: { levelId: string; name: string; multiplierBps: number };
@@ -733,8 +750,7 @@ export class CreditsRepository {
           // What a normal earn's intent hash also covers, so a changed request conflicts here too.
           (existing.receiptReference ?? null) !== (params.receiptReference ?? null) ||
           canonicalJson(existing.metadata ?? {}) !== canonicalJson(params.metadata ?? {}) ||
-          // The campaign the request named; one applied on its own was not.
-          (existing.campaignAutoApplied ? null : existing.campaignId) !== (params.campaignId ?? null)
+          !sameCampaignAsked(existing, params)
         )
           throw new OperationPayloadConflictError(params.idempotencyKey);
         return { transaction: existing, newBalance: await balanceOf(outer, params.organizationEndUserId) };
@@ -800,9 +816,12 @@ export class CreditsRepository {
     metadata?: Record<string, unknown>;
     /** The campaign the request named (OCT-340); validated by the caller for new work. */
     campaignId?: string;
+    /** The request asked for the campaign applying on its own first; in the intent, only when true. */
+    preferAutoApply?: boolean;
     /**
-     * The campaign applied on its own (`autoApply`) when the request named none: recorded, sent to the
-     * chain and in the event, but not in the intent, so a retry that names none still matches.
+     * The campaign applied on its own (`autoApply`), because the request asked for it: recorded in place
+     * of the one it named, sent to the chain and in the event, but not in the intent, so a retry of the
+     * same request still matches whichever campaign applies by then.
      */
     autoCampaignId?: string;
     /** The campaign's own boost, sent to the chain; omitted is none (10000, 1x). */
@@ -856,6 +875,7 @@ export class CreditsRepository {
           metadata: params.metadata ?? {},
           // Only when sent, so an ordinary earn hashes as it did before campaigns.
           ...(params.campaignId !== undefined ? { campaignId: params.campaignId } : {}),
+          ...(params.preferAutoApply === true ? { preferAutoApply: true } : {}),
         },
       });
       const existing = await outer.query.loyaltyTransactions.findFirst({

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, ne, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
 import { campaigns } from '../schema/campaigns.schema.js';
@@ -40,6 +40,55 @@ const TRANSITIONS: Record<CampaignTransition, { from: CampaignStatus[]; to: Camp
   end: { from: ['ACTIVE', 'PAUSED'], to: 'ENDED', audit: 'campaign.ended' },
   archive: { from: ['DRAFT', 'ACTIVE', 'PAUSED', 'ENDED'], to: 'ARCHIVED', audit: 'campaign.archived' },
 };
+
+/** The statuses in which a campaign applying on its own holds its window against another one. */
+const AUTO_APPLY_HOLDING: CampaignStatus[] = ['ACTIVE', 'PAUSED'];
+
+/**
+ * Serializes, per organization, every change that can make a campaign apply on its own over a window
+ * (activating, resuming, turning `autoApply` on, moving an end), so two at once can't both pass
+ * `requireOnlyAutoApply`. Taken before the campaign's row lock, in the same order everywhere.
+ */
+async function lockAutoApply(tx: DrizzleDb, organizationId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`campaigns.auto_apply:${organizationId}`}, 0))`);
+}
+
+/**
+ * Only one campaign applies on its own at a time: refuses (409) a campaign applying on its own, ACTIVE
+ * or PAUSED, whose window from now on overlaps another such one's. A paused one keeps its window, as
+ * resuming it would start it again. One whose window is over (the sweep ends it) holds nothing.
+ */
+async function requireOnlyAutoApply(
+  tx: DrizzleDb,
+  organizationId: string,
+  campaign: Pick<Campaign, 'id' | 'startsAt' | 'endsAt'>,
+  now: Date,
+): Promise<void> {
+  const from = campaign.startsAt > now ? campaign.startsAt : now;
+  const [other] = await tx
+    .select({ name: campaigns.name, startsAt: campaigns.startsAt, endsAt: campaigns.endsAt })
+    .from(campaigns)
+    .where(
+      and(
+        eq(campaigns.organizationId, organizationId),
+        ne(campaigns.id, campaign.id),
+        eq(campaigns.autoApply, true),
+        inArray(campaigns.status, AUTO_APPLY_HOLDING),
+        // Both ends count: an earn at exactly `endsAt` is still boosted.
+        lte(campaigns.startsAt, campaign.endsAt),
+        gte(campaigns.endsAt, from),
+      ),
+    )
+    .orderBy(asc(campaigns.startsAt))
+    .limit(1);
+  if (other)
+    throw new RewardsRuleError(
+      'CONFLICT',
+      `Only one campaign applies on its own at a time, and "${other.name}" does from ` +
+        `${other.startsAt.toISOString()} to ${other.endsAt.toISOString()}. Turn its auto-apply off, end it, ` +
+        'or choose dates that do not overlap',
+    );
+}
 
 /** Campaigns one close pass ends in a transaction. */
 export const CAMPAIGN_CLOSE_BATCH_SIZE = 500;
@@ -173,8 +222,10 @@ export class CampaignsRepository {
   }
 
   /**
-   * The live campaign set to apply on its own (`autoApply`) that an earn naming none gets: ACTIVE,
-   * within its window, the highest multiplier, then the one ending first, then the oldest.
+   * The live campaign set to apply on its own (`autoApply`) that an earn asking for it
+   * (`preferAutoApply`) gets: ACTIVE, within its window. There is one at most since only one may apply
+   * at a time (`requireOnlyAutoApply`); for ones that overlapped from before that, the highest
+   * multiplier, then the one ending first, then the oldest.
    */
   async findAutoApplied(
     organizationId: string,
@@ -208,7 +259,8 @@ export class CampaignsRepository {
    * `approvedEdit` runs under the lock once the edit is known to be valid and to change something:
    * the caller's own check (the email code), which throws to refuse. One whose window is over is
    * ended, though the sweep may not have marked it yet, so it is final too. Checks the result as a
-   * whole: the window, an end still in the future, auto-apply only with a multiplier.
+   * whole: the window, an end still in the future, auto-apply only with a multiplier, and on an
+   * approved one applying on its own, no other one at the same time (`requireOnlyAutoApply`).
    */
   async update(
     organizationId: string,
@@ -219,6 +271,7 @@ export class CampaignsRepository {
     now = new Date(),
   ): Promise<Campaign> {
     return withTenant(db, organizationId, async (tx) => {
+      await lockAutoApply(tx, organizationId);
       const current = await this.lock(tx, organizationId, id, 'update');
       const allowed = EDITABLE[current.status];
       if (!allowed) throw new RewardsRuleError('CONFLICT', `A ${current.status} campaign can no longer be changed`);
@@ -248,6 +301,8 @@ export class CampaignsRepository {
           changes[field] = { from: shown(current[field]), to: shown(next[field]) };
       }
       if (Object.keys(changes).length === 0) return current;
+      if (approved && next.autoApply && (changes.autoApply || changes.endsAt))
+        await requireOnlyAutoApply(tx, organizationId, next, now);
       // Last, so a code is asked for only for an edit that is valid and changes something.
       if (approved) await who.approvedEdit?.();
       const [updated] = await tx
@@ -279,8 +334,9 @@ export class CampaignsRepository {
 
   /**
    * Moves the campaign along `TRANSITIONS` under its row lock. Activating or resuming one whose window
-   * is already over is refused: it could never boost anything. The first activation records the
-   * approving Owner.
+   * is already over is refused: it could never boost anything. Activating or resuming one applying on
+   * its own is refused while another one would apply at the same time (`requireOnlyAutoApply`). The
+   * first activation records the approving Owner.
    */
   async transition(
     organizationId: string,
@@ -292,13 +348,17 @@ export class CampaignsRepository {
     return withTenant(db, organizationId, async (tx) => {
       const rule = TRANSITIONS[transition];
       // Closing (#19): nothing starts or resumes boosting earns.
-      if (rule.to === 'ACTIVE') await requireNotClosing(tx, organizationId);
+      if (rule.to === 'ACTIVE') {
+        await requireNotClosing(tx, organizationId);
+        await lockAutoApply(tx, organizationId);
+      }
       const current = await this.lock(tx, organizationId, id, 'update');
       if (!rule.from.includes(current.status))
         throw new RewardsRuleError('CONFLICT', `A ${current.status} campaign cannot ${transition}`);
       const now = new Date();
       if (rule.to === 'ACTIVE' && current.endsAt <= now)
         throw new RewardsRuleError('CONFLICT', 'This campaign has already ended; end or archive it instead');
+      if (rule.to === 'ACTIVE' && current.autoApply) await requireOnlyAutoApply(tx, organizationId, current, now);
       // Pausing one whose window is over would only hold it until the sweep ends it.
       if (transition === 'pause' && current.endsAt < now)
         throw new RewardsRuleError('CONFLICT', 'This campaign has already ended; end or archive it instead');

@@ -270,29 +270,81 @@ describe('EarnService campaigns (OCT-340)', () => {
     expect(findLocked).toHaveBeenCalledWith('tx', 'org-1', CAMPAIGN_ID);
   });
 
-  it('is an ordinary 1x earn without a campaignId when none applies on its own', async () => {
-    const { service, recordEarnTransaction, find, findLocked, findAutoApplied } = withCampaign(campaign());
-    await service.executeEarn('org-1', request);
-    expect(findAutoApplied).toHaveBeenCalledWith('org-1', expect.any(Date));
+  it.each([
+    ['omitted', {}],
+    ['null', { campaignId: null }],
+    ['null, preferAutoApply false', { campaignId: null, preferAutoApply: false }],
+  ])('is an ordinary 1x earn with campaignId %s, even while one applies on its own', async (_label, choice) => {
+    const auto = campaign({ autoApply: true, multiplierBps: 30_000 });
+    const { service, recordEarnTransaction, find, findLocked, findAutoApplied } = withCampaign(campaign(), auto, auto);
+    await service.executeEarn('org-1', { ...request, ...choice });
+    expect(findAutoApplied).not.toHaveBeenCalled();
     expect(find).not.toHaveBeenCalled();
     expect(findLocked).not.toHaveBeenCalled();
     expect(recordEarnTransaction).toHaveBeenCalledWith(
       expect.objectContaining({ campaignId: undefined, multiplierBps: 10_000, estimatedPoints: 1000 }),
     );
+    expect(recordEarnTransaction.mock.calls[0][0]).not.toHaveProperty('autoCampaignId');
+    expect(recordEarnTransaction.mock.calls[0][0]).not.toHaveProperty('preferAutoApply');
   });
 
-  it('applies the auto-applied campaign to an earn naming none, outside the request it hashes', async () => {
+  it('applies the one applying on its own to an earn asking for it, recording that it asked', async () => {
     const auto = campaign({ autoApply: true, multiplierBps: 30_000 });
-    const { service, recordEarnTransaction } = withCampaign(undefined, auto, auto);
-    const response = await service.executeEarn('org-1', request);
+    const { service, recordEarnTransaction, findAutoApplied } = withCampaign(undefined, auto, auto);
+    const response = await service.executeEarn('org-1', { ...request, preferAutoApply: true });
     expect(response.estimatedPoints).toBe(3000);
+    expect(findAutoApplied).toHaveBeenCalledWith('org-1', expect.any(Date));
     expect(recordEarnTransaction).toHaveBeenCalledWith(
-      expect.objectContaining({ campaignId: undefined, autoCampaignId: CAMPAIGN_ID, multiplierBps: 30_000 }),
+      expect.objectContaining({
+        campaignId: undefined,
+        preferAutoApply: true,
+        autoCampaignId: CAMPAIGN_ID,
+        multiplierBps: 30_000,
+      }),
     );
   });
 
-  // The store named no campaign, so it must never get a 422 about one: a 409 says try again, and the
-  // retry gets whatever applies then.
+  it('prefers the one applying on its own to the named one, even a higher one', async () => {
+    const NAMED = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+    const auto = campaign({ autoApply: true, multiplierBps: 15_000 });
+    const { service, recordEarnTransaction, find } = withCampaign(
+      campaign({ id: NAMED, multiplierBps: 50_000 }),
+      auto,
+      auto,
+    );
+    const response = await service.executeEarn('org-1', { ...request, campaignId: NAMED, preferAutoApply: true });
+    expect(response.estimatedPoints).toBe(1500);
+    expect(find).not.toHaveBeenCalled();
+    expect(recordEarnTransaction).toHaveBeenCalledWith(
+      expect.objectContaining({ campaignId: NAMED, autoCampaignId: CAMPAIGN_ID, multiplierBps: 15_000 }),
+    );
+  });
+
+  it('falls back to the named campaign when none applies on its own', async () => {
+    const { service, recordEarnTransaction, find, findAutoApplied } = withCampaign(campaign());
+    const response = await service.executeEarn('org-1', { ...request, campaignId: CAMPAIGN_ID, preferAutoApply: true });
+    expect(findAutoApplied).toHaveBeenCalled();
+    expect(find).toHaveBeenCalledWith('org-1', CAMPAIGN_ID);
+    expect(response.estimatedPoints).toBe(2000);
+    expect(recordEarnTransaction.mock.calls[0][0]).not.toHaveProperty('autoCampaignId');
+  });
+
+  it('is 1x when it asks for one applying on its own, none is, and it names none', async () => {
+    const { service, recordEarnTransaction } = withCampaign(undefined);
+    const response = await service.executeEarn('org-1', { ...request, campaignId: null, preferAutoApply: true });
+    expect(response.estimatedPoints).toBe(1000);
+    expect(recordEarnTransaction).toHaveBeenCalledWith(expect.objectContaining({ multiplierBps: 10_000 }));
+  });
+
+  it('rejects a preferAutoApply that is not true or false with a 400', async () => {
+    const { service } = withCampaign(campaign());
+    await expect(
+      service.executeEarn('org-1', { ...request, preferAutoApply: 'yes' as unknown as boolean }),
+    ).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/preferAutoApply must be true or false/) });
+  });
+
+  // The store asked for the one applying on its own, so it must never get a 422 about it: a 409 says try
+  // again, and the retry gets whatever applies then.
   it.each([
     ['stopped applying on its own', { autoApply: false }],
     ['was paused', { status: 'PAUSED' }],
@@ -301,7 +353,7 @@ describe('EarnService campaigns (OCT-340)', () => {
   ])('asks to retry (409) an auto-applied earn whose campaign %s in between', async (_label, change) => {
     const auto = campaign({ autoApply: true });
     const { service } = withCampaign(undefined, { ...auto, ...change }, auto);
-    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({
+    await expect(service.executeEarn('org-1', { ...request, preferAutoApply: true })).rejects.toMatchObject({
       status: 409,
       message: expect.stringMatching(/applied on its own changed while earning; try again/),
     });
@@ -310,7 +362,9 @@ describe('EarnService campaigns (OCT-340)', () => {
   it('asks to retry (409) an auto-applied earn whose campaign is gone under the lock', async () => {
     const auto = campaign({ autoApply: true });
     const { service } = withCampaign(undefined, undefined, auto);
-    await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 409 });
+    await expect(service.executeEarn('org-1', { ...request, preferAutoApply: true })).rejects.toMatchObject({
+      status: 409,
+    });
   });
 
   it.each([

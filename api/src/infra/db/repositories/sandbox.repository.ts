@@ -58,9 +58,12 @@ export class SandboxRepository {
     metadata?: Record<string, unknown>;
     /** The campaign the request named (OCT-340); part of the replay check. */
     campaignId?: string;
+    /** The request asked for the campaign applying on its own first; in the replay check, only when true. */
+    preferAutoApply?: boolean;
     /**
-     * The campaign applied on its own (`autoApply`) when the request named none: recorded, as live,
-     * but not in the replay check, so a retry that names none still matches.
+     * The campaign applied on its own (`autoApply`), because the request asked for it: recorded in place
+     * of the one it named, as live, but not in the replay check, so a retry of the same request still
+     * matches.
      */
     autoCampaignId?: string;
   }): Promise<{ transaction: SandboxTransaction; balance: SandboxBalance }> {
@@ -71,6 +74,7 @@ export class SandboxRepository {
       receiptReference: params.receiptReference ?? null,
       metadata: params.metadata ?? null,
       ...(params.campaignId !== undefined ? { campaignId: params.campaignId } : {}),
+      ...(params.preferAutoApply === true ? { preferAutoApply: true } : {}),
     });
     return withActiveMember(this.db, params.organizationId, params.organizationEndUserId, async (tx) => {
       const [inserted] = await tx
@@ -87,8 +91,8 @@ export class SandboxRepository {
           payloadHash,
           receiptReference: params.receiptReference,
           metadata: params.metadata ?? {},
-          campaignId: params.campaignId ?? params.autoCampaignId ?? null,
-          campaignAutoApplied: params.campaignId === undefined && params.autoCampaignId !== undefined,
+          campaignId: params.autoCampaignId ?? params.campaignId ?? null,
+          campaignAutoApplied: params.autoCampaignId !== undefined,
           digest: sandboxDigest(),
         })
         .onConflictDoNothing()

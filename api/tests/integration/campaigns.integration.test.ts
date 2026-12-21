@@ -290,7 +290,7 @@ describe('campaigns', () => {
       await sandboxEarn({}).expect(409);
     });
 
-    it('records the campaign on a sandbox earn as live does, named or applied on its own', async () => {
+    it('records the campaign on a sandbox earn as live does, named or applied on its own when asked', async () => {
       const sandbox = {
         Authorization: `Bearer ${(await seedCredential(ctx.db, orgId, { environment: 'SANDBOX' })).rawKey}`,
       };
@@ -302,12 +302,17 @@ describe('campaigns', () => {
           .send({ organizationEndUserId: memberId, purchaseAmount: 100_000, ...body });
       const auto = await live({ name: '3x', multiplierBps: 30_000, autoApply: true });
       const named = await live();
-      expect((await sandboxEarn({ idempotencyKey: 'sbx-auto' }).expect(201)).body.pointsEarned).toBe(3000);
+      expect((await sandboxEarn({ idempotencyKey: 'sbx-plain' }).expect(201)).body.pointsEarned).toBe(1000);
+      expect(
+        (await sandboxEarn({ idempotencyKey: 'sbx-auto', preferAutoApply: true }).expect(201)).body.pointsEarned,
+      ).toBe(3000);
       expect(
         (await sandboxEarn({ idempotencyKey: 'sbx-named', campaignId: named }).expect(201)).body.pointsEarned,
       ).toBe(2000);
-      // A retry naming none still matches the earn the auto-applied campaign boosted.
-      await sandboxEarn({ idempotencyKey: 'sbx-auto' }).expect(201);
+      // A retry of the same request matches the earn the auto-applied campaign boosted; without asking, it
+      // is another request.
+      await sandboxEarn({ idempotencyKey: 'sbx-auto', preferAutoApply: true }).expect(201);
+      await sandboxEarn({ idempotencyKey: 'sbx-auto' }).expect(409);
 
       const history = (await ctx.http().get('/v1/credits/transactions').set(sandbox).expect(200)).body.items;
       expect(history).toEqual(
@@ -775,60 +780,125 @@ describe('campaigns', () => {
     const txOf = async (id: string) =>
       (await ctx.db.select().from(schema.loyaltyTransactions).where(eq(schema.loyaltyTransactions.id, id)))[0];
 
-    it('boosts an earn that names no campaign with the best live auto-applied one, and replays it', async () => {
-      // Not auto-applied, so an earn naming none is not boosted by it.
-      await live();
+    it('boosts only an earn that asks for it, in place of the named one, and replays it', async () => {
+      const auto = await live({ name: '3x', multiplierBps: 30_000, autoApply: true });
+      const named = await live({ name: '2x named' });
+      // Naming none, or null, and not asking: no campaign boost, while one applies on its own.
       expect((await earn({ idempotencyKey: 'plain' }).expect(201)).body.estimatedPoints).toBe(1000);
+      expect((await earn({ idempotencyKey: 'null', campaignId: null }).expect(201)).body.estimatedPoints).toBe(1000);
 
-      const best = await live({ name: '3x', multiplierBps: 30_000, autoApply: true });
-      await live({ name: '1.5x', multiplierBps: 15_000, autoApply: true });
-      const res = (await earn({ idempotencyKey: 'auto' }).expect(201)).body;
+      const res = (await earn({ idempotencyKey: 'auto', preferAutoApply: true }).expect(201)).body;
       expect(res.estimatedPoints).toBe(3000);
-      expect(await txOf(res.transactionId)).toMatchObject({ campaignId: best, campaignAutoApplied: true });
+      expect(await txOf(res.transactionId)).toMatchObject({ campaignId: auto, campaignAutoApplied: true });
       const [command] = await ctx.db
         .select()
         .from(schema.operations)
         .where(eq(schema.operations.idempotencyKey, 'auto'));
-      expect(command.payload).toMatchObject({ multiplierBps: 30_000, campaignId: best });
+      expect(command.payload).toMatchObject({ multiplierBps: 30_000, campaignId: auto });
       const [event] = await ctx.db
         .select()
         .from(schema.organizationEvents)
         .where(eq(schema.organizationEvents.type, 'credits.earned'))
         .orderBy(desc(schema.organizationEvents.sequence))
         .limit(1);
-      expect(event.payload).toMatchObject({ campaignId: best, campaignAutoApplied: true });
+      expect(event.payload).toMatchObject({ campaignId: auto, campaignAutoApplied: true });
 
-      // A retry names no campaign either: the same earn, not a conflict.
-      const again = (await earn({ idempotencyKey: 'auto' }).expect(201)).body;
+      // A retry of the same request is the same earn; not asking under the same key is another request.
+      const again = (await earn({ idempotencyKey: 'auto', preferAutoApply: true }).expect(201)).body;
       expect(again.transactionId).toBe(res.transactionId);
-      // Naming one under the same key is another request.
-      await earn({ idempotencyKey: 'auto', campaignId: best }).expect(409);
+      await earn({ idempotencyKey: 'auto' }).expect(409);
 
-      // An earn that names a campaign gets that one, not the best auto-applied one.
-      const named = await live({ name: '2x named' });
+      // Asking for it wins over the campaign named, even with a lower multiplier.
+      const both = (await earn({ idempotencyKey: 'both', campaignId: named, preferAutoApply: true }).expect(201)).body;
+      expect(both.estimatedPoints).toBe(3000);
+      expect(await txOf(both.transactionId)).toMatchObject({ campaignId: auto, campaignAutoApplied: true });
+      await earn({ idempotencyKey: 'both', campaignId: named, preferAutoApply: true }).expect(201);
+
+      // Not asking: the campaign named.
       const chosen = (await earn({ idempotencyKey: 'named', campaignId: named }).expect(201)).body;
       expect(chosen.estimatedPoints).toBe(2000);
       expect(await txOf(chosen.transactionId)).toMatchObject({ campaignId: named, campaignAutoApplied: false });
 
       const history = (
-        await ctx.http().get('/v1/credits/transactions').query({ campaignId: best }).set(key).expect(200)
+        await ctx.http().get('/v1/credits/transactions').query({ campaignId: auto }).set(key).expect(200)
       ).body.items;
-      expect(history).toEqual([expect.objectContaining({ id: res.transactionId, campaignAutoApplied: true })]);
+      expect(history.map((row: { id: string }) => row.id).sort()).toEqual(
+        [res.transactionId, both.transactionId].sort(),
+      );
+      await earn({ idempotencyKey: 'bad', preferAutoApply: 'yes' }).expect(400);
+    });
+
+    it('goes by campaignId when it asks for one applying on its own and none is live', async () => {
+      const named = await live();
+      const chosen = (await earn({ idempotencyKey: 'named', campaignId: named, preferAutoApply: true }).expect(201))
+        .body;
+      expect(chosen.estimatedPoints).toBe(2000);
+      expect(await txOf(chosen.transactionId)).toMatchObject({ campaignId: named, campaignAutoApplied: false });
+      expect((await earn({ idempotencyKey: 'none', preferAutoApply: true }).expect(201)).body.estimatedPoints).toBe(
+        1000,
+      );
     });
 
     it('stops once the Owner turns it off, pauses it or it ends', async () => {
       const campaignId = await live({ autoApply: true });
-      expect((await earn({ idempotencyKey: 'on' }).expect(201)).body.estimatedPoints).toBe(2000);
+      const asking = (idempotencyKey: string) => earn({ idempotencyKey, preferAutoApply: true });
+      expect((await asking('on').expect(201)).body.estimatedPoints).toBe(2000);
       await ctx.http().patch(`${path()}/${campaignId}`).set(as('owner')).send({ autoApply: false }).expect(200);
-      expect((await earn({ idempotencyKey: 'off' }).expect(201)).body.estimatedPoints).toBe(1000);
+      expect((await asking('off').expect(201)).body.estimatedPoints).toBe(1000);
       await ctx.http().patch(`${path()}/${campaignId}`).set(as('owner')).send({ autoApply: true }).expect(200);
       await act(campaignId, 'pause').expect(201);
-      expect((await earn({ idempotencyKey: 'paused' }).expect(201)).body.estimatedPoints).toBe(1000);
+      expect((await asking('paused').expect(201)).body.estimatedPoints).toBe(1000);
+      await act(campaignId, 'end').expect(201);
       // A DRAFT set to apply on its own boosts nothing until approved.
       await create({ name: 'Draft', startsAt: at(0), endsAt: at(48), multiplierBps: 50_000, autoApply: true }).expect(
         201,
       );
-      expect((await earn({ idempotencyKey: 'draft' }).expect(201)).body.estimatedPoints).toBe(1000);
+      expect((await asking('draft').expect(201)).body.estimatedPoints).toBe(1000);
+    });
+
+    it('lets only one campaign apply on its own at a time', async () => {
+      const edit = (id: string, body: Record<string, unknown>) =>
+        ctx.http().patch(`${path()}/${id}`).set(as('owner')).send(body);
+      const tet = await live({ name: 'Tết', autoApply: true });
+      const ONLY_ONE = /Only one campaign applies on its own at a time, and "Tết" does/;
+
+      // A DRAFT may overlap; activating it may not.
+      const overlapping = (
+        await create({
+          name: 'Overlap',
+          startsAt: at(24),
+          endsAt: at(72),
+          multiplierBps: 15_000,
+          autoApply: true,
+        }).expect(201)
+      ).body;
+      expect((await act(overlapping.id, 'activate').expect(409)).body.message).toMatch(ONLY_ONE);
+      // One right after it may.
+      const after = (
+        await create({
+          name: 'After',
+          startsAt: at(49),
+          endsAt: at(72),
+          multiplierBps: 15_000,
+          autoApply: true,
+        }).expect(201)
+      ).body;
+      await act(after.id, 'activate').expect(201);
+      // Moving the end into the next one's window, or turning it on for another, may not.
+      expect((await edit(tet, { endsAt: at(60) }).expect(409)).body.message).toMatch(
+        /Only one campaign applies on its own at a time, and "After" does/,
+      );
+      const plain = await live({ name: 'Plain' });
+      expect((await edit(plain, { autoApply: true }).expect(409)).body.message).toMatch(ONLY_ONE);
+      // A paused one keeps its window: resuming it would start it again.
+      await act(tet, 'pause').expect(201);
+      await edit(plain, { autoApply: true }).expect(409);
+      await act(tet, 'resume').expect(201);
+      // Once it ends, another may apply on its own over its old window.
+      await act(tet, 'end').expect(201);
+      expect((await edit(plain, { autoApply: true }).expect(200)).body.autoApply).toBe(true);
+      const [stored] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, overlapping.id));
+      expect(stored).toMatchObject({ status: 'DRAFT', autoApply: true });
     });
 
     it('refuses auto-apply without a multiplier', async () => {

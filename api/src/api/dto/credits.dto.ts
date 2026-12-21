@@ -6,9 +6,14 @@ export interface EarnPointsBodyDto {
   metadata?: Record<string, unknown>;
   /**
    * A campaign whose earn boost applies (OCT-340): ACTIVE, within its window, with a multiplier, or
-   * the earn is refused (422). Omit for an ordinary earn.
+   * the earn is refused (422). Omit it, or send null, for an earn no campaign boosts.
    */
-  campaignId?: string;
+  campaignId?: string | null;
+  /**
+   * True: the campaign applying on its own (`autoApply`) and live now boosts this earn in place of
+   * `campaignId`; with none live, `campaignId` decides. Omitted is false.
+   */
+  preferAutoApply?: boolean;
 }
 
 export interface ReverseTransactionBodyDto {
