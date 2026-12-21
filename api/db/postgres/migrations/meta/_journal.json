@@ -729,6 +729,55 @@
       "when": 1797777154044,
       "tag": "0103_outbound_emails_html",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1797826474791,
+      "tag": "0104_one_earn_per_order",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1797827548606,
+      "tag": "0105_platform_audit_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797828002210,
+      "tag": "0106_api_key_block",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797829362676,
+      "tag": "0107_sandbox_vouchers_reversal",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1797833163653,
+      "tag": "0108_member_disputes",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1797834837270,
+      "tag": "0109_change_request_reject_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797836865610,
+      "tag": "0110_sandbox_failure_code",
+      "breakpoints": true
     }
   ]
 }

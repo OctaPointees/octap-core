@@ -1,3 +1,4 @@
+import type { ChangeRequestRejectReason } from './reasons.js';
 import type { OrganizationIdentityInput, OrganizationType } from './console.js';
 import type { ProgramFlagReasons } from './program-terms.js';
 import type { OrganizationSuspensionReason } from './system-users.js';
@@ -178,6 +179,11 @@ export interface ConsoleChangeRequest {
   requestReason: string | null;
   /** The System Admin's reason; null while `PENDING`. */
   reviewReason: string | null;
+  /**
+   * The System Admin's reject reason from `CHANGE_REQUEST_REJECT_REASONS_SHOWN` (role gaps); null when
+   * none was picked or it is internal. `reviewReason` then holds the words to show.
+   */
+  reviewReasonCode?: ChangeRequestRejectReason | null;
   reviewedAt: string | null;
   /**
    * True for a request approved on submission, with no System Admin: a top-up within the cap, an
@@ -336,4 +342,16 @@ export interface OrganizationClosure {
 export interface ReviewDecisionInput {
   /** 1–1000 characters. */
   reason: string;
+}
+
+/**
+ * Body of `POST /v1/platform/change-requests/:id/reject`: a reason from
+ * `CHANGE_REQUEST_REJECT_REASONS` and a note (`OTHER` needs it), or, as before, `reason` alone.
+ */
+export interface ChangeRequestRejectInput {
+  reasonCode?: ChangeRequestRejectReason;
+  /** Up to 500 characters; the Owner reads it unless the reason is internal. */
+  note?: string;
+  /** The older free-text reason, 1–1000 characters, when no `reasonCode` is sent. */
+  reason?: string;
 }

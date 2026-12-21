@@ -15,6 +15,7 @@ import type {
   OrganizationReinstateBodyDto,
   OrganizationSuspendBodyDto,
   ReviewDecisionBodyDto,
+  ChangeRequestRejectBodyDto,
 } from '../dto/console.dto.js';
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -136,7 +137,7 @@ export class PlatformChangeRequestsController {
   }
   @Post('change-requests/:id/reject')
   @Header('Cache-Control', 'no-store')
-  reject(@Req() req: ConsoleRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: ReviewDecisionBodyDto) {
-    return this.administration.decide(req.consoleIdentity.user.id, id, false, body?.reason);
+  reject(@Req() req: ConsoleRequest, @Param('id', ParseUUIDPipe) id: string, @Body() body: ChangeRequestRejectBodyDto) {
+    return this.administration.reject(req.consoleIdentity.user.id, id, body);
   }
 }

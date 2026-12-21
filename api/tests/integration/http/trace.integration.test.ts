@@ -58,7 +58,11 @@ describe('trace: one key followed to the chain', () => {
   async function confirmedEarn(
     organizationId: string,
     memberId: string,
-    { receiptReference, at = new Date() }: { receiptReference?: string; at?: Date } = {},
+    {
+      receiptReference,
+      at = new Date(),
+      status = 'CONFIRMED',
+    }: { receiptReference?: string; at?: Date; status?: 'CONFIRMED' | 'FAILED' } = {},
   ) {
     const [chainTx] = await ctx.db
       .insert(schema.blockchainTransactions)
@@ -75,7 +79,7 @@ describe('trace: one key followed to the chain', () => {
       transactionType: 'EARN',
       pointsAmount: 400,
       idempotencyKey: `earn-${randomUUID()}`,
-      status: 'CONFIRMED',
+      status,
       blockchainTransactionId: chainTx.id,
       receiptReference,
       createdAt: at,
@@ -518,9 +522,11 @@ describe('trace: one key followed to the chain', () => {
     });
 
     it('lists the facts an order reference matches instead of guessing', async () => {
+      // One earn per order number: a second earn for the order is only possible once the first failed.
       const first = await confirmedEarn(orgId, alice, {
         receiptReference: 'A-1029',
         at: new Date(Date.now() - 60_000),
+        status: 'FAILED',
       });
       const second = await confirmedEarn(orgId, alice, { receiptReference: 'A-1029' });
       const body = (await trace('A-1029').expect(200)).body;

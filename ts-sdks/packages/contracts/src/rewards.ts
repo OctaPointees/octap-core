@@ -232,6 +232,8 @@ export interface ClaimVoucherRequest {
 }
 
 export interface ClaimVoucherResponse {
+  /** Present, and true, only on what a sandbox key made or reads (role gaps). */
+  isSandbox?: true;
   refundPolicy?: VoucherRefundPolicySnapshot;
   voucherOwnershipId: string;
   voucherId: string;
@@ -323,6 +325,8 @@ export interface VoucherUseItem {
 
 /** What `POST /v1/rewards/vouchers/use` answers to `serialCodes`. */
 export interface PrepareVoucherUsesResponse {
+  /** Present, and true, only on what a sandbox key made or reads (role gaps). */
+  isSandbox?: true;
   /** Every voucher of the use, in `serialCode` order. */
   vouchers: VoucherUseItem[];
   /** For the customer's device to sign, once for all of them. Null once the use has settled. */
@@ -333,6 +337,22 @@ export interface PrepareVoucherUsesResponse {
 
 /** What `POST /v1/rewards/vouchers/use` answers to one `serialCode`: the voucher's fields at the top level too. */
 export interface PrepareVoucherUseResponse extends VoucherUseItem, PrepareVoucherUsesResponse {}
+
+/**
+ * `POST /v1/rewards/vouchers/use/cancel`: a prepared use the customer hasn't signed ends now; its
+ * vouchers can be used again at once. Named by the key it was prepared under. Once the customer has
+ * signed it is a 409. Cancelling again answers the same.
+ */
+export interface CancelVoucherUseRequest {
+  idempotencyKey: string;
+}
+
+export interface CancelVoucherUseResponse {
+  /** Present, and true, only on a sandbox cancel. */
+  isSandbox?: true;
+  idempotencyKey: string;
+  status: 'CANCELLED';
+}
 
 export interface FinalizeVoucherUseRequest {
   digest: string;
@@ -355,6 +375,8 @@ export interface RedeemedVoucher {
 
 /** What finalize answers for a use of several vouchers. */
 export interface RedeemVouchersResponse {
+  /** Present, and true, only on what a sandbox key made or reads (role gaps). */
+  isSandbox?: true;
   /** Every voucher of the use, in `serialCode` order. */
   vouchers: RedeemedVoucher[];
   blockchainDigest: string;
@@ -365,6 +387,8 @@ export interface RedeemVouchersResponse {
 export interface RedeemVoucherResponse extends RedeemedVoucher, RedeemVouchersResponse {}
 
 export interface VoucherOwnershipDto {
+  /** Present, and true, only on what a sandbox key made or reads (role gaps). */
+  isSandbox?: true;
   refundPolicy?: VoucherRefundPolicySnapshot;
   id: string;
   voucherId: string;

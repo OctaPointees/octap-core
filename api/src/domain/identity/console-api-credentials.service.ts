@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
-import type { ConsoleCredential, CreatedConsoleCredential } from '@octap/contracts';
+import { API_KEY_BLOCK_REASONS_SHOWN } from '@octap/contracts';
+import type { ApiKeyBlockReason, ConsoleCredential, CreatedConsoleCredential } from '@octap/contracts';
 import { ApiCredentialsService } from '#infra/auth/api-credentials.service.js';
 import type { ApiCredential } from '#infra/db/repositories/api-credentials.repository.js';
 import { requireLicenseFeature } from '#infra/db/repositories/license-enforcement.js';
@@ -118,7 +119,16 @@ function credentialName(value: unknown): string {
 function toConsoleCredential(
   row: Pick<
     ApiCredential,
-    'id' | 'name' | 'keyPrefix' | 'scopes' | 'status' | 'environment' | 'createdAt' | 'lastUsedAt'
+    | 'id'
+    | 'name'
+    | 'keyPrefix'
+    | 'scopes'
+    | 'status'
+    | 'environment'
+    | 'createdAt'
+    | 'lastUsedAt'
+    | 'blockedAt'
+    | 'blockReasonCode'
   >,
 ): ConsoleCredential {
   return {
@@ -130,5 +140,14 @@ function toConsoleCredential(
     environment: row.environment,
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+    // The reason only when the organization can act on it (`API_KEY_BLOCK_REASONS_SHOWN`).
+    blocked: row.blockedAt
+      ? {
+          at: row.blockedAt.toISOString(),
+          reasonCode: (API_KEY_BLOCK_REASONS_SHOWN as readonly string[]).includes(row.blockReasonCode ?? '')
+            ? (row.blockReasonCode as ApiKeyBlockReason)
+            : null,
+        }
+      : null,
   };
 }

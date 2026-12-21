@@ -13,7 +13,9 @@ import { MemberEligibilityError } from '#infra/db/repositories/member-eligibilit
 import { mapMemberEligibilityError } from './member-eligibility-error.js';
 import { transactionExpirationEpoch } from '@octap/chain';
 import { voucherClaimIssuedAt } from '#domain/rewards/voucher-issued-at.js';
+import { mapHoldCancelError } from './hold-cancel-error.js';
 import type {
+  CancelRedemptionResponse,
   ReservePosRedemptionRequest,
   ReservePosRedemptionResponse,
   FinalizePosRedemptionRequest,
@@ -140,6 +142,27 @@ export class PosRedemptionService {
     }
 
     return this.sponsorReservation(organizationId, request, reserved);
+  }
+
+  /**
+   * The business cancels a redemption still waiting for the customer's signature (role gaps): see
+   * `CreditsRepository.cancelPendingRedemption`. Its sponsored bytes are forgotten after the cancel
+   * commits, so no fresh copy of them is handed out; a finalize with bytes already handed out is
+   * refused by the closed command.
+   */
+  async cancel(organizationId: string, transactionId: string): Promise<CancelRedemptionResponse> {
+    const { transaction } = await this.creditsRepo
+      .cancelPendingRedemption({ organizationId, transactionId })
+      .catch(mapHoldCancelError);
+    const digest = await this.redis.get(idemKey(organizationId, transaction.idempotencyKey));
+    if (digest) await this.redis.del(reserveKey(digest));
+    await this.redis.del(idemKey(organizationId, transaction.idempotencyKey));
+    return {
+      transactionId: transaction.id,
+      idempotencyKey: transaction.idempotencyKey,
+      status: 'FAILED',
+      failureCode: 'CANCELLED',
+    };
   }
 
   /**

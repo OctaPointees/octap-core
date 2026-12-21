@@ -4,6 +4,7 @@ import { evaluateVoucherRefund } from '#domain/rewards/refund-policy.js';
 import {
   CreditsRepository,
   expireDueBuckets,
+  OrderAlreadyEarnedError,
   parsePosRedemptionReference,
   posRedemptionReference,
 } from '#infra/db/repositories/credits.repository.js';
@@ -444,6 +445,93 @@ describe('earn', () => {
     const ownership = await repo.getOrCreateCreditOwnership(orgId, memberId);
     await repo.setSuiCreditAccountId(ownership.id, '0xacc');
     expect((await repo.findCreditOwnershipBySuiAccountId('0xacc'))?.organizationCustomerId).toBe(memberId);
+  });
+});
+
+describe('one earn per order number', () => {
+  const earn = (key: string, receiptReference: string | undefined, organizationId = orgId, member = memberId) =>
+    repo.recordEarnTransaction({
+      organizationId,
+      organizationEndUserId: member,
+      purchaseAmount: 10_000,
+      estimatedPoints: 10_000,
+      idempotencyKey: key,
+      receiptReference,
+    });
+
+  it('refuses a second earn for the order with another key, naming the first, and writes nothing', async () => {
+    const { transaction: first } = await earn('earn-a', 'ORDER-7');
+    const refused = await earn('earn-b', 'ORDER-7').catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(OrderAlreadyEarnedError);
+    expect(refused).toMatchObject({ receiptReference: 'ORDER-7', transactionId: first.id });
+    // Nothing of the refused earn stays: no row, no command, no pending points.
+    expect(
+      await db.select().from(schema.loyaltyTransactions).where(eq(schema.loyaltyTransactions.idempotencyKey, 'earn-b')),
+    ).toEqual([]);
+    expect(await db.select().from(schema.operations).where(eq(schema.operations.idempotencyKey, 'earn-b'))).toEqual([]);
+    expect(await getOwnership(db, memberId)).toMatchObject({ pendingEarn: 10_000 });
+  });
+
+  it('still replays the same key for the order', async () => {
+    const { transaction: first } = await earn('earn-a', 'ORDER-7');
+    const replay = await earn('earn-a', 'ORDER-7');
+    expect(replay).toMatchObject({ isNew: false, transaction: { id: first.id } });
+  });
+
+  it('keeps the order taken once the earn is confirmed or reversed, and frees it when the earn failed', async () => {
+    const { transaction: first } = await earn('earn-a', 'ORDER-7');
+    for (const status of ['CONFIRMED', 'REVERSED'] as const) {
+      await db.update(schema.loyaltyTransactions).set({ status }).where(eq(schema.loyaltyTransactions.id, first.id));
+      await expect(earn(`earn-${status}`, 'ORDER-7')).rejects.toBeInstanceOf(OrderAlreadyEarnedError);
+    }
+    await db
+      .update(schema.loyaltyTransactions)
+      .set({ status: 'FAILED' })
+      .where(eq(schema.loyaltyTransactions.id, first.id));
+    const { transaction: retry } = await earn('earn-retry', 'ORDER-7');
+    expect(retry).toMatchObject({ status: 'PENDING', receiptReference: 'ORDER-7' });
+  });
+
+  it('counts a purchase too small for a point as the order’s earn', async () => {
+    const { transaction: tiny } = await repo.recordNoPointsEarn({
+      organizationId: orgId,
+      organizationEndUserId: memberId,
+      purchaseAmount: 1,
+      idempotencyKey: 'earn-tiny',
+      receiptReference: 'ORDER-7',
+    });
+    await expect(earn('earn-a', 'ORDER-7')).rejects.toMatchObject({ transactionId: tiny.id });
+    const { transaction: other } = await earn('earn-b', 'ORDER-8');
+    await expect(
+      repo.recordNoPointsEarn({
+        organizationId: orgId,
+        organizationEndUserId: memberId,
+        purchaseAmount: 1,
+        idempotencyKey: 'earn-tiny-2',
+        receiptReference: 'ORDER-8',
+      }),
+    ).rejects.toMatchObject({ transactionId: other.id });
+  });
+
+  it('lets another organization, and earns without an order number, through', async () => {
+    await earn('earn-a', 'ORDER-7');
+    const otherOrg = (await seedOrganization(db)).id;
+    const otherMember = (await seedMember(db, otherOrg)).memberId;
+    await expect(earn('earn-a', 'ORDER-7', otherOrg, otherMember)).resolves.toMatchObject({ isNew: true });
+    await earn('earn-x', undefined);
+    await expect(earn('earn-y', undefined)).resolves.toMatchObject({ isNew: true });
+  });
+
+  it('refuses the loser of two earns racing for one order with the winner', async () => {
+    const results = await Promise.allSettled([earn('earn-a', 'ORDER-9'), earn('earn-b', 'ORDER-9')]);
+    const won = results.filter((result) => result.status === 'fulfilled');
+    const lost = results.filter((result) => result.status === 'rejected');
+    expect(won).toHaveLength(1);
+    expect(lost).toHaveLength(1);
+    expect((lost[0] as PromiseRejectedResult).reason).toMatchObject({
+      name: 'OrderAlreadyEarnedError',
+      transactionId: (won[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof earn>>>).value.transaction.id,
+    });
   });
 });
 

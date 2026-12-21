@@ -1,0 +1,5 @@
+-- One earn per order number (role-gap item 4). Assumes no organization already holds two non-FAILED
+-- EARN rows with the same receipt_reference (live or sandbox): if one does, this index fails to build
+-- and the duplicates are resolved by hand before deploying again.
+CREATE UNIQUE INDEX "loyalty_tx_org_order_earn_idx" ON "loyalty_transactions" USING btree ("organization_id","receipt_reference") WHERE "loyalty_transactions"."transaction_type" = 'EARN' and "loyalty_transactions"."status" <> 'FAILED' and "loyalty_transactions"."receipt_reference" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "sandbox_loyalty_tx_org_order_earn_idx" ON "sandbox_loyalty_transactions" USING btree ("organization_id","receipt_reference") WHERE "sandbox_loyalty_transactions"."transaction_type" = 'EARN' and "sandbox_loyalty_transactions"."status" <> 'FAILED' and "sandbox_loyalty_transactions"."receipt_reference" is not null;

@@ -35,6 +35,9 @@ import type {
   ReservePosRedemptionResponse,
   ReverseTransactionRequest,
   ReverseTransactionResponse,
+  CancelRedemptionResponse,
+  CancelVoucherUseRequest,
+  CancelVoucherUseResponse,
   WebhookEndpointDto,
   WebhookDeliveryDto,
   OrganizationWebhookEventPage,
@@ -253,7 +256,8 @@ export class OctaPointClient {
    * Your organization's points history, newest first: every member's earns, redemptions and
    * reversals, each confirmed one with its Sui `blockchainDigest` and `confirmedAt`, so you can link
    * a customer to the public proof. Filter by `type`, `status`, `memberId`, `campaignId` (the
-   * earns a campaign boosted) or `credentialId` (what one API key wrote, revoked keys included), and
+   * earns a campaign boosted), `credentialId` (what one API key wrote, revoked keys included) or
+   * `receiptReference` (one order number, exact), and
    * by a time window with `from` (included) and `to` (excluded); pass
    * `nextCursor` back as `cursor` for the next page.
    * A cursor stays valid when its row's status changes. With a sandbox key it is the sandbox history:
@@ -271,6 +275,7 @@ export class OctaPointClient {
       memberId: query.memberId,
       campaignId: query.campaignId,
       credentialId: query.credentialId,
+      receiptReference: query.receiptReference,
       from: query.from,
       to: query.to,
     });
@@ -434,6 +439,17 @@ export class OctaPointClient {
     options?: RequestOptions,
   ): Promise<FinalizePosRedemptionResponse> {
     return this.request('/v1/credits/redeem/finalize', 'POST', request, options);
+  }
+
+  /**
+   * Cancel a redemption still waiting for the customer's signature: a checkout redemption or a paid
+   * voucher claim, by its `transactionId`. Its points are spendable again at once, a paid claim's
+   * voucher goes back to the stock, and `credits.redemption.failed` fires with `CANCELLED`. A 409
+   * once the customer has signed: reverse it after it settles instead. Cancelling again answers the
+   * same. Left alone, an unsigned hold is still released after 30 minutes.
+   */
+  async cancelRedemption(transactionId: string, options?: RequestOptions): Promise<CancelRedemptionResponse> {
+    return this.request(`/v1/credits/redeem/${encodeURIComponent(transactionId)}/cancel`, 'POST', undefined, options);
   }
 
   async reverseTransaction(
@@ -707,6 +723,17 @@ export class OctaPointClient {
     options?: RequestOptions,
   ): Promise<PrepareVoucherUseResponse | PrepareVoucherUsesResponse> {
     return this.request('/v1/rewards/vouchers/use', 'POST', request, options);
+  }
+
+  /**
+   * Cancel a prepared voucher use the customer hasn't signed, by the `idempotencyKey` it was prepared
+   * under: its vouchers can be used again at once. A 409 once the customer has signed.
+   */
+  async cancelVoucherUse(
+    request: CancelVoucherUseRequest,
+    options?: RequestOptions,
+  ): Promise<CancelVoucherUseResponse> {
+    return this.request('/v1/rewards/vouchers/use/cancel', 'POST', request, options);
   }
 
   /**

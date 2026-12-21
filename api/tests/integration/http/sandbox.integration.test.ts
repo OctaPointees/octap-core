@@ -136,6 +136,21 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
     expect((await rows.liveTransactions()).length).toBe(0);
   });
 
+  it('keeps one earn per order number like live: another key for the order is a 409 naming the first', async () => {
+    const first = (await earn(sandbox, { receiptReference: 'ORDER-7' }).expect(201)).body;
+    // The same key still replays.
+    expect((await earn(sandbox, { receiptReference: 'ORDER-7' }).expect(201)).body).toEqual(first);
+    const refused = await earn(sandbox, { idempotencyKey: 'earn-2', receiptReference: 'ORDER-7' }).expect(409);
+    expect(refused.body).toMatchObject({
+      code: 'ORDER_ALREADY_EARNED',
+      receiptReference: 'ORDER-7',
+      transactionId: first.transactionId,
+    });
+    // Another order number earns.
+    await earn(sandbox, { idempotencyKey: 'earn-3', receiptReference: 'ORDER-8' }).expect(201);
+    expect((await rows.liveTransactions()).length).toBe(0);
+  });
+
   it('answers like live: too small a purchase earns 0 points, an unknown member is refused', async () => {
     expect((await earn(sandbox, { purchaseAmount: 50 }).expect(201)).body).toMatchObject({
       isSandbox: true,
@@ -311,13 +326,13 @@ describe('sandbox mode: a sandbox key never touches real points, the chain or we
   });
 
   it('is refused (403 SANDBOX_NOT_SUPPORTED) on every write route that does not handle sandbox', async () => {
-    const reverse = await ctx
+    // Role gaps: a reverse is handled on the sandbox now, so an unknown one is a sandbox 404.
+    await ctx
       .http()
       .post(`/v1/credits/transactions/${randomUUID()}/reverse`)
       .set(sandbox)
       .send({ idempotencyKey: 'r', reason: 'x' })
-      .expect(403);
-    expect(reverse.body.code).toBe('SANDBOX_NOT_SUPPORTED');
+      .expect(404);
     const voucher = await ctx.http().post('/v1/rewards/vouchers').set(sandbox).send({}).expect(403);
     expect(voucher.body.code).toBe('SANDBOX_NOT_SUPPORTED');
     // Reads still work.

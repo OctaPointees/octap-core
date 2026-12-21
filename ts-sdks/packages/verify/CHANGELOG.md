@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.2
+
+- Widens the `@octap/contracts` range to `^0.9.0`. No code change.
+
 ## 0.3.1
 
 Needs `@octap/contracts` 0.7.0 or later. No code change: just the new minimum.

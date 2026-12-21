@@ -559,6 +559,44 @@ describe('platform organization governance', () => {
       reviewerEmail: 'admin@example.com',
     });
   });
+  it('rejects with a reason from the list: the Owner reads its words and the note, never an internal one', async () => {
+    const reject = (id: string, body: object) =>
+      ctx.http().post(`/v1/platform/change-requests/${id}/reject`).set('Authorization', auth()).send(body);
+    const ownerView = async (id: string) =>
+      (
+        await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}/change-requests`)
+          .set('Authorization', auth('owner'))
+          .expect(200)
+      ).body.items.find((item: { id: string }) => item.id === id);
+    const shown = await propose('UPDATE_PROFILE', { name: 'Shown Name' }, true).expect(201);
+    for (const body of [{ reasonCode: 'BORED' }, { reasonCode: 'OTHER' }, { reasonCode: 'INCOMPLETE', extra: 1 }])
+      await reject(shown.body.id, body).expect(400);
+    await reject(shown.body.id, { reasonCode: 'INCOMPLETE', note: 'Add the business licence' }).expect(201);
+    expect(await ownerView(shown.body.id)).toMatchObject({
+      status: 'REJECTED',
+      reviewReasonCode: 'INCOMPLETE',
+      reviewReason: 'Some details are missing: Add the business licence',
+    });
+
+    const hidden = await propose('UPDATE_PROFILE', { name: 'Hidden Name' }, true).expect(201);
+    await reject(hidden.body.id, { reasonCode: 'SUSPECTED_FRAUD', note: 'same papers as another shop' }).expect(201);
+    expect(await ownerView(hidden.body.id)).toMatchObject({
+      reviewReasonCode: null,
+      reviewReason: "The request doesn't meet OctaP's requirements",
+    });
+    // OctaP keeps the code and the note.
+    const platform = (
+      await ctx
+        .http()
+        .get(`/v1/platform/change-requests?status=REJECTED&organizationId=${orgId}`)
+        .set('Authorization', auth())
+        .expect(200)
+    ).body.items.find((item: { id: string }) => item.id === hidden.body.id);
+    expect(platform).toMatchObject({ reviewReasonCode: 'SUSPECTED_FRAUD', reviewNote: 'same papers as another shop' });
+  });
+
   it('validates proposals/decisions and rejects unauthorized actors', async () => {
     await propose('SUSPEND', {}, false, 'developer').expect(403);
     await propose('SUSPEND', {}, false, 'outsider').expect(403);

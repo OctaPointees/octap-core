@@ -190,6 +190,15 @@ export const loyaltyTransactions = pgTable(
     index('loyalty_tx_org_receipt_idx')
       .on(t.organizationId, t.receiptReference)
       .where(sql`${t.receiptReference} is not null`),
+    /**
+     * One earn per order number: a second earn with another key for an order that already earned is
+     * refused. A FAILED earn gave no points, so it frees the order number; a REVERSED one keeps it
+     * (the purchase was refunded, a new purchase has its own number). Only EARN rows: a redemption
+     * keeps its on-chain reference and a reversal its reason in this column.
+     */
+    uniqueIndex('loyalty_tx_org_order_earn_idx')
+      .on(t.organizationId, t.receiptReference)
+      .where(sql`${t.transactionType} = 'EARN' and ${t.status} <> 'FAILED' and ${t.receiptReference} is not null`),
     pgPolicy('tenant_isolation_loyalty_transactions', {
       for: 'all',
       to: authenticatedRole,

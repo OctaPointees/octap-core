@@ -16,6 +16,7 @@ import {
   loyaltyTransactions,
 } from '../schema/credits.schema.js';
 import { operations } from '../schema/operations.schema.js';
+import { sandboxLoyaltyTransactions } from '../schema/sandbox.schema.js';
 import { vouchers, voucherOwnerships } from '../schema/rewards.schema.js';
 import {
   acceptCommand,
@@ -23,6 +24,7 @@ import {
   lockIdempotencyKey,
   OperationPayloadConflictError,
 } from './operations.repository.js';
+import { closeCreditedDisputes } from './disputes.repository.js';
 import { recordEvent } from './events.repository.js';
 import { deadlineBeforeClosing, requireNotClosing } from './organization-closures.repository.js';
 import { recordAudit } from './audit.repository.js';
@@ -49,6 +51,7 @@ async function lockPendingTransaction(tx: DrizzleDb, loyaltyTransactionId: strin
       organizationId: loyaltyTransactions.organizationId,
       pointsAmount: loyaltyTransactions.pointsAmount,
       purchaseAmount: loyaltyTransactions.purchaseAmount,
+      receiptReference: loyaltyTransactions.receiptReference,
       createdAt: loyaltyTransactions.createdAt,
     })
     .from(loyaltyTransactions)
@@ -450,6 +453,82 @@ export function parsePosRedemptionReference(reference: string | null | undefined
   return transactionId || null;
 }
 
+/**
+ * Thrown when an earn names an order number that already earned (one earn per order): another key's
+ * earn, PENDING, waiting for budget, CONFIRMED or REVERSED, holds it. Only a FAILED earn frees it.
+ */
+export class OrderAlreadyEarnedError extends Error {
+  constructor(
+    readonly receiptReference: string,
+    readonly transactionId: string,
+  ) {
+    super(`Order "${receiptReference}" already earned points in transaction ${transactionId}`);
+    this.name = 'OrderAlreadyEarnedError';
+  }
+}
+
+/** The earn that holds an order number, if any: an EARN row with that reference that did not fail. */
+export async function findOrderEarn(
+  db: DrizzleDb,
+  table: typeof loyaltyTransactions | typeof sandboxLoyaltyTransactions,
+  organizationId: string,
+  receiptReference: string,
+): Promise<string | undefined> {
+  const [row] = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(
+      and(
+        eq(table.organizationId, organizationId),
+        eq(table.transactionType, 'EARN'),
+        eq(table.receiptReference, receiptReference),
+        ne(table.status, 'FAILED'),
+      ),
+    )
+    .limit(1);
+  return row?.id;
+}
+
+/**
+ * Refuses an earn for an order number that already earned. Checked before the insert so the refusal
+ * names the earn; the unique index behind it (`orderEarnTaken`) catches two earns racing for one order.
+ */
+export async function requireOrderFree(
+  db: DrizzleDb,
+  table: typeof loyaltyTransactions | typeof sandboxLoyaltyTransactions,
+  organizationId: string,
+  receiptReference: string | undefined,
+): Promise<void> {
+  if (!receiptReference) return;
+  const holder = await findOrderEarn(db, table, organizationId, receiptReference);
+  if (holder) throw new OrderAlreadyEarnedError(receiptReference, holder);
+}
+
+/**
+ * An earn that lost the race for its order number to another one (the unique index): read the winner
+ * and refuse with it. Anything else is rethrown as it was.
+ */
+export async function orderEarnTaken(
+  error: unknown,
+  db: DrizzleDb,
+  table: typeof loyaltyTransactions | typeof sandboxLoyaltyTransactions,
+  organizationId: string,
+  receiptReference: string | undefined,
+): Promise<never> {
+  const pg = (e: unknown) => e as { code?: unknown; constraint_name?: unknown; cause?: unknown } | null;
+  const cause = pg(error)?.code === '23505' ? pg(error) : pg(pg(error)?.cause);
+  const index = cause?.constraint_name;
+  if (
+    receiptReference &&
+    cause?.code === '23505' &&
+    (index === 'loyalty_tx_org_order_earn_idx' || index === 'sandbox_loyalty_tx_org_order_earn_idx')
+  ) {
+    const holder = await findOrderEarn(db, table, organizationId, receiptReference);
+    if (holder) throw new OrderAlreadyEarnedError(receiptReference, holder);
+  }
+  throw error;
+}
+
 /** A redemption's on-chain `reference`. Every redemption is reserved with one. */
 export function requireReceiptReference(transaction: { id: string; receiptReference: string | null }): string {
   if (!transaction.receiptReference) throw new Error(`Redemption ${transaction.id} has no on-chain reference`);
@@ -463,6 +542,19 @@ export const reversalMirrorKey = (reversalTransactionId: string) =>
 
 /** Every command whose hold settles through a customer-signed `credit_account::redeem`. */
 export const CUSTOMER_REDEEM_COMMAND_TYPES = [POS_RESERVE_COMMAND_TYPE, VOUCHER_CLAIM_RESERVE_COMMAND_TYPE];
+
+/**
+ * A cancel refused (role gaps): `NOT_FOUND` (no such redemption or use), `SETTLED` (it already
+ * ended, `status` says how), `SIGNED` (the customer's signature is on its way to the chain).
+ */
+export class HoldCancelError extends Error {
+  constructor(
+    readonly kind: 'NOT_FOUND' | 'SETTLED' | 'SIGNED',
+    readonly status?: string,
+  ) {
+    super(kind);
+  }
+}
 
 /**
  * Durable commands that change a member's balance once they settle (OCT-334 reconciliation).
@@ -623,6 +715,18 @@ export class CreditsRepository {
     return row?.organizationId ?? null;
   }
 
+  /** An earn's database transaction; losing the race for its order number is refused with the winner. */
+  private earnTransaction<T>(
+    params: { organizationId: string; receiptReference?: string },
+    work: (outer: DrizzleDb) => Promise<T>,
+  ): Promise<T> {
+    return this.db
+      .transaction(work)
+      .catch((error: unknown) =>
+        orderEarnTaken(error, this.db, loyaltyTransactions, params.organizationId, params.receiptReference),
+      );
+  }
+
   /**
    * The member's real zkLogin Sui address, via organization_customers -> customers. Always
    * populated by the time a member can earn or redeem at all: `organization_customers` can only
@@ -728,7 +832,7 @@ export class CreditsRepository {
     multiplierBps?: number;
     level?: { levelId: string; name: string; multiplierBps: number };
   }) {
-    return this.db.transaction(async (outer) => {
+    return this.earnTransaction(params, async (outer) => {
       await lockIdempotencyKey(outer, params.organizationId, params.idempotencyKey);
       const existing = await outer.query.loyaltyTransactions.findFirst({
         where: and(
@@ -754,6 +858,7 @@ export class CreditsRepository {
       return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
         // Closing (#19): a purchase too small for a point is refused like any earn.
         await requireNotClosing(tx, params.organizationId);
+        await requireOrderFree(tx, loyaltyTransactions, params.organizationId, params.receiptReference);
         const [transaction] = await tx
           .insert(loyaltyTransactions)
           .values({
@@ -836,7 +941,7 @@ export class CreditsRepository {
      */
     awaitingBudget?: boolean;
   }) {
-    return this.db.transaction(async (outer) => {
+    return this.earnTransaction(params, async (outer) => {
       await lockIdempotencyKey(outer, params.organizationId, params.idempotencyKey);
       const loyaltyTransactionId = randomUUID();
       const { isNew } = await acceptCommand(outer, {
@@ -893,6 +998,7 @@ export class CreditsRepository {
       return withActiveMember(outer, params.organizationId, params.organizationEndUserId, async (tx) => {
         // Closing (#19): no new earns; redemptions and confirmations go on.
         await requireNotClosing(tx, params.organizationId);
+        await requireOrderFree(tx, loyaltyTransactions, params.organizationId, params.receiptReference);
         await params.gate?.(tx);
         let ownership = await tx.query.creditOwnerships.findFirst({
           where: eq(creditOwnerships.organizationCustomerId, params.organizationEndUserId),
@@ -1203,6 +1309,14 @@ export class CreditsRepository {
             },
           });
         }
+        // Role gaps: the member's open "not credited" disputes for this order are fixed now.
+        if (pending.receiptReference)
+          await closeCreditedDisputes(tx, {
+            organizationId: pending.organizationId,
+            organizationCustomerId: params.organizationEndUserId,
+            orderReference: pending.receiptReference,
+            transactionId: params.loyaltyTransactionId,
+          });
         // Last, so an earn's locks are always taken before its customer's level row (OCT-408).
         await requestLevelCheck(tx, pending.organizationId, params.organizationEndUserId);
 
@@ -1449,6 +1563,9 @@ export class CreditsRepository {
     loyaltyTransactionId: string;
     idempotencyKey: string;
     reason: string;
+    /** A cancel from the console's reversal (role gaps): its reason code and note, kept in its metadata. */
+    reasonCode?: string;
+    note?: string | null;
   }) {
     return withTenant(this.db, params.organizationId, async (tx) => {
       const earn = await lockAwaitingTransaction(tx, params.loyaltyTransactionId);
@@ -1465,7 +1582,11 @@ export class CreditsRepository {
           receiptReference: params.reason,
           status: 'CONFIRMED',
           reversesTransactionId: earn.id,
-          metadata: { reversedTransactionType: 'EARN', cancelledAwaitingBudget: true },
+          metadata: {
+            reversedTransactionType: 'EARN',
+            cancelledAwaitingBudget: true,
+            ...(params.reasonCode ? { reasonCode: params.reasonCode, note: params.note ?? null } : {}),
+          },
         })
         .returning();
       await recordAudit(tx, {
@@ -1756,6 +1877,85 @@ export class CreditsRepository {
   }
 
   /**
+   * The business cancels a redemption still waiting for the customer's signature (role gaps, Hiếu
+   * 2026-12-21): a checkout redemption or a paid voucher claim. The same release as an abandoned hold
+   * (`releaseAbandonedPosHolds`), now instead of after 30 minutes, with failure code `CANCELLED`. The
+   * command is taken only while it is PENDING with no recorded digest, under its row lock, and
+   * `recordSubmitDigestForCommand` needs it open: so exactly one of "cancelled" and "the customer's
+   * signature is on its way" wins, and a finalize after the cancel is refused before anything is sent.
+   * Nothing about how a hold is reserved, signed or settled changes.
+   */
+  async cancelPendingRedemption(params: {
+    organizationId: string;
+    transactionId: string;
+  }): Promise<{ transaction: typeof loyaltyTransactions.$inferSelect; replayed: boolean }> {
+    return withTenant(this.db, params.organizationId, async (tx) => {
+      const [hold] = await tx
+        .select()
+        .from(loyaltyTransactions)
+        .where(
+          and(
+            eq(loyaltyTransactions.organizationId, params.organizationId),
+            eq(loyaltyTransactions.id, params.transactionId),
+          ),
+        );
+      if (!hold || hold.transactionType !== 'REDEEM') throw new HoldCancelError('NOT_FOUND');
+      if (hold.status === 'FAILED' && hold.failureCode === 'CANCELLED') return { transaction: hold, replayed: true };
+      if (hold.status !== 'PENDING') throw new HoldCancelError('SETTLED', hold.status);
+      const [command] = await tx
+        .select()
+        .from(operations)
+        .where(
+          and(
+            eq(operations.tenantId, params.organizationId),
+            eq(operations.idempotencyKey, hold.idempotencyKey),
+            inArray(operations.commandType, CUSTOMER_REDEEM_COMMAND_TYPES),
+          ),
+        )
+        .for('update');
+      if (command?.suiTxDigest) throw new HoldCancelError('SIGNED');
+      if (!command || command.status !== 'PENDING') {
+        // Something settled it before this cancel got the lock: another cancel, the 30-minute release or
+        // the reconciler. Read the hold again to say which.
+        const [now] = await tx.select().from(loyaltyTransactions).where(eq(loyaltyTransactions.id, hold.id));
+        if (now.status === 'FAILED' && now.failureCode === 'CANCELLED') return { transaction: now, replayed: true };
+        throw new HoldCancelError('SETTLED', now.status);
+      }
+      const pending = await lockPendingTransaction(tx, hold.id);
+      if (!pending) throw new HoldCancelError('SETTLED', hold.status);
+      const now = new Date();
+      await tx
+        .update(operations)
+        .set({ status: 'FAILED', errorMessage: 'Cancelled by the business before the customer signed', updatedAt: now })
+        .where(eq(operations.id, command.id));
+      await settleVoucherClaim(tx, hold.id, { confirmed: false });
+      const [cancelled] = await tx
+        .update(loyaltyTransactions)
+        .set({ status: 'FAILED', failureCode: 'CANCELLED', updatedAt: now })
+        .where(eq(loyaltyTransactions.id, hold.id))
+        .returning();
+      await releaseLicenseTransaction(tx, pending.organizationId, pending.createdAt);
+      await recordEvent(tx, {
+        organizationId: params.organizationId,
+        type: 'credits.redemption.failed',
+        payload: {
+          transactionId: hold.id,
+          organizationEndUserId: hold.organizationCustomerId,
+          pointsAmount: Number(hold.pointsAmount),
+          failureCode: 'CANCELLED',
+        },
+      });
+      const ownership = await lockOwnership(tx, hold.organizationCustomerId);
+      if (ownership)
+        await tx
+          .update(creditOwnerships)
+          .set({ pendingRedemption: Number(ownership.pendingRedemption) - Number(hold.pointsAmount), updatedAt: now })
+          .where(eq(creditOwnerships.id, ownership.id));
+      return { transaction: cancelled, replayed: false };
+    });
+  }
+
+  /**
    * Releases a POS hold and marks it FAILED. Returns false when abandonment must yield to
    * finalize, and 'already-settled' when a previous attempt has already settled the loyalty row.
    */
@@ -1861,6 +2061,14 @@ export class CreditsRepository {
     reason?: string;
     evaluateRefund: (coupon: VoucherRefundContext, nowMs: number) => VoucherRefundDecision;
     refundedByCredentialId?: string;
+    /** A reversal from the console (role gaps): its reason from `REVERSAL_REASONS` and the Owner's note, kept in its metadata. */
+    reasonCode?: string;
+    note?: string | null;
+    /**
+     * Runs in the reversal's own transaction, after it is recorded: a console caller rechecks the
+     * Owner and closes a member's dispute there, so both commit or neither does (role gaps).
+     */
+    inTransaction?: (tx: DrizzleDb, reversalId: string) => Promise<void>;
   }) {
     return withRls(this.db, { tenantId: params.organizationId, role: 'authenticated' }, async (tx) => {
       const found = await tx.query.voucherOwnerships.findFirst({
@@ -1971,7 +2179,11 @@ export class CreditsRepository {
           receiptReference: params.reason,
           status: 'CONFIRMED',
           reversesTransactionId: params.original.id,
-          metadata: { reversedTransactionType: params.original.transactionType, ...refundAudit },
+          metadata: {
+            reversedTransactionType: params.original.transactionType,
+            ...refundAudit,
+            ...(params.reasonCode ? { reasonCode: params.reasonCode, note: params.note ?? null } : {}),
+          },
         })
         .returning();
 
@@ -2017,6 +2229,7 @@ export class CreditsRepository {
         },
       });
 
+      await params.inTransaction?.(tx, reversal.id);
       return { reversal, reversedOriginal, newBalance: newConfirmedBalance };
     });
   }
@@ -2085,7 +2298,8 @@ export class CreditsRepository {
 
   /**
    * The organization's whole points history, newest first (OCT-334), narrowed by type, status,
-   * member, the campaign that boosted it or the API key that wrote it (`credentialsWrites`). `null` for a cursor that is not one of the organization's (or that member's)
+   * member, the campaign that boosted it, the API key that wrote it (`credentialsWrites`) or the order number
+   * (`receiptReference`, exact). `null` for a cursor that is not one of the organization's (or that member's)
    * transactions. The type and status filters do not apply to the cursor: a row that changed
    * status after it ended a page (a PENDING earn the worker confirmed) still anchors the next one.
    * `from` (included) and `to` (excluded) keep the rows created in that window.
@@ -2098,6 +2312,7 @@ export class CreditsRepository {
       memberId?: string;
       campaignId?: string;
       credentialId?: string;
+      receiptReference?: string;
     } & TransactionWindow,
     limit: number,
     cursor?: string,
@@ -2110,6 +2325,7 @@ export class CreditsRepository {
         filters.status ? eq(loyaltyTransactions.status, filters.status) : undefined,
         filters.campaignId ? eq(loyaltyTransactions.campaignId, filters.campaignId) : undefined,
         filters.credentialId ? credentialsWrites(organizationId, filters.credentialId) : undefined,
+        filters.receiptReference ? eq(loyaltyTransactions.receiptReference, filters.receiptReference) : undefined,
         ...windowOf(filters),
       ],
       limit,

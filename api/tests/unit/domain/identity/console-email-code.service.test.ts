@@ -158,10 +158,13 @@ describe('emailCodeChangeOf', () => {
     expect(emailCodeOnlyInConsole('ending a campaign')).toContain('Do it in the OctaP console.');
   });
 
-  it('marks every change to a member as the Owner’s, so a Business Developer is refused, not asked for a code', () => {
+  it('marks a member’s level as the Owner’s, so a Business Developer is refused, not asked for a code', () => {
     const member = `/v1/console/organizations/${ORG}/members/m-1`;
+    // Blocking or unblocking is an Owner's or a Developer's (role gaps, Hiếu 2026-12-21): both are asked.
+    const block = emailCodeEntryOf('PATCH', member, ORG, { status: 'BLOCKED' });
+    expect(block?.name).toBe('blocking or unblocking a member');
+    expect(block?.ownerOnly).toBeUndefined();
     for (const [method, path, body] of [
-      ['PATCH', member, { status: 'BLOCKED' }],
       ['PUT', `${member}/level`, { levelId: 'l-1' }],
       ['DELETE', `${member}/level/manual`, {}],
     ] as const)

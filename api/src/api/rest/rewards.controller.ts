@@ -9,12 +9,16 @@ import {
   Param,
   ParseUUIDPipe,
   BadRequestException,
+  HttpCode,
   UseGuards,
 } from '@nestjs/common';
 import { LedgerEvidenceService } from '#domain/credits/ledger-evidence.service.js';
 import { RefundPolicyService } from '#domain/rewards/refund-policy.service.js';
 import { RewardsService } from '#domain/rewards/rewards.service.js';
 import { VoucherUseService } from '#domain/rewards/voucher-use.service.js';
+import { SandboxRewardsService } from '#domain/sandbox/sandbox-rewards.service.js';
+import { isSandboxDigest } from '#domain/sandbox/sandbox-credits.service.js';
+import { SandboxSupported } from '#infra/auth/sandbox.decorator.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import { Scopes } from '#infra/auth/scopes.decorator.js';
@@ -29,6 +33,7 @@ import type {
   PrepareVoucherUseBodyDto,
   FinalizeVoucherUseBodyDto,
   VoucherCopyQueryDto,
+  CancelVoucherUseBodyDto,
 } from '../dto/rewards.dto.js';
 import type {
   VoucherDto,
@@ -41,6 +46,7 @@ import type {
   VoucherOwnershipEvidence,
   PrepareVoucherUsesResponse,
   VoucherCopyPage,
+  CancelVoucherUseResponse,
 } from '@octap/contracts';
 
 @Controller('v1/rewards')
@@ -50,6 +56,7 @@ export class RewardsController {
     private readonly voucherUseService: VoucherUseService,
     private readonly refundPolicy: RefundPolicyService,
     private readonly evidence: LedgerEvidenceService,
+    private readonly sandbox: SandboxRewardsService,
   ) {}
 
   /** Read-only with an API key; the Owner publishes from the console (`ConsoleRefundPolicyController`). */
@@ -126,6 +133,7 @@ export class RewardsController {
 
   @Post('vouchers/:id/claim')
   @Scopes('write')
+  @SandboxSupported()
   async claimVoucher(
     @Tenant() tenant: TenantContext,
     @Param('id', new ParseUUIDPipe()) voucherId: string,
@@ -134,6 +142,7 @@ export class RewardsController {
     if (!body?.organizationEndUserId) {
       throw new BadRequestException('organizationEndUserId is required');
     }
+    if (tenant.environment === 'SANDBOX') return this.sandbox.claim(tenant, voucherId, body);
     return this.rewardsService.claimVoucher(tenant.organizationId, voucherId, body);
   }
 
@@ -143,6 +152,7 @@ export class RewardsController {
     @Tenant() tenant: TenantContext,
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<ClaimVoucherResponse> {
+    if (tenant.environment === 'SANDBOX') return this.sandbox.getClaim(tenant.organizationId, id);
     return this.rewardsService.getClaim(tenant.organizationId, id);
   }
 
@@ -184,6 +194,7 @@ export class RewardsController {
    */
   @Post('vouchers/use')
   @Scopes('write')
+  @SandboxSupported()
   async prepareVoucherUse(
     @Tenant() tenant: TenantContext,
     @Body() body: PrepareVoucherUseBodyDto,
@@ -192,7 +203,24 @@ export class RewardsController {
     if (!(serials?.serialCode || serials?.serialCodes) || !body.idempotencyKey) {
       throw new BadRequestException('serialCode and idempotencyKey are required');
     }
+    if (tenant.environment === 'SANDBOX') return this.sandbox.prepareUse(tenant.organizationId, body);
     return this.voucherUseService.prepare(tenant.organizationId, body);
+  }
+
+  /**
+   * Cancels a prepared voucher use the customer hasn't signed (role gaps), named by the key it was
+   * prepared under: its vouchers can be used again at once. A 409 once the customer has signed.
+   */
+  @Post('vouchers/use/cancel')
+  @HttpCode(200)
+  @Scopes('write')
+  @SandboxSupported()
+  async cancelVoucherUse(
+    @Tenant() tenant: TenantContext,
+    @Body() body: CancelVoucherUseBodyDto,
+  ): Promise<CancelVoucherUseResponse> {
+    if (tenant.environment === 'SANDBOX') return this.sandbox.cancelUse(tenant.organizationId, body);
+    return this.voucherUseService.cancel(tenant.organizationId, body);
   }
 
   /**
@@ -208,6 +236,7 @@ export class RewardsController {
     if (!body?.digest || !body.signature) {
       throw new BadRequestException('digest and signature are required');
     }
+    if (isSandboxDigest(body.digest)) return this.sandbox.finalizeUse(body);
     return this.voucherUseService.finalize(body);
   }
 
@@ -217,6 +246,7 @@ export class RewardsController {
     @Tenant() tenant: TenantContext,
     @Param('memberId', new ParseUUIDPipe()) memberId: string,
   ): Promise<VoucherOwnershipDto[]> {
+    if (tenant.environment === 'SANDBOX') return this.sandbox.memberVouchers(tenant.organizationId, memberId);
     return this.rewardsService.listMemberVouchers(tenant.organizationId, memberId);
   }
 

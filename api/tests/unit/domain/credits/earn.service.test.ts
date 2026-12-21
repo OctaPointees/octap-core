@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EarnService, pointsForPurchase } from '#domain/credits/earn.service.js';
-import type { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
+import { OrderAlreadyEarnedError, type CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { OperationPayloadConflictError } from '#infra/db/repositories/operations.repository.js';
 import type { IssuanceBudgetService } from '#domain/credits/issuance-budget.service.js';
 import type { AwaitingBudgetNotifier } from '#domain/credits/awaiting-budget-notifier.js';
@@ -93,6 +93,18 @@ describe('EarnService', () => {
     recordEarnTransaction.mockRejectedValueOnce(new OperationPayloadConflictError('idem-1'));
     const service = new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS, NO_LEVEL);
     await expect(service.executeEarn('org-1', request)).rejects.toMatchObject({ status: 409 });
+  });
+  it('maps an order number that already earned to a 409 naming that earn', async () => {
+    const { repo, recordEarnTransaction } = setup();
+    recordEarnTransaction.mockRejectedValueOnce(new OrderAlreadyEarnedError('ORDER-7', 'tx-first'));
+    const service = new EarnService(repo, PROGRAMS_REPO, budget, NO_CAMPAIGNS, NO_LEVEL);
+    const refused = await service.executeEarn('org-1', request).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ status: 409 });
+    expect((refused as { getResponse(): unknown }).getResponse()).toMatchObject({
+      code: 'ORDER_ALREADY_EARNED',
+      receiptReference: 'ORDER-7',
+      transactionId: 'tx-first',
+    });
   });
   it('accepts an earn the budget cannot cover as waiting for budget, and tells the Owners', async () => {
     const { repo, recordEarnTransaction } = setup();

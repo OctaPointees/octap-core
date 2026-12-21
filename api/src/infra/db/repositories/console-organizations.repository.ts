@@ -477,6 +477,16 @@ export class ConsoleOrganizationsRepository {
     await this.member(tx, userId, organizationId, true, false);
   }
   /**
+   * `withAccess(…, true)`'s locks (the organization and membership rows FOR UPDATE) for an Owner or a
+   * Business Developer: a change both may make, such as blocking a member.
+   */
+  async withEditorWriteAccess<T>(userId: string, organizationId: string, action: (tx: Tx) => Promise<T>) {
+    return this.db.transaction(async (tx) => {
+      await this.member(tx, userId, organizationId, false, true);
+      return action(tx);
+    });
+  }
+  /**
    * Owner or Business Developer, holding the organization and membership rows FOR SHARE until
    * `action` commits, like `withOwnerAccess` and for the same reason: `action` may lock a voucher
    * afterwards. `action` gets the caller's role, for rules that differ between the two.
@@ -1184,6 +1194,8 @@ export class ConsoleOrganizationsRepository {
           environment: apiCredentials.environment,
           createdAt: apiCredentials.createdAt,
           lastUsedAt: apiCredentials.lastUsedAt,
+          blockedAt: apiCredentials.blockedAt,
+          blockReasonCode: apiCredentials.blockReasonCode,
         })
         .from(apiCredentials)
         .where(and(eq(apiCredentials.organizationId, organizationId), eq(apiCredentials.status, 'ACTIVE')))

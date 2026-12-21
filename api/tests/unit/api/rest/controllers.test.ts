@@ -19,6 +19,7 @@ import type { TenantContext } from '#infra/auth/tenant-context.js';
 import type { SandboxCreditsService } from '#domain/sandbox/sandbox-credits.service.js';
 import type { LedgerEvidenceService } from '#domain/credits/ledger-evidence.service.js';
 import type { ProgramRulesService } from '#domain/programs/program-rules.service.js';
+import type { SandboxRewardsService } from '#domain/sandbox/sandbox-rewards.service.js';
 import { stub } from '../../../helpers/stub.js';
 import { POS_BENEFIT } from '../../../helpers/fixtures.js';
 
@@ -159,6 +160,7 @@ describe('RewardsController', () => {
       stub<VoucherUseService>(useService),
       stub<RefundPolicyService>({}),
       stub<LedgerEvidenceService>(evidence),
+      stub<SandboxRewardsService>({}),
     );
     const voucher = { code: 'C', title: 'T', discountType: 'PERCENTAGE' as const };
 

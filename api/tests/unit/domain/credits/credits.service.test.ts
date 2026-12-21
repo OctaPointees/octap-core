@@ -236,7 +236,17 @@ describe('CreditsService.listTransactions', () => {
       25,
       undefined,
     );
+    // One order number, exactly as the earn sent it.
+    await svc.listOrganizationTransactions('org-1', { receiptReference: 'ORDER-1042' });
+    expect(listTransactionPageByOrganization).toHaveBeenLastCalledWith(
+      'org-1',
+      expect.objectContaining({ receiptReference: 'ORDER-1042' }),
+      25,
+      undefined,
+    );
     for (const query of [
+      { receiptReference: 'x'.repeat(201) },
+      { receiptReference: ['a', 'b'] },
       { type: 'GIFT' },
       { status: 'DONE' },
       { memberId: 'nope' },

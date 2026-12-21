@@ -1,0 +1,1 @@
+ALTER TABLE "sandbox_loyalty_transactions" ADD COLUMN "failure_code" text;

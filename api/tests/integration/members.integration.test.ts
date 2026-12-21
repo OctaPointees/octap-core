@@ -136,10 +136,15 @@ describe('tenant customer member directory', () => {
     await get('not-a-uuid').expect(400);
     await ctx.http().get(`/v1/members/${memberId}`).expect(401);
   });
-  it('permits only Owners to edit a member, and only their status and metadata', async () => {
+  it('lets an Owner edit a member, a Developer only block or unblock, and only status and metadata', async () => {
     const patch = (body: object, actor = 'owner', id = memberId) =>
       ctx.http().patch(`${path()}/${id}`).set('Authorization', bearer(actor)).send(body);
-    await patch({ status: 'BLOCKED' }, 'developer').expect(403);
+    // Role gaps (Hiếu 2026-12-21): a Developer blocks and unblocks; metadata stays the Owner's.
+    await patch({ status: 'BLOCKED' }, 'developer').expect(200);
+    await patch({ status: 'ACTIVE' }, 'developer').expect(200);
+    await patch({ metadata: { source: 'shop' } }, 'developer').expect(403);
+    await patch({ status: 'BLOCKED', metadata: { source: 'shop' } }, 'developer').expect(403);
+    await patch({ status: 'BLOCKED' }, 'outsider').expect(403);
     await patch({ status: 'BLOCKED', metadata: { source: 'shop' } }).expect(200);
     const row = await ctx.http().get(`${path()}/${memberId}`).set('Authorization', bearer()).expect(200);
     expect(row.body).toMatchObject({ status: 'BLOCKED', metadata: { source: 'shop' } });

@@ -1,4 +1,15 @@
-import { Injectable, BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { REVERSAL_REASONS, type ReversalReason } from '@octap/contracts';
+import { readReason, type Reason } from '#domain/reasons/reason-input.js';
+import type { DrizzleDb } from '#infra/db/postgres.provider.js';
+import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { evaluateVoucherRefund } from '#domain/rewards/refund-policy.js';
 import {
   CreditsRepository,
@@ -8,9 +19,58 @@ import {
 import type { TenantContext } from '#infra/auth/tenant-context.js';
 import type { ReverseTransactionRequest, ReverseTransactionResponse } from '@octap/contracts';
 
+/** The reversal reason's text, as the transaction's `reason`: what the business's own screens show. */
+const REVERSAL_REASON_TEXT: Record<ReversalReason, string> = {
+  CUSTOMER_RETURN: 'Customer returned the order',
+  ORDER_CANCELLED: 'Order cancelled',
+  WRONG_ORDER: 'Earned on the wrong order',
+  OTHER: 'Other',
+};
+
 @Injectable()
 export class ReversalService {
-  constructor(private readonly creditsRepo: CreditsRepository) {}
+  constructor(
+    private readonly creditsRepo: CreditsRepository,
+    private readonly organizations: ConsoleOrganizationsRepository,
+  ) {}
+
+  /**
+   * An Owner reverses one transaction from the console (role gaps, 2026-12-21), by the API's rules
+   * (`reverseTransaction`), with a reason from `REVERSAL_REASONS` and a note. Owner only, of an active
+   * organization; the console guard has already asked for the code from their email.
+   */
+  async reverseFromConsole(
+    userId: string,
+    organizationId: string,
+    transactionId: string,
+    input: unknown,
+    inTransaction?: (tx: DrizzleDb, reversalId: string) => Promise<void>,
+  ): Promise<ReverseTransactionResponse> {
+    const reason = readReason(input, REVERSAL_REASONS, ['idempotencyKey']);
+    const idempotencyKey = (input as { idempotencyKey?: unknown }).idempotencyKey;
+    if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 200)
+      throw new BadRequestException('idempotencyKey must be 1–200 characters');
+    // Checked first, in its own transaction: the reversal runs under the tenant's RLS, which can't read
+    // memberships. An Owner removed in the moment between still reverses this once (accepted gap).
+    try {
+      await this.organizations.withOwnerAccess(userId, organizationId, async () => undefined);
+    } catch (error) {
+      if (error instanceof ConsoleAccessError)
+        throw new ForbiddenException('Only an active Owner of an active organization can reverse a transaction');
+      throw error;
+    }
+    const text = REVERSAL_REASON_TEXT[reason.reasonCode];
+    return this.reverseTransaction(
+      organizationId,
+      {
+        transactionId,
+        idempotencyKey,
+        reason: reason.note && reason.reasonCode === 'OTHER' ? `${text}: ${reason.note}` : text,
+      },
+      undefined,
+      { reason, ...(inTransaction ? { inTransaction } : {}) },
+    );
+  }
 
   async reverseTransaction(
     organizationId: string,
@@ -25,7 +85,13 @@ export class ReversalService {
      * whatever its refund policy says: the business closes, the member did nothing wrong. Still only an
      * unused (`AVAILABLE`) one; the closing chose it, its own deadline included.
      */
-    options: { onlyUnused?: boolean; closing?: boolean } = {},
+    options: {
+      onlyUnused?: boolean;
+      closing?: boolean;
+      reason?: Reason<ReversalReason>;
+      /** Runs in the reversal's transaction once it is recorded (a dispute closes with it). */
+      inTransaction?: (tx: DrizzleDb, reversalId: string) => Promise<void>;
+    } = {},
   ): Promise<ReverseTransactionResponse> {
     const existingByIdempotency = await this.creditsRepo.findTransactionByIdempotency(
       organizationId,
@@ -70,6 +136,7 @@ export class ReversalService {
         loyaltyTransactionId: original.id,
         idempotencyKey: request.idempotencyKey,
         reason: request.reason,
+        ...(options.reason ? { reasonCode: options.reason.reasonCode, note: options.reason.note } : {}),
       });
       if (!cancelled) throw new ConflictException('The earn stopped waiting for budget meanwhile; try again');
       return {
@@ -96,6 +163,8 @@ export class ReversalService {
         idempotencyKey: request.idempotencyKey,
         reason: request.reason,
         refundedByCredentialId: credential?.credentialId,
+        ...(options.reason ? { reasonCode: options.reason.reasonCode, note: options.reason.note } : {}),
+        ...(options.inTransaction ? { inTransaction: options.inTransaction } : {}),
         // Judged on the locked coupon's effective state, including AVAILABLE past expiry. The Owner's
         // refund policy is the only gate: any `write` key may refund what the policy allows.
         evaluateRefund: (coupon, nowMs) => {

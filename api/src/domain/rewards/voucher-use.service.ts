@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type {
+  CancelVoucherUseRequest,
+  CancelVoucherUseResponse,
   FinalizeVoucherUseRequest,
   PrepareVoucherUseRequest,
   PrepareVoucherUseResponse,
@@ -17,6 +19,7 @@ import { OperationsRepository } from '#infra/db/repositories/operations.reposito
 import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
 import { RESERVE_TTL_SECONDS, expirationOf } from '../credits/pos-redemption.service.js';
 import { toHttpError } from './rewards.service.js';
+import { mapHoldCancelError } from '../credits/hold-cancel-error.js';
 import { SponsoredTransactionService } from '../identity/sponsored-transaction.service.js';
 import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
 import { markWaiting } from '#domain/identity/signer-waiting.js';
@@ -69,42 +72,7 @@ export class VoucherUseService {
     organizationId: string,
     request: PrepareVoucherUseRequest | PrepareVoucherUsesRequest,
   ): Promise<PrepareVoucherUseResponse | PrepareVoucherUsesResponse> {
-    const { serialCode, serialCodes } = request as PrepareRequest;
-    if (serialCode !== undefined && serialCodes !== undefined) {
-      throw new BadRequestException('Send serialCode or serialCodes, not both');
-    }
-    const single = serialCodes === undefined;
-    let serials: string[];
-    if (single) {
-      if (typeof serialCode !== 'string' || !SERIAL.test(serialCode)) {
-        throw new BadRequestException('serialCode must contain 1-100 letters, numbers, underscores or hyphens');
-      }
-      serials = [serialCode];
-    } else {
-      if (
-        !Array.isArray(serialCodes) ||
-        serialCodes.length < 1 ||
-        serialCodes.length > MAX_VOUCHERS_PER_USE ||
-        !serialCodes.every((code) => typeof code === 'string' && SERIAL.test(code))
-      ) {
-        throw new BadRequestException(
-          `serialCodes must list 1-${MAX_VOUCHERS_PER_USE} serials of 1-100 letters, numbers, underscores or hyphens`,
-        );
-      }
-      if (new Set(serialCodes).size !== serialCodes.length) {
-        throw new BadRequestException('serialCodes must not repeat a serial');
-      }
-      serials = serialCodes as string[];
-    }
-    if (typeof request.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(request.idempotencyKey)) {
-      throw new BadRequestException(
-        'idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens',
-      );
-    }
-    const { orderReference } = request;
-    if (orderReference !== undefined && (typeof orderReference !== 'string' || !ORDER_REFERENCE.test(orderReference))) {
-      throw new BadRequestException('orderReference must be 1-100 printable characters');
-    }
+    const { single, serials, orderReference } = readVoucherUseRequest(request);
 
     let prepared: Prepared;
     try {
@@ -201,6 +169,24 @@ export class VoucherUseService {
     return respond(sponsored.digest, sponsored.transactionBytes);
   }
 
+  /**
+   * The business cancels a prepared use the customer hasn't signed (role gaps): its vouchers are free
+   * at once. Its sponsored bytes are forgotten after the cancel commits.
+   */
+  async cancel(organizationId: string, request: CancelVoucherUseRequest): Promise<CancelVoucherUseResponse> {
+    if (typeof request?.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(request.idempotencyKey))
+      throw new BadRequestException(
+        'idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens',
+      );
+    await this.rewardsRepo
+      .cancelVoucherUse({ organizationId, idempotencyKey: request.idempotencyKey })
+      .catch(mapHoldCancelError);
+    const digest = await this.redis.get(useIdemKey(organizationId, request.idempotencyKey));
+    if (digest) await this.redis.del(useKey(digest));
+    await this.redis.del(useIdemKey(organizationId, request.idempotencyKey));
+    return { idempotencyKey: request.idempotencyKey, status: 'CANCELLED' };
+  }
+
   async finalize(request: FinalizeVoucherUseRequest): Promise<RedeemVoucherResponse | RedeemVouchersResponse> {
     const raw = await this.redis.get(useKey(request.digest));
     if (!raw) throw new NotFoundException('This voucher use was not found or expired; prepare it again');
@@ -277,4 +263,50 @@ export class VoucherUseService {
     };
     return single ? { ...vouchers[0], ...use } : use;
   }
+}
+
+/**
+ * Checks a use's request, live or sandbox: one `serialCode` or 1–`MAX_VOUCHERS_PER_USE` distinct
+ * `serialCodes`, a key, and an optional printable `orderReference`. Throws 400 otherwise.
+ */
+export function readVoucherUseRequest(request: PrepareVoucherUseRequest | PrepareVoucherUsesRequest): {
+  single: boolean;
+  serials: string[];
+  orderReference: string | undefined;
+} {
+  const { serialCode, serialCodes } = request as PrepareRequest;
+  if (serialCode !== undefined && serialCodes !== undefined) {
+    throw new BadRequestException('Send serialCode or serialCodes, not both');
+  }
+  const single = serialCodes === undefined;
+  let serials: string[];
+  if (single) {
+    if (typeof serialCode !== 'string' || !SERIAL.test(serialCode)) {
+      throw new BadRequestException('serialCode must contain 1-100 letters, numbers, underscores or hyphens');
+    }
+    serials = [serialCode];
+  } else {
+    if (
+      !Array.isArray(serialCodes) ||
+      serialCodes.length < 1 ||
+      serialCodes.length > MAX_VOUCHERS_PER_USE ||
+      !serialCodes.every((code) => typeof code === 'string' && SERIAL.test(code))
+    ) {
+      throw new BadRequestException(
+        `serialCodes must list 1-${MAX_VOUCHERS_PER_USE} serials of 1-100 letters, numbers, underscores or hyphens`,
+      );
+    }
+    if (new Set(serialCodes).size !== serialCodes.length) {
+      throw new BadRequestException('serialCodes must not repeat a serial');
+    }
+    serials = serialCodes as string[];
+  }
+  if (typeof request.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(request.idempotencyKey)) {
+    throw new BadRequestException('idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens');
+  }
+  const { orderReference } = request;
+  if (orderReference !== undefined && (typeof orderReference !== 'string' || !ORDER_REFERENCE.test(orderReference))) {
+    throw new BadRequestException('orderReference must be 1-100 printable characters');
+  }
+  return { single, serials, orderReference };
 }

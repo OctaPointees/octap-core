@@ -18,17 +18,9 @@ const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-
 const KEYS = ['limit', 'cursor', 'from', 'to', 'actorType', 'actorId', 'action', 'targetType', 'targetId'];
 
 /**
- * What a Business Developer may read of the audit log (OCT-433): the integration they build and
- * run. API keys (issued, renamed, revoked), webhook endpoints (registered, updated, enabled,
- * disabled, tested, secret rotated, turned off by OctaP) and webhook deliveries (replayed). Members,
- * staff, invitations, vouchers, campaigns and settings stay the Owner's.
- */
-export const DEVELOPER_AUDIT_TARGETS = ['api_key', 'webhook_endpoint', 'webhook_delivery', 'sandbox'] as const;
-
-/**
- * Reads the organization's audit log (OCT-333). The Owner reads all of it. A Business Developer
- * reads only the integration's entries (`DEVELOPER_AUDIT_TARGETS`), not what the rest of the team
- * did. A System Admin reads any organization's (OCT-352), and that read is itself recorded in the log.
+ * Reads the organization's audit log (OCT-333). The Owner and a Business Developer read all of it,
+ * read-only (role gaps, Hiếu 2026-12-21; until then a Developer read only the integration's entries,
+ * OCT-433). A Developer still sees no staff email in an actor label. A System Admin reads any organization's (OCT-352), and that read is itself recorded in the log.
  */
 @Injectable()
 export class AuditLogService {
@@ -54,6 +46,26 @@ export class AuditLogService {
     }
     if (!page) throw new BadRequestException('Invalid cursor');
     return { items: await this.withTransactionsNow(organizationId, page.rows), nextCursor: page.nextCursor };
+  }
+
+  /**
+   * The platform's own audit log (role gaps, 2026-12-21): what System Admins did to the platform
+   * itself, such as creating or changing a license plan, newest first, with the organization log's
+   * filters (`actorId` reads one admin's). System Admin only.
+   */
+  async listPlatformLog(userId: string, input: Record<string, unknown>): Promise<AuditLogPage> {
+    const { query, limit, cursor } = parseInput(input);
+    let page: Awaited<ReturnType<AuditRepository['platformPage']>>;
+    try {
+      page = await this.organizations.withPlatformAdmin(userId, null, (tx) =>
+        this.audit.platformPage(tx, query, limit, cursor),
+      );
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      throw error;
+    }
+    if (!page) throw new BadRequestException('Invalid cursor');
+    return { items: page.rows.map((row) => toEntry(row)), nextCursor: page.nextCursor };
   }
 
   /**
@@ -89,17 +101,9 @@ export class AuditLogService {
 
 const TRANSACTION_TARGET = 'loyalty_transaction';
 
-/**
- * A Business Developer's query: only integration targets, and no staff emails in the actor labels.
- * Asking for another target is a 403, not an empty page.
- */
+/** A Business Developer's query: every entry, with no staff email in the actor labels (OCT-433). */
 function developerView(query: AuditQuery): AuditQuery {
-  const allowed: readonly string[] = DEVELOPER_AUDIT_TARGETS;
-  if (query.targetType !== undefined && !allowed.includes(query.targetType))
-    throw new ForbiddenException(
-      `A Business Developer reads only the integration's audit entries: targetType ${allowed.join(', ')}`,
-    );
-  return { ...query, targetTypes: DEVELOPER_AUDIT_TARGETS, hideActorEmails: true };
+  return { ...query, hideActorEmails: true };
 }
 
 function parseInput(input: Record<string, unknown>) {
@@ -144,7 +148,7 @@ function parseQuery(input: Record<string, unknown>): AuditQuery {
   return query;
 }
 
-function toEntry(row: AuditRow, now: Map<string, TransactionNow>): AuditLogEntry {
+function toEntry(row: Omit<AuditRow, 'organizationId'>, now = new Map<string, TransactionNow>()): AuditLogEntry {
   return {
     id: row.id,
     occurredAt: row.occurredAt.toISOString(),

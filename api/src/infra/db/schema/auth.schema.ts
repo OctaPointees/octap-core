@@ -178,6 +178,9 @@ export const organizationChangeRequests = pgTable('organization_change_requests'
   status: changeRequestStatusEnum('status').default('PENDING').notNull(),
   payload: jsonb('payload').default({}).notNull(),
   reason: text('reason'),
+  /** A System Admin's reject reason from `CHANGE_REQUEST_REJECT_REASONS` and its note (role gaps). */
+  reviewReasonCode: text('review_reason_code'),
+  reviewNote: text('review_note'),
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),

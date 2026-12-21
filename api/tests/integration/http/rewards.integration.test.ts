@@ -527,6 +527,76 @@ describe('rewards over HTTP', () => {
   });
 });
 
+describe('cancelling what waits for the customer’s signature (role gaps)', () => {
+  const claimPaid = async (idempotencyKey: string) => {
+    const created = await createVoucher({
+      code: `tea${idempotencyKey.replace(/[^a-z0-9]/gi, '')}`,
+      title: 'Free tea',
+      discountType: 'FREE_ITEM',
+      pointsCost: 40,
+      totalSupply: 1,
+    }).expect(201);
+    const claimed = await ctx
+      .http()
+      .post(`/v1/rewards/vouchers/${created.body.id}/claim`)
+      .set(auth)
+      .send({ organizationEndUserId: memberId, idempotencyKey })
+      .expect(201);
+    return { voucherId: created.body.id as string, claim: claimed.body };
+  };
+  const balance = async () =>
+    (await ctx.http().get(`/v1/credits/members/${memberId}/balance`).set(auth).expect(200)).body;
+
+  it('cancels a paid claim before it is signed: points free, the copy cancelled, the unit back in stock', async () => {
+    const { voucherId, claim } = await claimPaid('claim-cancel');
+    expect(await balance()).toMatchObject({ pendingRedemption: 40 });
+    const cancelled = await ctx.http().post(`/v1/credits/redeem/${claim.transactionId}/cancel`).set(auth).expect(200);
+    expect(cancelled.body).toMatchObject({ status: 'FAILED', failureCode: 'CANCELLED' });
+    expect(await balance()).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0 });
+    expect(
+      (await ctx.http().get(`/v1/rewards/claims/${claim.voucherOwnershipId}`).set(auth).expect(200)).body.status,
+    ).toBe('CANCELLED');
+    expect((await ctx.http().get(`/v1/rewards/vouchers/${voucherId}`).set(auth).expect(200)).body.claimedCount).toBe(0);
+    await ctx
+      .http()
+      .post('/v1/credits/redeem/finalize')
+      .send({ digest: claim.digest, signature: 'customer-signature' })
+      .expect(404);
+  });
+
+  it('cancels a prepared voucher use: the voucher can be used again at once; a signed one cannot be cancelled', async () => {
+    const { claim } = await claimPaid('claim-use');
+    await ctx
+      .http()
+      .post('/v1/credits/redeem/finalize')
+      .send({ digest: claim.digest, signature: 'customer-signature' })
+      .expect(201);
+    const prepare = (idempotencyKey: string) =>
+      ctx.http().post('/v1/rewards/vouchers/use').set(auth).send({ serialCode: claim.serialCode, idempotencyKey });
+    const cancelUse = (idempotencyKey: string) =>
+      ctx.http().post('/v1/rewards/vouchers/use/cancel').set(auth).send({ idempotencyKey });
+    const first = (await prepare('use-cancel-1').expect(201)).body;
+    expect((await cancelUse('use-cancel-1').expect(200)).body).toEqual({
+      idempotencyKey: 'use-cancel-1',
+      status: 'CANCELLED',
+    });
+    await cancelUse('use-cancel-1').expect(200);
+    await ctx
+      .http()
+      .post('/v1/rewards/vouchers/use/finalize')
+      .send({ digest: first.digest, signature: 'customer-signature' })
+      .expect(404);
+    const second = (await prepare('use-cancel-2').expect(201)).body;
+    await ctx
+      .http()
+      .post('/v1/rewards/vouchers/use/finalize')
+      .send({ digest: second.digest, signature: 'customer-signature' })
+      .expect(201);
+    await cancelUse('use-cancel-2').expect(409);
+    await cancelUse('never-prepared').expect(404);
+  });
+});
+
 describe('several vouchers with one signature over HTTP (OCT-218)', () => {
   let issuedCount = 0;
   /** Each sponsored transaction gets its own digest, as on the chain. */

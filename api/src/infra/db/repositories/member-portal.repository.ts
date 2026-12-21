@@ -187,6 +187,7 @@ export class MemberPortalRepository {
           unrecognised: 'TAKEN' | 'RETURNED' | null;
           levelName: string | null;
           levelBonusPoints: number;
+          reasonCode: string | null;
         }
       >();
     const reversed = alias(loyaltyTransactions, 'reversed');
@@ -197,6 +198,8 @@ export class MemberPortalRepository {
         unrecognised: unrecognisedSide,
         levelName: loyaltyTransactions.levelName,
         levelBonusPoints: loyaltyTransactions.levelBonusPoints,
+        // A reversal made from the console keeps its reason here (role gaps).
+        reasonCode: sql<string | null>`${loyaltyTransactions.metadata}->>'reasonCode'`,
       })
       .from(loyaltyTransactions)
       .leftJoin(reversed, eq(reversed.id, loyaltyTransactions.reversesTransactionId))
@@ -207,6 +210,9 @@ export class MemberPortalRepository {
   async vouchers(endUserId: string) {
     return this.db
       .select({
+        id: voucherOwnerships.id,
+        // A reissue (or OctaP's replacement after T-L2) already gave this one back.
+        replaced: sql<boolean>`exists (select 1 from voucher_ownerships r where r.reissued_from_ownership_id = ${voucherOwnerships.id} and r.status <> 'CANCELLED')`,
         membershipId: organizationCustomers.id,
         shopName: organizations.name,
         title: vouchers.title,

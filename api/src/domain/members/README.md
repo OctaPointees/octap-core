@@ -2,7 +2,8 @@
 
 Google-authenticated console routes under `/v1/console/organizations/:organizationId/members`
 read organization customer enrollments, not organization staff. Active Owner/Developer
-membership in an ACTIVE organization is required; only Owners can PATCH a customer profile.
+membership in an ACTIVE organization is required; only Owners can PATCH a customer's metadata; an Owner or a Developer can block or unblock
+(`status` alone; role gaps, Hiếu 2026-12-21), each with a code from their own email.
 SYSTEM_ADMIN alone grants no tenant access. All database operations recheck permissions
 inside a transaction and constrain every enrollment query by organization ID.
 

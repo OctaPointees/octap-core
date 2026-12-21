@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.7.1
+
+- Widens the `@octap/sdk` range to `^0.10.0`. No code change.
+
 ## 0.7.0
 
 Needs `@octap/sdk` 0.9.0 or later. Removes tools, so check any persona that offered them.

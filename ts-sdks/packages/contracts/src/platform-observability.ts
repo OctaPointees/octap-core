@@ -1,3 +1,5 @@
+import type { ApiCredentialEnvironment } from './console.js';
+import type { ApiKeyBlockReason, ReasonInput } from './reasons.js';
 import type { ProgramAnalyticsQuery, ProgramAnalyticsSummary } from './analytics.js';
 import type {
   RequestLogCredentialRef,
@@ -125,3 +127,32 @@ export interface PlatformRequestLogSummary extends Omit<RequestLogSummary, 'byCr
 
 /** Failed calls grouped by organization, endpoint, status and error code. */
 export type PlatformRequestLogErrorGroup = RequestLogErrorGroup & PlatformOrganizationRef;
+
+/**
+ * `GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a
+ * System Admin sees them, with OctaP's block and its full reason (internal ones and the note too).
+ */
+export interface PlatformApiCredential {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  status: string;
+  environment: ApiCredentialEnvironment;
+  createdAt: string;
+  lastUsedAt: string | null;
+  blocked: { at: string; reasonCode: ApiKeyBlockReason; note: string | null } | null;
+}
+
+/**
+ * `POST …/api-credentials/{credentialId}/block`: a System Admin blocks one key, with a reason from
+ * `API_KEY_BLOCK_REASONS` (`OTHER` needs a note). Every call with it is then a 403 `API_KEY_BLOCKED`.
+ * The organization's Owners are emailed, and its audit log records it with the reason only when it is
+ * one the organization can act on. A key already blocked is returned as it is.
+ */
+export type BlockApiCredentialRequest = ReasonInput<ApiKeyBlockReason>;
+
+/** `POST …/api-credentials/{credentialId}/unblock`: the key works again; Owners are emailed. */
+export interface UnblockApiCredentialRequest {
+  /** Internal, up to `REASON_NOTE_MAX_LENGTH` characters. */
+  note?: string;
+}

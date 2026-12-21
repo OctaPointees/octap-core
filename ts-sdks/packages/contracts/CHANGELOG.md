@@ -1,10 +1,32 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
-**Wording only.** `LedgerWaiting`'s `CUSTOMER` doc: an unconfirmed checkout redemption is now
-released by OctaP within about a minute of `releasableFrom`, like a paid claim or a voucher use,
-not only on the member's next visit. No type changed.
+Additive (role gaps). Widens the `^0.8.0` ranges in sdk, verify and api to `^0.9.0`.
+
+### Added
+
+- `RedemptionFailureCode` gains `CANCELLED` (additive webhook value: the business cancelled the
+  redemption before the customer signed). Handle unknown values if you switch over it exhaustively.
+- `CancelRedemptionResponse`, `CancelVoucherUseRequest`, `CancelVoucherUseResponse`.
+- `ReasonInput`, `REVERSAL_REASONS` / `REVERSAL_REASONS_SHOWN`, `API_KEY_BLOCK_REASONS` /
+  `API_KEY_BLOCK_REASONS_SHOWN`, `ConsoleReverseTransactionRequest`.
+- `PlatformApiCredential`, `BlockApiCredentialRequest`, `UnblockApiCredentialRequest`; `ConsoleCredential.blocked`.
+- `MemberPortalActivity.reversalReason` (optional).
+- `CHANGE_REQUEST_REJECT_REASONS` / `CHANGE_REQUEST_REJECT_REASONS_SHOWN`, `ChangeRequestRejectInput`, and `ConsoleChangeRequest.reviewReasonCode` (optional): a System Admin rejects a change request with a reason from a list and a note; `reason` alone is still accepted.
+- Disputes: `DISPUTE_KINDS`, `DisputeStatus`, `DisputeResolution`, `DISPUTE_REJECT_REASONS` / `DISPUTE_REJECT_REASONS_SHOWN`, `MEMBER_DISPUTE_OPEN_LIMIT`, `MemberPortalDisputeRequest`, `MemberPortalDispute(s)`, `ConsoleDispute(s)` and the console request types.
+- `MemberPortalActivity.transactionId` / `disputable` and `MemberPortalVoucher.voucherOwnershipId` / `disputable` (optional): what a member's dispute names, and whether the line can be disputed. `DISPUTE_FILE_CONFLICTS`: the 409 `code`s of filing one.
+- Webhooks `member.dispute.opened` and `member.dispute.resolved` (additive event types): a member filed a dispute, and it was closed. Handle unknown types if you switch over `WebhookEventType` exhaustively.
+- `MemberPortalProgram.rules` (optional), `MemberPortalRules`, `MemberPortalProgramRules`: a shop's rules in force and the changes it announced, each with `effectiveAt`.
+- `isSandbox` (optional) on `ClaimVoucherResponse`, `PrepareVoucherUsesResponse`, `RedeemVouchersResponse`,
+  `VoucherOwnershipDto`, `ReverseTransactionResponse`; `ConsoleSandboxReset.vouchersCleared`.
+- `OrganizationTransactionQuery.receiptReference`.
+
+### Changed
+
+- Wording only (#296): `LedgerWaiting`'s `CUSTOMER` doc: an unconfirmed checkout redemption is now
+  released by OctaP within about a minute of `releasableFrom`, like a paid claim or a voucher use,
+  not only on the member's next visit. No type changed.
 
 ## 0.8.0
 

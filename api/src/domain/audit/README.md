@@ -57,6 +57,8 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
     stop (customers, points, vouchers, orders, keys; OCT-439), before deciding
   - `platform.verification.read`: a System Admin opened the organization's identity check (every
     attempt, the card's name, the decisions), whatever its state
+  - `platform.members.read`: a System Admin read the organization's members (`changes.view`: `list`
+    with its filters, `detail` or `transactions` of one `memberId`), whatever its status
 
   A change that changes nothing (disabling a disabled endpoint, suspending a suspended member)
   writes no row. Decisions made before OCT-352 are only in `organization_change_requests`.
@@ -79,15 +81,25 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
 filterable by `from`/`to` (ISO 8601 with an offset or `Z`), `actorType`, `actorId`, `action`
 (exact, or a prefix ending in `.`), `targetType` and `targetId`.
 
-The Owner reads every entry. A Business Developer reads only the integration's entries (OCT-433):
-targets `api_key`, `webhook_endpoint`, `webhook_delivery` and `sandbox` (a reset, `sandbox.reset`) (`DEVELOPER_AUDIT_TARGETS`). Core
-applies that filter whatever the query asks for, and a `targetType` outside it is a 403, not an empty
-page. A Developer cannot read staff contact details, so an actor with no name is labelled "Team
-member" for them, not by email. The CSV export of the audit log stays the Owner's.
+The Owner and a Business Developer read every entry, read-only (role gaps, Hiếu 2026-12-21; from
+OCT-433 until then a Developer read only the integration's entries). A Developer cannot read staff
+contact details, so an actor with no name is labelled "Team member" for them, not by email. The CSV export of the audit log stays the Owner's.
 
 `GET /v1/platform/organizations/:organizationId/audit-log`: the same read for a System Admin, for
 any organization in any status (OCT-352). Each call records `platform.audit_log.read` in that log,
 in the same transaction and after the page is read, so a page never shows its own read.
+
+## Platform audit log
+
+`platform_audit_log` holds what a System Admin did to the platform itself, with no organization
+behind it: `license_plan.created` (`changes.plan`: the plan's terms) and `license_plan.updated`
+(`changes.fields`, `from`, `to`; a change that changes nothing writes no row). Same rules as
+`audit_log`: written in the change's transaction (`recordPlatformAudit`), append-only by trigger,
+ids only. It is a table of its own because every `audit_log` row belongs to one organization. No
+tenant reaches it: row level security with no policy, and no grant to the tenant role.
+
+`GET /v1/platform/audit-log`: System Admin only, newest first, with the organization log's filters
+and paging; `actorId` reads what one admin did.
 
 ## Evidence
 

@@ -1,4 +1,5 @@
 import type { ProgramTerms } from './organizations.js';
+import type { ApiKeyBlockReason } from './reasons.js';
 import type { CreateVoucherRequest, UpdateVoucherRequest, VoucherDto } from './rewards.js';
 import type { OrganizationPersona } from './system-users.js';
 import type { OrganizationVerificationStatus } from './onboarding.js';
@@ -177,6 +178,12 @@ export interface ConsoleCredential {
   createdAt: string;
   /** Approximate: recorded after each authenticated request, not inside it. */
   lastUsedAt: string | null;
+  /**
+   * Set while OctaP has blocked the key: every call with it is a 403 `API_KEY_BLOCKED` until OctaP
+   * unblocks it. `reasonCode` only when the organization can act on it (`API_KEY_BLOCK_REASONS_SHOWN`),
+   * null otherwise. Revoking it still works.
+   */
+  blocked: { at: string; reasonCode: ApiKeyBlockReason | null } | null;
 }
 /**
  * `LIVE` keys (`octap_live_…`) move real points on-chain. `SANDBOX` keys (`octap_test_…`) earn and

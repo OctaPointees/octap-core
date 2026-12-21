@@ -27,3 +27,17 @@ function parseBound(value: unknown, field: string): Date | undefined {
     throw new BadRequestException(`${field} must be an ISO 8601 date-time with an offset or Z`);
   return date;
 }
+
+/** The longest order number a history filter takes: longer can't name a real order. */
+const MAX_RECEIPT_REFERENCE = 200;
+
+/**
+ * Reads the `receiptReference` filter of a history query: one order number, matched exactly. Absent or
+ * empty means no filter; anything other than text up to 200 characters is a 400.
+ */
+export function parseReceiptReference(value: unknown): string | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (typeof value !== 'string' || value.length > MAX_RECEIPT_REFERENCE)
+    throw new BadRequestException(`receiptReference must be text of at most ${MAX_RECEIPT_REFERENCE} characters`);
+  return value;
+}

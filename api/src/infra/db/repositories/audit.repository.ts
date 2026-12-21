@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, like, lt, sql, type SQL } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
-import { auditLog } from '../schema/audit.schema.js';
+import { auditLog, platformAuditLog } from '../schema/audit.schema.js';
 import { apiCredentials } from '../schema/organizations.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { asOwnRole, withTenant } from '../rls.js';
@@ -42,6 +42,30 @@ export async function recordAudit(tx: DrizzleDb, record: AuditRecord): Promise<v
 }
 
 /** The audit action that marks a request an MCP tool call made (OCT-437). */
+/** What a System Admin did to the platform itself, with no organization behind it (`platform_audit_log`). */
+export interface PlatformAuditRecord {
+  action: string;
+  targetType: string;
+  targetId?: string | null;
+  changes?: Record<string, unknown> | null;
+  /** Defaults to the current request's caller (`currentActor()`), `SYSTEM` outside a request. */
+  actor?: AuditActor;
+}
+
+/** Records a platform change on the change's own transaction, as `recordAudit` does for an organization's. */
+export async function recordPlatformAudit(tx: DrizzleDb, record: PlatformAuditRecord): Promise<void> {
+  const actor = record.actor ?? currentActor();
+  await tx.insert(platformAuditLog).values({
+    actorType: actor.type,
+    actorId: actor.id,
+    action: record.action,
+    targetType: record.targetType,
+    targetId: record.targetId ?? null,
+    requestId: currentRequestId() ?? null,
+    changes: record.changes ?? null,
+  });
+}
+
 export const MCP_TOOL_CALL_ACTION = 'mcp.tool_call_made';
 
 /** The transactions that already hold their request's `mcp.tool_call_made` row. */
@@ -111,7 +135,9 @@ export async function recordPlatformRead(
     | 'platform.license_history.read'
     | 'platform.license_orders.read'
     | 'platform.suspension_impact.read'
-    | 'platform.verification.read',
+    | 'platform.verification.read'
+    | 'platform.members.read'
+    | 'platform.api_keys.read',
   changes: Record<string, unknown>,
 ): Promise<void> {
   await recordAudit(tx, { organizationId, action, targetType: 'organization', targetId: organizationId, changes });
@@ -141,6 +167,8 @@ export function auditTargetOfEvent(
     type === 'member.created' ||
     type === 'membership.level.changed' ||
     type === 'activity.unrecognised' ||
+    type === 'member.dispute.opened' ||
+    type === 'member.dispute.resolved' ||
     type === 'points.expiring'
   )
     return { type: 'member', id: id('organizationEndUserId') };
@@ -159,8 +187,6 @@ export interface AuditQuery {
   action?: string;
   targetType?: string;
   targetId?: string;
-  /** Only these target types, whatever else is asked: a Business Developer's view (OCT-433). */
-  targetTypes?: readonly string[];
   /**
    * Leave out a user's email when they have no name: the label reads "Team member". A Business
    * Developer cannot read staff contact details, so their view sets this (OCT-433).
@@ -228,6 +254,56 @@ export class AuditRepository {
   }
 
   /**
+   * The platform's own log (`platform_audit_log`), newest first, with the organization log's filters
+   * (`actorId` reads what one System Admin did). On the caller's transaction, as the connection's own
+   * role: no tenant policy reaches this table. `null` for a cursor that is not one of its rows.
+   */
+  async platformPage(tx: DrizzleDb, query: AuditQuery, limit: number, cursor?: string) {
+    const t = platformAuditLog;
+    if (cursor !== undefined) {
+      const [anchor] = await tx.select({ id: t.id }).from(t).where(eq(t.id, cursor));
+      if (!anchor) return null;
+    }
+    const rows = await tx
+      .select()
+      .from(t)
+      .where(
+        and(
+          query.from ? gte(t.occurredAt, query.from) : undefined,
+          query.to ? lt(t.occurredAt, query.to) : undefined,
+          query.actorType ? eq(t.actorType, query.actorType) : undefined,
+          query.actorId ? eq(t.actorId, query.actorId) : undefined,
+          query.action
+            ? query.action.endsWith('.')
+              ? like(t.action, `${query.action.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)
+              : eq(t.action, query.action)
+            : undefined,
+          query.targetType ? eq(t.targetType, query.targetType) : undefined,
+          query.targetId ? eq(t.targetId, query.targetId) : undefined,
+          cursor !== undefined
+            ? lt(t.sequence, sql`(select p.sequence from ${t} p where p.id = ${cursor})`)
+            : undefined,
+        ),
+      )
+      .orderBy(desc(t.sequence))
+      .limit(limit + 1);
+    const more = rows.length > limit;
+    if (more) rows.pop();
+    const userIds = [...new Set(rows.filter((row) => row.actorId).map((row) => row.actorId!))];
+    const users = userIds.length
+      ? await tx
+          .select({ id: systemUsers.id, fullName: systemUsers.fullName, email: systemUsers.email })
+          .from(systemUsers)
+          .where(inArray(systemUsers.id, userIds))
+      : [];
+    const labels = new Map(users.map((user) => [user.id, user.fullName || user.email]));
+    return {
+      rows: rows.map((row) => ({ ...row, actorLabel: row.actorId ? (labels.get(row.actorId) ?? null) : null })),
+      nextCursor: more ? rows.at(-1)!.id : null,
+    };
+  }
+
+  /**
    * Resolves a display label for each actor at read time: a user's name or email, a key's name and
    * prefix. Only ids are stored, so the label reflects the source row as it is now.
    */
@@ -284,7 +360,6 @@ export class AuditRepository {
         : undefined,
       query.targetType ? eq(auditLog.targetType, query.targetType) : undefined,
       query.targetId ? eq(auditLog.targetId, query.targetId) : undefined,
-      query.targetTypes ? inArray(auditLog.targetType, [...query.targetTypes]) : undefined,
     );
   }
 }
