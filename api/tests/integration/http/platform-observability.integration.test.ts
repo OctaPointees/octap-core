@@ -242,7 +242,7 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       const searched = JSON.stringify(await auditRows(orgA, 'platform.members.read'));
       expect(searched).not.toContain('alice@example.com');
       expect(searched).toContain('"search":true');
-      expect(await auditRows(orgA, 'platform.members.read')).toHaveLength(3);
+      expect(await auditRows(orgA, 'platform.members.read')).toHaveLength(4);
 
       // A suspended organization's members still read for a System Admin; its console does not.
       await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgA));

@@ -496,9 +496,9 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
       current: expect.objectContaining({ earnBps: 500, pointValueVnd: 100 }),
       upcoming: [expect.objectContaining({ earnBps: 500, pointValueVnd: 80, effectiveAt: effectiveAt.toISOString() })],
     });
-    // A shop with no live program has none to show.
+    // The other shop shows its own rules, with nothing announced.
     const two = programs.find((program: { membershipId: string }) => program.membershipId === w.memberships.aTwo);
-    expect(two.rules).toBeNull();
+    expect(two.rules).toMatchObject({ current: expect.any(Object), upcoming: [] });
   });
 
   it('tells the member why the shop reversed a purchase, only for a reason they may read, never the note', async () => {

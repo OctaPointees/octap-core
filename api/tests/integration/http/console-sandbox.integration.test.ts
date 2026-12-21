@@ -142,7 +142,7 @@ describe('the sandbox from the console: earn, redeem and reset without an API ke
       expect.objectContaining({
         action: 'sandbox.reset',
         target: { type: 'sandbox', id: orgId },
-        changes: { balancesCleared: 1, transactionsCleared: 2 },
+        changes: { balancesCleared: 1, transactionsCleared: 2, vouchersCleared: 0 },
       }),
     ]);
   });
