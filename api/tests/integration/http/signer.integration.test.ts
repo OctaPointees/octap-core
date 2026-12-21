@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { Transaction } from '@mysten/sui/transactions';
@@ -189,6 +190,31 @@ describe('approving a signature', () => {
       signingDigest: toBase64(expected),
       summary: { kind: 'POINTS_REDEMPTION', organizationName: 'Bean Shop', pointsAmount: 0, vouchers: [] },
     });
+  });
+
+  it('records when the customer was first asked, for the trace, without ageing the hold', async () => {
+    const tx = await sponsoredBytes(12);
+    const heldAt = new Date('2026-12-21T10:00:00Z');
+    const [command] = await ctx.db
+      .insert(schema.operations)
+      .values({
+        tenantId: orgId,
+        commandType: 'CREDIT_POS_REDEEM_RESERVE',
+        idempotencyKey: 'order-12',
+        status: 'PENDING',
+        updatedAt: heldAt,
+      })
+      .returning();
+    await pending('redeem', tx.digest, orgId, tx.base64, { idempotencyKey: 'order-12' });
+    const read = async () =>
+      (await ctx.db.select().from(schema.operations).where(eq(schema.operations.id, command.id)))[0];
+
+    await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
+    const first = (await read()).customerAskedAt;
+    expect(first).toBeInstanceOf(Date);
+    // Asked again (the box reopened): the first time stays, and the hold's age is untouched.
+    await approve({ organizationId: orgId, transactionBytes: tx.base64 }).expect(200);
+    expect(await read()).toMatchObject({ customerAskedAt: first, updatedAt: heldAt });
   });
 
   it('describes a points redemption by the points it spends, for the frame to show the customer', async () => {

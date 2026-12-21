@@ -195,7 +195,12 @@ export class OperationsRepository {
   async recordSubmitDigest(id: string, suiTxDigest: string, expirationEpoch: bigint | null): Promise<boolean> {
     const rows = await this.db
       .update(operations)
-      .set({ suiTxDigest, suiTxExpirationEpoch: expirationEpoch, updatedAt: new Date() })
+      .set({
+        suiTxDigest,
+        suiTxExpirationEpoch: expirationEpoch,
+        digestRecordedAt: sql`coalesce(${operations.digestRecordedAt}, now())`,
+        updatedAt: new Date(),
+      })
       .where(and(eq(operations.id, id), eq(operations.status, 'PROCESSING')))
       .returning({ id: operations.id });
     return rows.length > 0;
@@ -213,7 +218,12 @@ export class OperationsRepository {
   }): Promise<string | null> {
     const rows = await this.db
       .update(operations)
-      .set({ suiTxDigest: params.suiTxDigest, suiTxExpirationEpoch: params.expirationEpoch, updatedAt: new Date() })
+      .set({
+        suiTxDigest: params.suiTxDigest,
+        suiTxExpirationEpoch: params.expirationEpoch,
+        digestRecordedAt: sql`coalesce(${operations.digestRecordedAt}, now())`,
+        updatedAt: new Date(),
+      })
       .where(
         and(
           eq(operations.tenantId, params.tenantId),
@@ -345,6 +355,27 @@ export class OperationsRepository {
       .update(operations)
       .set({ status: 'FAILED', errorMessage, updatedAt: new Date() })
       .where(eq(operations.id, id));
+  }
+
+  /**
+   * The customer was shown this command in OctaP's confirmation box: stamps `customerAskedAt` the
+   * first time, for the trace's timeline. Leaves `updatedAt` alone (the hold's age and its release
+   * read it). False when no unsettled command has that key.
+   */
+  async markCustomerAsked(tenantId: string, idempotencyKey: string): Promise<boolean> {
+    // Scoped by tenant like `recordSubmitDigestForCommand`, its neighbour on the same row.
+    const rows = await this.db
+      .update(operations)
+      .set({ customerAskedAt: sql`coalesce(${operations.customerAskedAt}, now())` })
+      .where(
+        and(
+          eq(operations.tenantId, tenantId),
+          eq(operations.idempotencyKey, idempotencyKey),
+          eq(operations.status, 'PENDING'),
+        ),
+      )
+      .returning({ id: operations.id });
+    return rows.length > 0;
   }
 
   /**

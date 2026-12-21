@@ -208,6 +208,11 @@ describe('OperationsRepository outcome reconciliation (OCT-52, live)', () => {
     expect(await repo.recordSubmitDigest(settled.id, 'D-OTHER', 1262n)).toBe(false);
     expect(await repo.recordSubmitDigest(swept.id, 'D-LATE', 1262n)).toBe(false);
     expect(await statusOf(swept.id)).toMatchObject({ status: 'UNKNOWN', suiTxDigest: null });
+    // The time it was first recorded, for the trace's timeline: kept on a retry of the same row.
+    const recordedAt = (await statusOf(open.id)).digestRecordedAt;
+    expect(recordedAt).toBeInstanceOf(Date);
+    await repo.recordSubmitDigest(open.id, 'D-PRE', 1262n);
+    expect((await statusOf(open.id)).digestRecordedAt).toEqual(recordedAt);
 
     expect(await statusOf(open.id)).toMatchObject({
       status: 'PROCESSING',

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ledgerRecordOfCommand, ledgerRecordOfTransaction, waitingOfCommand } from '#domain/credits/ledger-record.js';
+import {
+  ledgerRecordOfCommand,
+  ledgerRecordOfTransaction,
+  timelineOf,
+  waitingOfCommand,
+} from '#domain/credits/ledger-record.js';
+import { VOUCHER_USE_CANCELLED } from '#infra/db/repositories/rewards.repository.js';
 import { awaitingUntil, insufficientPoints } from '#infra/db/repositories/credits.repository.js';
 
 const AT = new Date('2026-12-01T10:00:00Z');
@@ -151,5 +157,98 @@ describe('insufficientPoints', () => {
     expect(insufficientPoints(60, 40, 50)).toBe(
       "Insufficient points: required 60, available 40; 50 more are held by a redemption not finished yet (released if it isn't confirmed)",
     );
+  });
+});
+
+describe('timelineOf (Trace phase 2)', () => {
+  const at = (iso: string) => new Date(iso);
+  const confirmed = { status: 'CONFIRMED', digest: 'D', confirmedAt: '2026-12-21T10:05:00.000Z' } as const;
+
+  it('lists a confirmed checkout redemption from the hold to the chain, oldest first', () => {
+    expect(
+      timelineOf({
+        transaction: { createdAt: at('2026-12-21T10:00:00Z'), status: 'CONFIRMED', failureCode: null },
+        command: {
+          status: 'SUBMITTED',
+          suiTxDigest: 'D',
+          updatedAt: at('2026-12-21T10:05:00Z'),
+          commandType: 'CREDIT_POS_REDEEM_RESERVE',
+          customerAskedAt: at('2026-12-21T10:00:30Z'),
+          digestRecordedAt: at('2026-12-21T10:01:00Z'),
+        },
+        record: confirmed,
+      }),
+    ).toEqual([
+      { kind: 'HELD', at: '2026-12-21T10:00:00.000Z' },
+      { kind: 'ASKED', at: '2026-12-21T10:00:30.000Z' },
+      { kind: 'SIGNED', at: '2026-12-21T10:01:00.000Z' },
+      { kind: 'CONFIRMED', at: '2026-12-21T10:05:00.000Z' },
+    ]);
+  });
+
+  it('ends a hold the customer never confirmed with RELEASED, and a cancelled one with CANCELLED', () => {
+    const held = {
+      status: 'FAILED',
+      suiTxDigest: null,
+      updatedAt: at('2026-12-21T10:31:00Z'),
+      commandType: 'CREDIT_POS_REDEEM_RESERVE',
+      customerAskedAt: at('2026-12-21T10:00:30Z'),
+    };
+    const failed = (failureCode: 'NOT_SIGNED' | 'CANCELLED') =>
+      timelineOf({
+        transaction: {
+          createdAt: at('2026-12-21T10:00:00Z'),
+          updatedAt: at('2026-12-21T10:31:00Z'),
+          status: 'FAILED',
+          failureCode,
+        },
+        command: held,
+        record: { status: 'FAILED', digest: null, confirmedAt: null },
+      }).map((moment) => moment.kind);
+    expect(failed('NOT_SIGNED')).toEqual(['HELD', 'ASKED', 'RELEASED']);
+    expect(failed('CANCELLED')).toEqual(['HELD', 'ASKED', 'CANCELLED']);
+  });
+
+  it('says ACCEPTED and SENT for a write OctaP sends itself, and leaves out a time it never kept', () => {
+    expect(
+      timelineOf({
+        transaction: { createdAt: at('2026-12-21T09:00:00Z'), status: 'CONFIRMED', failureCode: null },
+        // Kept before these times existed: no digest time.
+        command: {
+          status: 'SUBMITTED',
+          suiTxDigest: 'D',
+          updatedAt: at('2026-12-21T09:00:04Z'),
+          commandType: 'CREDIT_EARN_CHAIN_SUBMIT',
+        },
+        record: { ...confirmed, confirmedAt: '2026-12-21T09:00:04.000Z' },
+      }).map((moment) => moment.kind),
+    ).toEqual(['ACCEPTED', 'CONFIRMED']);
+  });
+
+  it('tells a cancelled voucher use from one released unsigned', () => {
+    const use = (errorMessage: string) =>
+      timelineOf({
+        command: {
+          status: 'FAILED',
+          suiTxDigest: null,
+          updatedAt: at('2026-12-21T10:10:00Z'),
+          createdAt: at('2026-12-21T10:00:00Z'),
+          commandType: 'VOUCHER_USE_RESERVE',
+          errorMessage,
+        },
+        record: { status: 'FAILED', digest: null, confirmedAt: null },
+      }).map((moment) => moment.kind);
+    expect(use(VOUCHER_USE_CANCELLED)).toEqual(['HELD', 'CANCELLED']);
+    expect(use('no transaction was ever sent for this command')).toEqual(['HELD', 'RELEASED']);
+  });
+
+  it('has no timeline for a write with no chain side', () => {
+    expect(
+      timelineOf({
+        transaction: { createdAt: at('2026-12-21T09:00:00Z'), status: 'CONFIRMED' },
+        command: null,
+        record: null,
+      }),
+    ).toEqual([]);
   });
 });

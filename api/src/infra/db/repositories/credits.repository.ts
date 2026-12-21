@@ -2443,6 +2443,9 @@ export const commandProgressColumns = {
   confirmedAt: operations.confirmedAt,
   commandType: operations.commandType,
   createdAt: operations.createdAt,
+  customerAskedAt: operations.customerAskedAt,
+  digestRecordedAt: operations.digestRecordedAt,
+  errorMessage: operations.errorMessage,
 };
 
 /**
