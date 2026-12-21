@@ -28,9 +28,8 @@ const CUSTOMER_SIGNED: readonly string[] = [...CUSTOMER_REDEEM_COMMAND_TYPES, VO
  *
  * A customer-signed command stays PENDING with no digest until the customer confirms (the store's
  * finalize records the digest first, then sends). Unconfirmed past `ABANDONED_POS_HOLD_GRACE_MS`
- * from its last change it can be released: a checkout redemption's points on the member's next
- * balance read, redemption or voucher claim (`releaseAbandonedPosHolds`), a paid claim or a voucher
- * use by the reconciler's next pass. The bytes the customer signs are kept `RESERVE_TTL_SECONDS`.
+ * from its last change the reconciler's next pass releases it (`releaseAbandonedPosHolds` for a
+ * checkout redemption), or sooner the member's next balance read, redemption or voucher claim. The bytes the customer signs are kept `RESERVE_TTL_SECONDS`.
  */
 export function waitingOfCommand(command: CommandProgress): LedgerWaiting | null {
   const since = command.updatedAt.toISOString();
