@@ -15,7 +15,6 @@ import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository
 import { ProgramAnalyticsRepository } from '#infra/db/repositories/program-analytics.repository.js';
 import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
 import { CampaignCloseWorker } from '#domain/rewards/campaign-close.worker.js';
-import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 
 const ACTORS = ['owner', 'developer', 'outsider'] as const;
 type Actor = (typeof ACTORS)[number];
@@ -730,32 +729,14 @@ describe('campaigns', () => {
       expect((await edit(campaignId, { name: 'Again' }).expect(409)).body.message).toMatch(/can no longer be changed/);
     });
 
-    it('asks for the email code to edit an approved campaign, only once the edit is valid, and never for a DRAFT', async () => {
-      const emailCodes = ctx.app.get(ConsoleEmailCodeService);
-      const isOpen = emailCodes.isOpen;
+    it('edits an approved campaign with no email code, and leaves a DRAFT free', async () => {
       const draft = (await create({ name: 'Tết', startsAt: at(1), endsAt: at(24) }).expect(201)).body;
       const campaignId = await live();
-      // No window open: as in production for an Owner who hasn't entered a code yet.
-      emailCodes.isOpen = async () => false;
-      try {
-        await edit(draft.id, { name: 'Tết 2027', endsAt: at(48) }).expect(200);
-        for (const body of [{ endsAt: at(0.1) }, { autoApply: true }, { name: 'Weekend 3x' }]) {
-          expect((await edit(campaignId, body).expect(403)).body).toMatchObject({
-            code: 'EMAIL_CODE_REQUIRED',
-            message: expect.stringMatching(/^Editing an approved campaign needs a code from your sign-in email/),
-          });
-        }
-        // Refused for what it is first, and the same values again change nothing: no code asked.
-        await edit(campaignId, { multiplierBps: 30_000 }).expect(409);
-        await edit(campaignId, { name: 'Weekend 2x' }).expect(200);
-        // A Business Developer gets the route's own refusal, not an offer of a code.
-        expect((await edit(campaignId, { name: 'x' }, 'developer').expect(403)).body.message).toMatch(/Only an Owner/);
-        const [stored] = await ctx.db.select().from(schema.campaigns).where(eq(schema.campaigns.id, campaignId));
-        expect(stored).toMatchObject({ name: 'Weekend 2x', autoApply: false });
-      } finally {
-        emailCodes.isOpen = isOpen;
-      }
-      // With the code checked, the same edit goes through.
+      await edit(draft.id, { name: 'Tết 2027', endsAt: at(48) }).expect(200);
+      // No code asked since 2026-12-22 (Khánh): the edit is checked for what it is.
+      await edit(campaignId, { multiplierBps: 30_000 }).expect(409);
+      // A Business Developer gets the route's own refusal.
+      expect((await edit(campaignId, { name: 'x' }, 'developer').expect(403)).body.message).toMatch(/Only an Owner/);
       expect((await edit(campaignId, { autoApply: true }).expect(200)).body.autoApply).toBe(true);
     });
 

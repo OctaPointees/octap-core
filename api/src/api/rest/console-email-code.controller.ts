@@ -7,9 +7,9 @@ import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.
 import type { EmailCodeCheckBodyDto } from '../dto/console.dto.js';
 
 /**
- * A code from the console user's own sign-in email, before a change that affects the business's
- * customers. Such a change answers 403 `EMAIL_CODE_REQUIRED` until a right code was sent here; then
- * it, and others like it, go through for 10 minutes in this session, for this business. Console
+ * A code from the console user's own sign-in email, before a sensitive change (`EMAIL_CODE_CHANGES`).
+ * Such a change answers 403 `EMAIL_CODE_REQUIRED` until a right code was sent here; then it, and
+ * others like it, go through for 30 minutes in this session, for this business. Console
  * sign-in only: an MCP token reaches neither route, so an AI app can't pass a code along.
  */
 @Public()

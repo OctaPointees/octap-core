@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1
+
+`EMAIL_CODE_WINDOW_MS` is 30 minutes (was 10): one email code covers the user's changes in that
+business and console session for longer. Fewer console changes ask for the code (2026-12-22); the
+ones that no longer do still answer an AI app 403, now without naming a code.
+
 ## 0.10.0
 
 **Breaking (applications wait for a System Admin, 2026-12-21):** `OrganizationVerification` and

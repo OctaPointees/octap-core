@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConsoleCampaignsService } from '#domain/rewards/campaigns.service.js';
-import type { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 import type { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import type { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
@@ -24,8 +23,7 @@ const CAMPAIGN = {
 };
 
 /** The service over stubs: the repository runs the approved-campaign check, as it does under the lock. */
-function service(codeOpen: boolean, approved = true) {
-  const isOpen = vi.fn(async () => codeOpen);
+function service(approved = true) {
   const update = vi.fn(
     async (_org: string, _id: string, _edit: unknown, who: { approvedEdit?: () => Promise<void> }) => {
       if (approved) await who.approvedEdit?.();
@@ -36,59 +34,34 @@ function service(codeOpen: boolean, approved = true) {
     withEditorAccess: async (_user: string, _org: string, action: (tx: unknown, role: string) => unknown) =>
       action('tx', 'OWNER'),
   } as unknown as ConsoleOrganizationsRepository;
-  return {
-    campaigns: new ConsoleCampaignsService(
-      organizations,
-      { update } as unknown as CampaignsRepository,
-      {} as RewardsRepository,
-      {} as ProgramsRepository,
-      { isOpen } as unknown as ConsoleEmailCodeService,
-    ),
-    isOpen,
-    update,
-  };
+  return new ConsoleCampaignsService(
+    organizations,
+    { update } as unknown as CampaignsRepository,
+    {} as RewardsRepository,
+    {} as ProgramsRepository,
+  );
 }
 
-const holder = { identity: { user: { id: 'user-1' } }, sessionId: 'session-1' } as never;
-
-describe('editing an approved campaign needs the email code, and never goes through an AI app', () => {
-  it('lets the Owner edit with a code checked', async () => {
-    const { campaigns, isOpen } = service(true);
+describe('editing an approved campaign is made in the console only', () => {
+  it('lets the Owner edit it in the console, with no email code (2026-12-22)', async () => {
     await expect(
-      campaigns.update('user-1', 'org-1', 'campaign-1', { autoApply: true }, { holder, throughAi: false }),
+      service().update('user-1', 'org-1', 'campaign-1', { autoApply: true }, { throughAi: false }),
     ).resolves.toMatchObject({ id: 'campaign-1' });
-    expect(isOpen).toHaveBeenCalledWith(holder, 'org-1');
   });
 
-  it('asks the console for a code without one (EMAIL_CODE_REQUIRED)', async () => {
-    const { campaigns } = service(false);
-    await expect(
-      campaigns.update(
-        'user-1',
-        'org-1',
-        'campaign-1',
-        { endsAt: '2026-12-20T00:00:00Z' },
-        { holder, throughAi: false },
-      ),
-    ).rejects.toMatchObject({
-      status: 403,
-      response: { code: 'EMAIL_CODE_REQUIRED', message: expect.stringMatching(/^Editing an approved campaign/) },
-    });
+  it('refuses an MCP host or the dashboard assistant, naming no code', async () => {
+    const refused = await service()
+      .update('user-1', 'org-1', 'campaign-1', { endsAt: '2026-12-20T00:00:00Z' }, { throughAi: true })
+      .catch((error) => error);
+    expect(refused.getStatus()).toBe(403);
+    expect(refused.message).toBe(
+      "Editing an approved campaign can't be done through an AI app. Do it in the OctaP console.",
+    );
   });
 
-  it('refuses an MCP host or the dashboard assistant, even with a code open', async () => {
-    const { campaigns, isOpen } = service(true);
+  it('lets an AI app edit a DRAFT: the repository runs the check only for an approved campaign', async () => {
     await expect(
-      campaigns.update('user-1', 'org-1', 'campaign-1', { autoApply: true }, { holder, throughAi: true }),
-    ).rejects.toMatchObject({ status: 403, message: expect.stringMatching(/can't be done through an AI app/) });
-    expect(isOpen).not.toHaveBeenCalled();
-  });
-
-  it('asks nothing for a DRAFT: the repository runs the check only for an approved campaign', async () => {
-    const { campaigns, isOpen } = service(false, false);
-    await expect(
-      campaigns.update('user-1', 'org-1', 'campaign-1', { name: 'Tết' }, { holder, throughAi: true }),
+      service(false).update('user-1', 'org-1', 'campaign-1', { name: 'Tết' }, { throughAi: true }),
     ).resolves.toMatchObject({ id: 'campaign-1' });
-    expect(isOpen).not.toHaveBeenCalled();
   });
 });

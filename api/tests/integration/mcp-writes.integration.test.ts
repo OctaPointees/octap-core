@@ -331,7 +331,7 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     ).toBe(true);
   });
 
-  it('refuses a change that needs an email code before the user is asked to confirm it', async () => {
+  it('refuses a change made in the console only before the user is asked to confirm it', async () => {
     const { token } = await signIn({ scope: 'mcp mcp:write', allowWrite: true, organizationId: ownerOf });
     const member = `/v1/console/organizations/${ownerOf}/members/${memberId}`;
     for (const change of [
@@ -346,7 +346,17 @@ describe('MCP writes: mcp:write, confirmation and idempotency (OCT-314)', () => 
     }
     // Made directly, it is refused the same way, whatever confirmation it carries.
     const direct = await apply(token, 'patch', member, { status: 'BLOCKED' }, 'anything').expect(403);
-    expect(direct.body.message).toContain("can't be done through an AI app");
+    // The console blocks with no code since 2026-12-22, so the refusal names none.
+    expect(direct.body.message).toBe(
+      "Blocking or unblocking a member can't be done through an AI app. Do it in the OctaP console.",
+    );
+    const reverse = await prepare(token, ownerOf, {
+      method: 'POST',
+      path: `/v1/console/organizations/${ownerOf}/transactions/${NO_SUBMISSION}/reverse`,
+      body: { reason: 'x' },
+      summary: 'x',
+    }).expect(403);
+    expect(reverse.body.message).toContain('needs a code from your sign-in email');
     // A member's metadata needs no code.
     await prepare(token, ownerOf, {
       method: 'PATCH',

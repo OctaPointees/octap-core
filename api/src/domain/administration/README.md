@@ -297,42 +297,56 @@ terms cannot be a System Admin's own proposal, since only the Owner proposes the
 The list below was narrowed on 2026-12-13 (archiving a campaign's vouchers or a voucher batch,
 turning a webhook endpoint on and choosing its events need no code, so their MCP tools work again);
 decided by Hiếu, 2026-12-14. Changing an endpoint's events can't change where it sends: its URL is
-fixed when it is added, and adding one needs a code.
+fixed when it is added, and adding one is made in the console only.
 
-A console change that affects the business's customers, or opens a way to their data, needs a code
-from the signed-in user's own Google email first. The list is `EMAIL_CODE_CHANGES`
-(`domain/identity/email-code-changes.ts`), under `/v1/console/organizations/:id/`:
+A console change that affects the business's customers, or opens a way to their data, is in
+`EMAIL_CODE_CHANGES` (`domain/identity/email-code-changes.ts`), under `/v1/console/organizations/:id/`.
+Every change in it is refused to an AI app (point 4). Some need a code from the signed-in user's own
+Google email first:
 
 | Change | Route |
 | --- | --- |
-| Block or unblock a member | `PATCH members/:memberId` with `status` (metadata alone: no code) |
+| Reversing a transaction | `POST transactions/:id/reverse` |
+| Setting up the program, the budget cap, closing the organization | `POST change-requests` with `PROVISION_PROGRAM`, `PROGRAM_CAP_CHANGE` or `DEACTIVATE` |
+| Inviting an Owner | `POST invitations` with `persona: 'BUSINESS_OWNER'` |
+| A teammate's role, giving a suspended one access again | `PATCH staff/:userId` with `persona`, or with `ACTIVE` (suspending a Business Developer: no code; suspending an Owner: the staff route asks itself) |
+| Asking to change the founder | `POST founder-change` |
+
+The others are made in the console with no code (`noCodeInConsole`), decided by Khánh: an API key
+and a Business Developer's invitation on 2026-12-19 (a live key on 2026-12-21), the rest on
+2026-12-22:
+
+| Change | Route |
+| --- | --- |
+| Block or unblock a member | `PATCH members/:memberId` with `status` (metadata alone: not listed) |
+| Fixing a member's dispute | `POST disputes/:id/reverse`, `…/reissue`, `…/credit` |
 | A member's level by hand | `PUT members/:memberId/level`, `DELETE members/:memberId/level/manual` |
-| The budget cap | `POST change-requests` with `PROGRAM_CAP_CHANGE` |
 | Membership levels and thresholds | `PUT membership` |
 | What the sign-in page asks customers | `PUT sign-in-profile-fields` |
-| Ending or archiving a campaign | `POST campaigns/:id/end`, `POST campaigns/:id/archive` (archiving its vouchers or a batch: no code) |
-| Editing an approved campaign | `PATCH campaigns/:id` on an ACTIVE or PAUSED campaign (a DRAFT: no code). Not in the list: the route asks under the campaign's lock, once the edit is valid, with the same 403 `EMAIL_CODE_REQUIRED`, and an AI app is refused |
-| Creating an API key | `POST api-credentials` (renaming: no code) |
-| Adding a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `POST …/:id/rotate-secret` (its events, turning it on or off, a test or a replay: no code) |
+| Ending or archiving a campaign | `POST campaigns/:id/end`, `POST campaigns/:id/archive` (archiving its vouchers or a batch: not listed) |
+| Editing an approved campaign | `PATCH campaigns/:id` on an ACTIVE or PAUSED campaign (a DRAFT: not refused). Not in the list: the route refuses an AI app under the campaign's lock |
+| Creating an API key | `POST api-credentials` (renaming: not listed) |
+| Adding a webhook endpoint, or changing its secret | `POST webhooks/endpoints`, `POST …/:id/rotate-secret` (its events, turning it on or off, a test or a replay: not listed) |
 | Exporting customer data | `POST exports`, `POST export-jobs` |
 | Which sites may host the customer sign-in popup | `PUT sign-in-origins` |
-| Inviting staff, giving a suspended one access again | `POST invitations`, `PATCH staff/:userId` with `ACTIVE` (suspending: no code) |
+| Inviting a Business Developer | `POST invitations` |
 
 Owner-only (`ownerOnly`, the route itself refuses a Business Developer, who is never asked for a
-code): blocking or unblocking a member, a level by hand, the budget cap, membership levels, ending,
-archiving or editing an approved campaign, and inviting or restoring staff. Editing a member's
-metadata is Owner-only too, but needs no code.
+code): all of the first table, and a dispute fix, a level by hand, membership levels, ending,
+archiving or editing an approved campaign, and inviting staff. Editing a member's metadata is
+Owner-only too, but is not listed.
 
 1. `POST …/verification-code` sends a 6-digit `SENSITIVE_CHANGE` code to the user's own sign-in
    email (any active member of the business; the one-time code limits apply). It answers the masked
    address, `expiresAt` and `resendAfter`.
 2. `POST …/verification` with `{ code }` checks it: a wrong, expired or used code is a 400. A code is
    bound to the business it was asked for (`CodeTarget.scope`), so it never opens another. A right one
-   opens a 10-minute window (`EMAIL_CODE_WINDOW_MS`) for that user, that business and that console
+   opens a 30-minute window (`EMAIL_CODE_WINDOW_MS`; 10 minutes before 2026-12-22) for that user,
+   that business and that console
    session (with a Google ID token instead of a session: that user), answers `{ verifiedUntil }`, and
-   is audited as `console.email_code_verified`. One window covers every change in the list for those
-   10 minutes, on purpose: several changes in a row need one code.
-3. Without an open window, `ConsoleAccessGuard` refuses a listed change with 403
+   is audited as `console.email_code_verified`. One window covers every change that asks for a code
+   for those 30 minutes, on purpose: several changes in a row need one code.
+3. Without an open window, `ConsoleAccessGuard` refuses a change that asks for a code with 403
    `{ code: 'EMAIL_CODE_REQUIRED' }` before the route runs, so nothing changes. Someone outside the
    business, and a Business Developer making an Owner-only change (`ownerOnly`), gets the route's own
    refusal instead. The console asks for the code, then repeats the request. The budget cap change
@@ -340,7 +354,7 @@ metadata is Owner-only too, but needs no code.
    (`ConsoleRequest.emailCodeVerified`), so a path that skipped the guard can't change the cap.
 4. Of these, the MCP tools offered only blocking or unblocking a member and ending or archiving a
    campaign; those tools are gone from `@octap/mcp`, the AI app sends the user to the console. An MCP token never makes a listed change: preparing one is a 403 that says to use the console, and
-   so is the change itself. An export is a read for MCP (`McpReadAction`), so `export_csv` still works:
+   so is the change itself. The refusal names the email code only where the console asks for one. An export is a read for MCP (`McpReadAction`), so `export_csv` still works:
    MCP reads members anyway. An AI app passing a code along would weaken the check. The routes above
    that merchant servers call with an API key (`/v1/campaigns`, `/v1/rewards/voucher-batches`,
    `/v1/membership`) have no person to type a code and are not guarded.

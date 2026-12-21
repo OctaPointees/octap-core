@@ -25,22 +25,19 @@ Bấm **Make Owner** cạnh một Business Developer, ghi lý do, rồi bấm **
 
 ## Mã xác nhận qua email
 
-Những thay đổi ảnh hưởng tới khách hàng, hoặc mở đường tới dữ liệu của họ, sẽ yêu cầu mã 6 số gửi về email đăng nhập của bạn. Một mã dùng được cho mọi thay đổi dưới đây trong organization đó, trong 10 phút:
+Một số thay đổi sẽ yêu cầu mã 6 số gửi về email đăng nhập của bạn. Một mã dùng được cho mọi thay đổi dưới đây trong organization đó, trong 30 phút:
 
-- chặn hoặc bỏ chặn thành viên;
-- đặt hạng thủ công cho thành viên, hoặc bỏ hạng đã đặt thủ công;
+- đảo ngược một giao dịch;
 - thiết lập chương trình loyalty (Owner nào cũng làm được, mỗi người với mã của mình);
 - đổi mức trần ngân sách;
-- đổi các hạng thành viên;
-- đổi các thông tin trang đăng nhập hỏi khách;
-- kết thúc hoặc lưu trữ campaign;
-- thêm webhook endpoint, hoặc đổi secret của nó;
-- xuất file CSV hoặc file xuất lớn;
-- đổi các website được phép mở cửa sổ đăng nhập;
+- đóng organization;
 - mời Owner, hoặc đổi vai trò của đồng nghiệp;
-- khôi phục quyền cho nhân viên đã bị tạm khóa.
+- khôi phục quyền cho nhân viên đã bị tạm khóa, hoặc tạm khóa một Owner;
+- yêu cầu đổi founder.
 
-Những thao tác giảm rủi ro thì không cần mã: tạm khóa đồng nghiệp, thu hồi key, tạm dừng campaign, tắt webhook. Ứng dụng AI không thực hiện được thay đổi nào trong danh sách trên, cũng không tạo được API key hay mời người khác; hãy làm trong console.
+Những thao tác giảm rủi ro thì không cần mã: tạm khóa Business Developer, thu hồi key, tạm dừng campaign, tắt webhook.
+
+Ứng dụng AI không thực hiện được thay đổi nào trong danh sách trên. Nó cũng không làm được những việc sau, dù console làm chúng mà không cần mã: chặn hoặc bỏ chặn thành viên, đặt hạng thủ công cho thành viên hoặc bỏ hạng đó, xử lý khiếu nại của thành viên, đổi các hạng thành viên, đổi các thông tin trang đăng nhập hỏi khách, kết thúc, lưu trữ hoặc sửa campaign đã duyệt, thêm webhook endpoint hoặc đổi secret của nó, đổi các website được phép mở cửa sổ đăng nhập, tạo API key và mời người khác. Hãy làm trong console.
 
 ## Thông báo
 

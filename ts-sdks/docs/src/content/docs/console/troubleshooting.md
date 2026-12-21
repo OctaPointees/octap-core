@@ -37,7 +37,7 @@ Each row is what you see, why, and what to do.
 
 | You see | Why | Fix |
 | --- | --- | --- |
-| "Enter the code from your email" | The change affects customers. See [the email code](/console/team-and-security/#the-email-code). | Type the 6 digits from your sign-in email. |
+| "Enter the code from your email" | The change needs a check that it's you. See [the email code](/console/team-and-security/#the-email-code). | Type the 6 digits from your sign-in email. |
 | "That code is wrong or has expired. Check it, or send a new code." | The code was mistyped, used, or too old. | Click **Send a new code**. |
 | "Only the Owner can create a live key with write access." | A Business Developer can't create that key. | Create a sandbox key, or ask the Owner. |
 | "You can't view this section" | The page or part is the Owner's. | Ask the Owner. See [who can do what](/console/overview/#who-can-do-what). |

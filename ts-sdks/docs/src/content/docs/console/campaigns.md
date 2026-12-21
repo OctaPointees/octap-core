@@ -31,6 +31,6 @@ A draft whose window passed can only be archived.
 - **End now** ends it at once. It can never run again.
 - **Archive** closes it for good: it takes no new vouchers and none of its vouchers can go live.
 
-Ending and archiving need the [email code](/console/team-and-security/#the-email-code). Live vouchers keep their own dates either way.
+Ending and archiving are done in the console only, never through an AI app. Live vouchers keep their own dates either way.
 
 **Results** shows boosted earns, the points from them, and vouchers claimed and used.

@@ -139,7 +139,7 @@ Each change takes two steps. The tool named for it only **prepares** the change 
 | `pause_voucher_batch`, `resume_voucher_batch` | Stop or restart claims on a batch | ✅ | — |
 | `archive_voucher_batch` | Put a batch away; live vouchers stay live | ✅ | ✅ |
 | `create_campaign` | A new draft campaign: a window, and an earn boost or none | ✅ | ✅ |
-| `activate_campaign`, `pause_campaign`, `resume_campaign` | Approve, pause or resume a campaign (ending or archiving one needs an email code, in the console) | ✅ | — |
+| `activate_campaign`, `pause_campaign`, `resume_campaign` | Approve, pause or resume a campaign (ending or archiving one is done in the console) | ✅ | — |
 | `activate_campaign_vouchers`, `archive_campaign_vouchers` | A campaign's vouchers, like a batch; refused once the campaign is over | ✅ | ✅ |
 | `pause_campaign_vouchers`, `resume_campaign_vouchers` | Stop or restart claims on a campaign's vouchers | ✅ | — |
 | `update_member_details` | A member's metadata | ✅ | — |

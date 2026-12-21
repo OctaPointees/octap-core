@@ -9,8 +9,6 @@ Webhook báo cho server của bạn khi một việc đã có kết quả, nên 
 
 Owner của tổ chức đăng ký endpoint trong console: vào **Webhooks**, bấm **Add endpoint**, nhập URL `http` hoặc `https`. Không API key nào đăng ký hay thay đổi được endpoint.
 
-Thêm endpoint và đổi secret của nó cần mã gửi tới email đăng nhập của Owner. Console gửi mã 6 chữ số qua email và hỏi mã trước khi lưu. Một mã dùng được cho các thay đổi của Owner trong tổ chức đó trong 10 phút.
-
 Console hiện secret ký một lần ngay sau khi đăng ký, và chỉ hiện lại khi Owner đổi secret. Hãy lưu nó ở nơi receiver của bạn đọc được, ví dụ một secret manager. Owner cũng chọn được endpoint nhận những loại event nào; mặc định endpoint nhận mọi loại. Server của bạn xem được những endpoint đã đăng ký:
 
 ```ts
@@ -85,7 +83,7 @@ Mọi event được xếp hàng trong cùng database transaction với thay đ�
 
 ## Quản lý endpoint
 
-Owner tắt, bật và đổi secret của endpoint trong console. Đổi secret cần mã từ email; tắt và bật thì không. Sau khi đổi, OctaP ký bằng cả hai secret trong 24 giờ, nên hãy cập nhật secret của receiver trong vòng một ngày. Server của bạn theo dõi được các delivery:
+Owner tắt, bật và đổi secret của endpoint trong console. Đổi secret, cũng như thêm endpoint, không làm được qua ứng dụng AI; tắt và bật thì được. Sau khi đổi, OctaP ký bằng cả hai secret trong 24 giờ, nên hãy cập nhật secret của receiver trong vòng một ngày. Server của bạn theo dõi được các delivery:
 
 ```ts
 const deliveries = await client.listWebhookDeliveries();

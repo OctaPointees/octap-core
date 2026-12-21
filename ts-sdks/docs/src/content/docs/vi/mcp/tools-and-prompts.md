@@ -139,7 +139,7 @@ Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** t
 | `pause_voucher_batch`, `resume_voucher_batch` | Tạm dừng hoặc mở lại việc nhận voucher của lô | ✅ | — |
 | `archive_voucher_batch` | Cất lô đi; voucher đang chạy vẫn chạy | ✅ | ✅ |
 | `create_campaign` | Một chiến dịch nháp mới: thời gian chạy, có hoặc không có hệ số nhân điểm | ✅ | ✅ |
-| `activate_campaign`, `pause_campaign`, `resume_campaign` | Duyệt, tạm dừng hoặc tiếp tục một chiến dịch (kết thúc hoặc cất cần mã email, trong console) | ✅ | — |
+| `activate_campaign`, `pause_campaign`, `resume_campaign` | Duyệt, tạm dừng hoặc tiếp tục một chiến dịch (kết thúc hoặc cất chỉ làm trong console) | ✅ | — |
 | `activate_campaign_vouchers`, `archive_campaign_vouchers` | Các voucher của chiến dịch, như một lô; bị từ chối khi chiến dịch đã kết thúc | ✅ | ✅ |
 | `pause_campaign_vouchers`, `resume_campaign_vouchers` | Dừng hoặc mở lại việc nhận voucher của chiến dịch | ✅ | — |
 | `update_member_details` | Metadata của thành viên | ✅ | — |

@@ -9,7 +9,7 @@ import { resetDb, schema, seedMember, seedOrganization, seedProgram } from '../s
 
 const SOME_ID = '00000000-0000-4000-8000-000000000000';
 
-describe('a code from the sign-in email before changes that affect customers', () => {
+describe('a code from the sign-in email before sensitive changes', () => {
   let ctx: Awaited<ReturnType<typeof createTestApp>>;
   let redis: Redis;
   let orgId: string;
@@ -19,36 +19,45 @@ describe('a code from the sign-in email before changes that affect customers', (
   const owner = { Authorization: 'Bearer owner' };
   const route = (path: string, org = orgId) => `/v1/console/organizations/${org}/${path}`;
 
+  type Change = { method: 'post' | 'put' | 'patch' | 'delete'; path: string; body?: object };
   /** Every change that needs a code, as the console sends it. */
-  const guarded = (): { method: 'post' | 'put' | 'patch' | 'delete'; path: string; body?: object }[] => [
-    { method: 'patch', path: `members/${memberId}`, body: { status: 'BLOCKED' } },
-    { method: 'put', path: `members/${memberId}/level`, body: { levelId: SOME_ID } },
-    { method: 'delete', path: `members/${memberId}/level/manual` },
+  const guarded = (): Change[] => [
+    { method: 'post', path: `transactions/${SOME_ID}/reverse`, body: { reason: 'x' } },
     {
       method: 'post',
       path: 'change-requests',
       body: { requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap: 9_000_000 }, reason: 'x' },
     },
     { method: 'post', path: 'change-requests', body: { requestType: 'DEACTIVATE', reason: 'x', confirmation: 'x' } },
-    { method: 'put', path: 'membership', body: { enabled: false } },
-    { method: 'put', path: 'sign-in-profile-fields', body: { fields: ['GENDER'] } },
-    { method: 'post', path: `campaigns/${SOME_ID}/end` },
-    { method: 'post', path: `campaigns/${SOME_ID}/archive` },
-    { method: 'post', path: 'webhooks/endpoints', body: { url: 'https://merchant.example/hooks' } },
-    { method: 'post', path: `webhooks/endpoints/${SOME_ID}/rotate-secret` },
-    { method: 'post', path: 'exports', body: { kind: 'members' } },
-    { method: 'post', path: 'export-jobs', body: { kind: 'members' } },
-    { method: 'put', path: 'sign-in-origins', body: { origins: ['https://shop.example'] } },
     { method: 'patch', path: `staff/${developerId}`, body: { status: 'ACTIVE' } },
     { method: 'patch', path: `staff/${developerId}`, body: { persona: 'BUSINESS_OWNER' } },
     { method: 'post', path: 'invitations', body: { email: 'second-owner@example.com', persona: 'BUSINESS_OWNER' } },
     { method: 'post', path: 'founder-change', body: { targetUserId: SOME_ID, reason: 'Sold' } },
   ];
-  const send = (
-    change: { method: 'post' | 'put' | 'patch' | 'delete'; path: string; body?: object },
-    headers: Record<string, string> = owner,
-    org = orgId,
-  ) => {
+  /** Made in the console with no code since 2026-12-22 (Khánh), though never through an AI app. */
+  const consoleOnly = (): Change[] => [
+    { method: 'patch', path: `members/${memberId}`, body: { status: 'BLOCKED' } },
+    { method: 'post', path: `disputes/${SOME_ID}/credit`, body: { amount: 1 } },
+    { method: 'put', path: `members/${memberId}/level`, body: { levelId: SOME_ID } },
+    { method: 'delete', path: `members/${memberId}/level/manual` },
+    { method: 'put', path: 'membership', body: { enabled: false } },
+    { method: 'put', path: 'sign-in-profile-fields', body: { fields: ['GENDER'] } },
+    { method: 'post', path: `campaigns/${SOME_ID}/end` },
+    { method: 'post', path: `campaigns/${SOME_ID}/archive` },
+    { method: 'patch', path: `campaigns/${SOME_ID}`, body: { name: 'x' } },
+    { method: 'post', path: 'webhooks/endpoints', body: { url: 'https://merchant.example/hooks' } },
+    { method: 'post', path: `webhooks/endpoints/${SOME_ID}/rotate-secret` },
+    { method: 'post', path: 'exports', body: { kind: 'members' } },
+    { method: 'post', path: 'export-jobs', body: { kind: 'members' } },
+    { method: 'put', path: 'sign-in-origins', body: { origins: ['https://shop.example'] } },
+  ];
+  /** A change that asks for a code and succeeds once the code is in: making the Developer an Owner. */
+  const promote = (): Change => ({
+    method: 'patch',
+    path: `staff/${developerId}`,
+    body: { persona: 'BUSINESS_OWNER' },
+  });
+  const send = (change: Change, headers: Record<string, string> = owner, org = orgId) => {
     const http = ctx.http();
     return http[change.method](route(change.path, org))
       .set(headers)
@@ -156,12 +165,19 @@ describe('a code from the sign-in email before changes that affect customers', (
       });
       expect(refused.body.message).toContain('needs a code from your sign-in email first');
     }
-    expect(await memberStatus()).toBe('ACTIVE');
 
     await unlock();
     for (const change of guarded()) {
       const answer = await send(change);
       // The route itself runs now: it may still refuse what it is sent, but never for a code.
+      expect(answer.body?.code, `${change.method} ${change.path}`).not.toBe(EMAIL_CODE_REQUIRED);
+    }
+  });
+
+  it('asks no code for the changes made in the console only', async () => {
+    for (const change of consoleOnly()) {
+      const answer = await send(change);
+      // The route itself runs: it may still refuse what it is sent, but never for a code.
       expect(answer.body?.code, `${change.method} ${change.path}`).not.toBe(EMAIL_CODE_REQUIRED);
     }
     expect(await memberStatus()).toBe('BLOCKED');
@@ -205,9 +221,9 @@ describe('a code from the sign-in email before changes that affect customers', (
 
   it('opens the window for one business only, and someone outside it gets the route’s own refusal', async () => {
     const verified = await unlock();
-    expect(Date.parse(verified.body.verifiedUntil)).toBeGreaterThan(Date.now() + 9 * 60_000);
-    const block = { method: 'patch' as const, path: `members/${memberId}`, body: { status: 'BLOCKED' } };
-    expect((await send(block, owner, otherOrgId).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
+    expect(Date.parse(verified.body.verifiedUntil)).toBeGreaterThan(Date.now() + 29 * 60_000);
+    const promotion = promote();
+    expect((await send(promotion, owner, otherOrgId).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
 
     // A code asked for under one business never opens another, even for the same person.
     await ctx.http().post(route('verification-code')).set(owner).expect(201);
@@ -217,10 +233,10 @@ describe('a code from the sign-in email before changes that affect customers', (
       .set(owner)
       .send({ code: await lastCode() })
       .expect(400);
-    expect((await send(block, owner, otherOrgId).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
+    expect((await send(promotion, owner, otherOrgId).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
 
     const outsider = { Authorization: 'Bearer outsider' };
-    expect((await send(block, outsider).expect(403)).body.code).toBeUndefined();
+    expect((await send(promotion, outsider).expect(403)).body.code).toBeUndefined();
     await ctx.http().post(route('verification-code')).set(outsider).expect(403);
     await ctx.http().post(route('verification')).set(outsider).send({ code: '123456' }).expect(403);
   });
@@ -241,10 +257,10 @@ describe('a code from the sign-in email before changes that affect customers', (
     }
   });
 
-  it('asks a Business Developer for a code to block a member, which they may now do (role gaps)', async () => {
+  it('lets a Business Developer promotion a member with no code (role gaps)', async () => {
     const developer = { Authorization: 'Bearer developer' };
-    const block = { method: 'patch' as const, path: `members/${memberId}`, body: { status: 'BLOCKED' } };
-    expect((await send(block, developer).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
+    await send({ method: 'patch', path: `members/${memberId}`, body: { status: 'BLOCKED' } }, developer).expect(200);
+    expect(await memberStatus()).toBe('BLOCKED');
   });
 
   it('opens the window for one console session, not for the same person signed in elsewhere', async () => {
@@ -259,11 +275,11 @@ describe('a code from the sign-in email before changes that affect customers', (
     };
     const [laptop, phone] = [await signIn(), await signIn()];
     await unlock(laptop);
-    const block = { method: 'patch' as const, path: `members/${memberId}`, body: { status: 'BLOCKED' } };
-    expect((await send(block, phone).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
+    const promotion = promote();
+    expect((await send(promotion, phone).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
     // Nor the same person with a Google ID token, which has no session.
-    expect((await send(block, owner).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
-    await send(block, laptop).expect(200);
+    expect((await send(promotion, owner).expect(403)).body.code).toBe(EMAIL_CODE_REQUIRED);
+    await send(promotion, laptop).expect(200);
   });
 
   it('refuses a wrong code, and has no code to send where codes are off', async () => {
