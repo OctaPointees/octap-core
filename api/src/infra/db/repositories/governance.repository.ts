@@ -14,9 +14,14 @@ import type {
   ChangeRequestCommand,
   ConsoleChangeRequest,
   GovernanceProposal,
+  ChangeRequestRejectReason,
   GovernanceRequestType,
 } from '@octap/contracts';
-import { IMMEDIATE_SUSPENSION_REASONS, ORGANIZATION_SUSPENSION_REASONS } from '@octap/contracts';
+import {
+  CHANGE_REQUEST_REJECT_REASONS_SHOWN,
+  IMMEDIATE_SUSPENSION_REASONS,
+  ORGANIZATION_SUSPENSION_REASONS,
+} from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationChangeRequestSecrets, systemUsers } from '../schema/auth.schema.js';
 import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
@@ -843,6 +848,11 @@ export class GovernanceRepository {
                 ? payload.requestedReason
                 : null,
           reviewReason: row.status === 'PENDING' ? null : row.reason,
+          reviewReasonCode:
+            row.reviewReasonCode &&
+            (CHANGE_REQUEST_REJECT_REASONS_SHOWN as readonly string[]).includes(row.reviewReasonCode)
+              ? (row.reviewReasonCode as ChangeRequestRejectReason)
+              : null,
           reviewedAt: row.reviewedAt?.toISOString() ?? null,
           appliedWithoutReview: row.status === 'APPROVED' && row.reviewedById === null,
           createdAt: row.createdAt.toISOString(),
@@ -893,6 +903,8 @@ export class GovernanceRepository {
     approve: boolean,
     reason: string,
     closureEmail: ComposeClosureEmail = null,
+    /** A reject reason picked from `CHANGE_REQUEST_REJECT_REASONS`, kept beside the words the Owner reads. */
+    picked?: { reasonCode: ChangeRequestRejectReason; note: string | null },
   ) {
     // CREATE_ORGANIZATION shares OCT-39's single atomic implementation, including slug release.
     const candidate = await this.db.query.organizationChangeRequests.findFirst({
@@ -1026,6 +1038,7 @@ export class GovernanceRepository {
           reviewedAt: new Date(),
           updatedAt: new Date(),
           reason,
+          ...(picked ? { reviewReasonCode: picked.reasonCode, reviewNote: picked.note } : {}),
         })
         .where(eq(organizationChangeRequests.id, requestId));
       await recordChangeRequestAudit(tx, {

@@ -37,6 +37,7 @@ one set-up runs at a time. No type changed.
   `API_KEY_BLOCK_REASONS_SHOWN`, `ConsoleReverseTransactionRequest`.
 - `PlatformApiCredential`, `BlockApiCredentialRequest`, `UnblockApiCredentialRequest`; `ConsoleCredential.blocked`.
 - `MemberPortalActivity.reversalReason` (optional).
+- `CHANGE_REQUEST_REJECT_REASONS` / `CHANGE_REQUEST_REJECT_REASONS_SHOWN`, `ChangeRequestRejectInput`, and `ConsoleChangeRequest.reviewReasonCode` (optional): a System Admin rejects a change request with a reason from a list and a note; `reason` alone is still accepted.
 - Disputes: `DISPUTE_KINDS`, `DisputeStatus`, `DisputeResolution`, `DISPUTE_REJECT_REASONS` / `DISPUTE_REJECT_REASONS_SHOWN`, `MEMBER_DISPUTE_OPEN_LIMIT`, `MemberPortalDisputeRequest`, `MemberPortalDispute(s)`, `ConsoleDispute(s)` and the console request types.
 - Webhooks `member.dispute.opened` and `member.dispute.resolved` (additive event types): a member filed a dispute, and it was closed. Handle unknown types if you switch over `WebhookEventType` exhaustively.
 - `MemberPortalProgram.rules` (optional), `MemberPortalRules`, `MemberPortalProgramRules`: a shop's rules in force and the changes it announced, each with `effectiveAt`.

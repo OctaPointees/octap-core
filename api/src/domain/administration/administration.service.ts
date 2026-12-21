@@ -13,7 +13,11 @@ import {
   ORGANIZATION_SUSPENSION_REASONS,
   type GovernanceProposal,
   type OrganizationSuspensionReason,
+  CHANGE_REQUEST_REJECT_REASONS,
+  CHANGE_REQUEST_REJECT_REASONS_SHOWN,
+  type ChangeRequestRejectReason,
 } from '@octap/contracts';
+import { readReason, type Reason } from '../reasons/reason-input.js';
 import { OrganizationSuspensionsRepository } from '#infra/db/repositories/organization-suspensions.repository.js';
 import { OrganizationClosuresRepository } from '#infra/db/repositories/organization-closures.repository.js';
 import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
@@ -40,6 +44,18 @@ import {
   PROVISION_PROGRAM_FIELDS,
   programTermsProblem,
 } from '../organizations/program-terms.js';
+
+/** The words the Owner reads for each reject reason they are shown. */
+const CHANGE_REQUEST_REJECT_TEXT: Record<ChangeRequestRejectReason, string> = {
+  DOCUMENTS_MISMATCH: "The documents don't match the details",
+  INCOMPLETE: 'Some details are missing',
+  AGAINST_RULES: "OctaP's rules don't allow this change",
+  SUSPECTED_FRAUD: "The request doesn't meet OctaP's requirements",
+  OTHER: 'Other',
+};
+/** What the Owner reads for an internal reason. */
+const CHANGE_REQUEST_REJECT_INTERNAL_TEXT = CHANGE_REQUEST_REJECT_TEXT.SUSPECTED_FRAUD;
+
 /** Changes to a live program's rules (`program_rule_changes`), all Owner-confirmed. */
 const PROGRAM_RULE_REQUESTS = ['UPDATE_POINT_VALUE', 'UPDATE_POINT_EXPIRY', 'UPDATE_NOTICE_PERIOD'];
 const REQUEST_TYPES = [
@@ -335,10 +351,32 @@ export class AdministrationService {
       throw error;
     }
   }
-  async decide(actor: string, id: string, approve: boolean, reason: unknown) {
+  /**
+   * Rejects a change request (role gaps, Hiếu 2026-12-21): with a reason from
+   * `CHANGE_REQUEST_REJECT_REASONS` and a note, the Owner reads the reason's words and the note, or one
+   * plain sentence for an internal reason; OctaP keeps the code and the note. `reason` alone, as
+   * before, is still accepted.
+   */
+  async reject(actor: string, id: string, input: unknown) {
+    const body = (input ?? {}) as Record<string, unknown>;
+    if (body.reasonCode === undefined) return this.decide(actor, id, false, body.reason);
+    const picked = readReason(input, CHANGE_REQUEST_REJECT_REASONS);
+    const shown = (CHANGE_REQUEST_REJECT_REASONS_SHOWN as readonly string[]).includes(picked.reasonCode);
+    const words = shown
+      ? `${CHANGE_REQUEST_REJECT_TEXT[picked.reasonCode]}${picked.note ? `: ${picked.note}` : ''}`
+      : CHANGE_REQUEST_REJECT_INTERNAL_TEXT;
+    return this.decide(actor, id, false, words, picked);
+  }
+  async decide(
+    actor: string,
+    id: string,
+    approve: boolean,
+    reason: unknown,
+    picked?: Reason<ChangeRequestRejectReason>,
+  ) {
     const reviewReason = this.reason(reason);
     const result = await this.withHttpErrors(
-      () => this.governance.decide(actor, id, approve, reviewReason, closureEmailComposer(this.outbound)),
+      () => this.governance.decide(actor, id, approve, reviewReason, closureEmailComposer(this.outbound), picked),
       undefined,
       'Request not found',
     );

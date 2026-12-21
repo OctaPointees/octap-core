@@ -35,3 +35,24 @@ export const REVERSAL_REASONS_SHOWN = [
   'ORDER_CANCELLED',
   'WRONG_ORDER',
 ] as const satisfies readonly ReversalReason[];
+
+/** Why a System Admin rejects an organization's change request (role gaps, Hiếu 2026-12-21). */
+export const CHANGE_REQUEST_REJECT_REASONS = [
+  'DOCUMENTS_MISMATCH',
+  'INCOMPLETE',
+  'AGAINST_RULES',
+  'SUSPECTED_FRAUD',
+  'OTHER',
+] as const;
+export type ChangeRequestRejectReason = (typeof CHANGE_REQUEST_REJECT_REASONS)[number];
+
+/**
+ * The reject reasons the Owner is told, with the note, so they know what to fix before asking again.
+ * `SUSPECTED_FRAUD` stays OctaP's: the Owner reads one plain sentence, and not the note.
+ */
+export const CHANGE_REQUEST_REJECT_REASONS_SHOWN = [
+  'DOCUMENTS_MISMATCH',
+  'INCOMPLETE',
+  'AGAINST_RULES',
+  'OTHER',
+] as const satisfies readonly ChangeRequestRejectReason[];

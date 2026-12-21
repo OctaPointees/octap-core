@@ -2130,6 +2130,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {},
+      "reviewReasonCode": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewNote": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "reviewedAt": {
         "anyOf": [
           {
@@ -2150,6 +2162,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reason",
       "requestType",
       "requestedById",
+      "reviewNote",
+      "reviewReasonCode",
       "reviewedAt",
       "reviewedById",
       "status",
@@ -14105,6 +14119,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                     "string"
                   ]
                 },
+                "reviewReasonCode": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "reviewNote": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
                 "reviewedAt": {
                   "anyOf": [
                     {
@@ -14135,6 +14161,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "requestType",
                 "requestedById",
                 "requesterEmail",
+                "reviewNote",
+                "reviewReasonCode",
                 "reviewedAt",
                 "reviewedById",
                 "reviewerEmail",
@@ -14335,6 +14363,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {},
+      "reviewReasonCode": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewNote": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "reviewedAt": {
         "anyOf": [
           {
@@ -14355,6 +14395,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reason",
       "requestType",
       "requestedById",
+      "reviewNote",
+      "reviewReasonCode",
       "reviewedAt",
       "reviewedById",
       "status",
@@ -14400,14 +14442,25 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "PlatformChangeRequestsController_reject_Body": {
     "type": "object",
     "properties": {
+      "reasonCode": {
+        "enum": [
+          "AGAINST_RULES",
+          "DOCUMENTS_MISMATCH",
+          "INCOMPLETE",
+          "OTHER",
+          "SUSPECTED_FRAUD"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "description": "Up to 500 characters; the Owner reads it unless the reason is internal.",
+        "type": "string"
+      },
       "reason": {
-        "description": "1–1000 characters.",
+        "description": "The older free-text reason, 1–1000 characters, when no `reasonCode` is sent.",
         "type": "string"
       }
-    },
-    "required": [
-      "reason"
-    ]
+    }
   },
   "PlatformChangeRequestsController_reject_Response": {
     "type": "object",
@@ -22554,6 +22607,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": [
           "null",
           "string"
+        ]
+      },
+      "reviewReasonCode": {
+        "description": "The System Admin's reject reason from `CHANGE_REQUEST_REJECT_REASONS_SHOWN` (role gaps); null when\nnone was picked or it is internal. `reviewReason` then holds the words to show.",
+        "anyOf": [
+          {
+            "enum": [
+              "AGAINST_RULES",
+              "DOCUMENTS_MISMATCH",
+              "INCOMPLETE",
+              "OTHER",
+              "SUSPECTED_FRAUD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
         ]
       },
       "reviewedAt": {
