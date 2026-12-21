@@ -19592,7 +19592,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     }
   },
   "SignerController_decline_Response": {
-    "description": "`POST /v1/identity/signer/decline`: the customer pressed Cancel in OctaP's box. What was held for\nthe transaction (points, or the vouchers of a use) is given back at once. Answered only for bytes\nCore prepared for this organization that still wait for the customer; anything else is a 404.",
+    "description": "`POST /v1/identity/signer/decline`: the customer pressed Cancel in OctaP's box. What was held for\nthe transaction (points, or the vouchers of a use) is given back at once. Answered only for bytes\nCore prepared for this organization that still wait for the customer; anything else, including a\nsecond decline once the hold was given back, is a 404. Recorded as cancelled by the customer\n(`CancelledBy` `CUSTOMER`): it means through this route, which the store's page could also call.",
     "type": "object",
     "properties": {
       "status": {
