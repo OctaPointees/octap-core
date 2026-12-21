@@ -187,6 +187,7 @@ export class MemberPortalRepository {
           unrecognised: 'TAKEN' | 'RETURNED' | null;
           levelName: string | null;
           levelBonusPoints: number;
+          reasonCode: string | null;
         }
       >();
     const reversed = alias(loyaltyTransactions, 'reversed');
@@ -197,6 +198,8 @@ export class MemberPortalRepository {
         unrecognised: unrecognisedSide,
         levelName: loyaltyTransactions.levelName,
         levelBonusPoints: loyaltyTransactions.levelBonusPoints,
+        // A reversal made from the console keeps its reason here (role gaps).
+        reasonCode: sql<string | null>`${loyaltyTransactions.metadata}->>'reasonCode'`,
       })
       .from(loyaltyTransactions)
       .leftJoin(reversed, eq(reversed.id, loyaltyTransactions.reversesTransactionId))

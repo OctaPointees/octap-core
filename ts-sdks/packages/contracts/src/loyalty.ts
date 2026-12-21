@@ -1,3 +1,4 @@
+import type { ReasonInput, ReversalReason } from './reasons.js';
 import type { LedgerRecord, LedgerWaiting } from './ledger.js';
 import type { EarnFailureCode, RedemptionFailureCode } from './webhooks.js';
 
@@ -178,6 +179,18 @@ export interface ReverseTransactionRequest {
   transactionId: string;
   idempotencyKey: string;
   reason: string;
+}
+
+/**
+ * `POST /v1/console/organizations/{organizationId}/transactions/{transactionId}/reverse`: an Owner
+ * reverses one transaction from the console, by the same rules as `POST /v1/credits/transactions/{id}/reverse`
+ * (a whole earn or redemption, once). A reason from `REVERSAL_REASONS` (`OTHER` needs the note) and a
+ * code from the Owner's sign-in email (`EMAIL_CODE_REQUIRED`). The member is told the reason only when
+ * it is one of `REVERSAL_REASONS_SHOWN`; the note stays the business's.
+ */
+export interface ConsoleReverseTransactionRequest extends ReasonInput<ReversalReason> {
+  /** Any unique string, so a retry reverses once. */
+  idempotencyKey: string;
 }
 
 export interface ReverseTransactionResponse {

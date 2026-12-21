@@ -1,3 +1,4 @@
+import type { ReversalReason } from './reasons.js';
 import type { LedgerRecord } from './ledger.js';
 import type { MarketingChannel } from './identity.js';
 import type { ReceiptChain, ReceiptStepKind, ReceiptVoucherStatus } from './receipts.js';
@@ -95,6 +96,11 @@ export interface MemberPortalActivity {
   orderReference: string | null;
   /** The level that added bonus points to this purchase. */
   levelBonus: { levelName: string; points: number } | null;
+  /**
+   * Why the shop reversed it, on a reversal made from its console with a reason the member is told
+   * (`REVERSAL_REASONS_SHOWN`); null otherwise, and on any other line.
+   */
+  reversalReason?: ReversalReason | null;
   ledger: LedgerRecord | null;
   /**
    * Present, and true, on points earned that wait for the shop to top up its points budget: they

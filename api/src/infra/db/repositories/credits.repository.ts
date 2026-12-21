@@ -1540,6 +1540,9 @@ export class CreditsRepository {
     loyaltyTransactionId: string;
     idempotencyKey: string;
     reason: string;
+    /** A cancel from the console's reversal (role gaps): its reason code and note, kept in its metadata. */
+    reasonCode?: string;
+    note?: string | null;
   }) {
     return withTenant(this.db, params.organizationId, async (tx) => {
       const earn = await lockAwaitingTransaction(tx, params.loyaltyTransactionId);
@@ -1556,7 +1559,11 @@ export class CreditsRepository {
           receiptReference: params.reason,
           status: 'CONFIRMED',
           reversesTransactionId: earn.id,
-          metadata: { reversedTransactionType: 'EARN', cancelledAwaitingBudget: true },
+          metadata: {
+            reversedTransactionType: 'EARN',
+            cancelledAwaitingBudget: true,
+            ...(params.reasonCode ? { reasonCode: params.reasonCode, note: params.note ?? null } : {}),
+          },
         })
         .returning();
       await recordAudit(tx, {
@@ -1952,6 +1959,9 @@ export class CreditsRepository {
     reason?: string;
     evaluateRefund: (coupon: VoucherRefundContext, nowMs: number) => VoucherRefundDecision;
     refundedByCredentialId?: string;
+    /** A reversal from the console (role gaps): its reason from `REVERSAL_REASONS` and the Owner's note, kept in its metadata. */
+    reasonCode?: string;
+    note?: string | null;
   }) {
     return withRls(this.db, { tenantId: params.organizationId, role: 'authenticated' }, async (tx) => {
       const found = await tx.query.voucherOwnerships.findFirst({
@@ -2062,7 +2072,11 @@ export class CreditsRepository {
           receiptReference: params.reason,
           status: 'CONFIRMED',
           reversesTransactionId: params.original.id,
-          metadata: { reversedTransactionType: params.original.transactionType, ...refundAudit },
+          metadata: {
+            reversedTransactionType: params.original.transactionType,
+            ...refundAudit,
+            ...(params.reasonCode ? { reasonCode: params.reasonCode, note: params.note ?? null } : {}),
+          },
         })
         .returning();
 

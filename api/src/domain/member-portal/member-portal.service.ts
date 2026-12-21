@@ -9,7 +9,9 @@ import type {
   MemberPortalProgram,
   MemberPortalProgramsResponse,
   MemberPortalVouchersResponse,
+  ReversalReason,
 } from '@octap/contracts';
+import { REVERSAL_REASONS_SHOWN } from '@octap/contracts';
 import { CreditsService } from '#domain/credits/credits.service.js';
 import { ledgerNetwork, transactionStep, voucherStatusOf } from '#domain/receipts/public-receipts.service.js';
 import { isLocalOrigin } from '#domain/identity/sign-in-origins.js';
@@ -124,6 +126,7 @@ export class MemberPortalService {
           // spend's or a voucher claim's chain reference) or the staff's own note (a reversal's reason).
           orderReference: item.transactionType === 'EARN' ? (item.receiptReference ?? null) : null,
           levelBonus: bonus ? { levelName: detail.levelName!, points: detail.levelBonusPoints } : null,
+          reversalReason: item.transactionType === 'REVERSAL' ? shownReversalReason(detail?.reasonCode ?? null) : null,
           ledger: step.ledger,
           ...(item.status === 'AWAITING_BUDGET' ? { awaitingBudget: true as const } : {}),
           receiptPath: links ? `/r/t/${signReceiptToken(item.id)}` : null,
@@ -204,4 +207,9 @@ function marketingOf(membership: {
     zalo: membership.marketingZalo,
     channels: marketingChannelsOf(membership.signInProfileFields as SignInProfileField[]),
   };
+}
+
+/** A reversal's reason the member is told (`REVERSAL_REASONS_SHOWN`), or null: `OTHER` and the note stay the shop's. */
+function shownReversalReason(code: string | null): ReversalReason | null {
+  return (REVERSAL_REASONS_SHOWN as readonly string[]).includes(code ?? '') ? (code as ReversalReason) : null;
 }

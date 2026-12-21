@@ -50,6 +50,13 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     when: (body) => 'status' in body,
   },
   {
+    // Role gaps (Hiếu 2026-12-21): the Owner alone, from a member's transactions.
+    name: 'reversing a transaction',
+    method: 'POST',
+    path: new RegExp(`^transactions/${ID}/reverse$`),
+    ownerOnly: true,
+  },
+  {
     name: "setting a member's level by hand",
     method: 'PUT',
     path: new RegExp(`^members/${ID}/level$`),

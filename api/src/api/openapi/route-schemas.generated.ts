@@ -4159,6 +4159,64 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "ConsoleLedgerController_reverse_Body": {
+    "description": "An Owner reverses a transaction from the console: why, from `REVERSAL_REASONS`, and a note (`OTHER` needs it).",
+    "type": "object",
+    "properties": {
+      "idempotencyKey": {
+        "description": "Any unique string, so a retry reverses once.",
+        "type": "string"
+      },
+      "reasonCode": {
+        "enum": [
+          "CUSTOMER_RETURN",
+          "ORDER_CANCELLED",
+          "OTHER",
+          "WRONG_ORDER"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "description": "At most 500 characters. The member never reads it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "reasonCode"
+    ]
+  },
+  "ConsoleLedgerController_reverse_Response": {
+    "type": "object",
+    "properties": {
+      "reversalTransactionId": {
+        "type": "string"
+      },
+      "reversedTransactionId": {
+        "type": "string"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "pointsAmount": {
+        "type": "number"
+      },
+      "newBalance": {
+        "type": "number"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "newBalance",
+      "organizationEndUserId",
+      "pointsAmount",
+      "reversalTransactionId",
+      "reversedTransactionId"
+    ]
+  },
   "ConsoleLedgerController_transaction_Response": {
     "$ref": "#/components/schemas/LoyaltyTransactionDto"
   },
@@ -24197,6 +24255,23 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               "levelName",
               "points"
             ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reversalReason": {
+        "description": "Why the shop reversed it, on a reversal made from its console with a reason the member is told\n(`REVERSAL_REASONS_SHOWN`); null otherwise, and on any other line.",
+        "anyOf": [
+          {
+            "enum": [
+              "CUSTOMER_RETURN",
+              "ORDER_CANCELLED",
+              "OTHER",
+              "WRONG_ORDER"
+            ],
+            "type": "string"
           },
           {
             "type": "null"

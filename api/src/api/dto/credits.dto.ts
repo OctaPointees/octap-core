@@ -22,6 +22,15 @@ export interface ReverseTransactionBodyDto {
   reason: string;
 }
 
+/** An Owner reverses a transaction from the console: why, from `REVERSAL_REASONS`, and a note (`OTHER` needs it). */
+export interface ConsoleReverseTransactionBodyDto {
+  /** Any unique string, so a retry reverses once. */
+  idempotencyKey: string;
+  reasonCode: 'CUSTOMER_RETURN' | 'ORDER_CANCELLED' | 'WRONG_ORDER' | 'OTHER';
+  /** At most 500 characters. The member never reads it. */
+  note?: string;
+}
+
 export interface ReservePosRedemptionBodyDto {
   organizationEndUserId: string;
   pointsAmount: number;

@@ -15,6 +15,10 @@ Unsigned POS/voucher holds are released after 30 minutes, by the reconciler's ne
   original reached the chain (it has a `blockchainTransactionId`), the same transaction queues a
   `CREDIT_REVERSAL_CHAIN_SUBMIT` command, which `chain-submit.processor.ts` mirrors with
   `reverse_earn`/`reverse_redeem` (OCT-50); its digest is linked to the REVERSAL row once it lands.
+  An Owner can reverse from the console too (`reverseFromConsole`, role gaps): the same rules,
+  with a reason from `REVERSAL_REASONS` and a note (`OTHER` needs it), kept in the reversal's
+  metadata, after a code from their email. The member portal shows the reason only when it is one
+  of `REVERSAL_REASONS_SHOWN`; the note never leaves the business.
 - `chain-outcome.reconciler.ts` (worker-only, run by `chain-submit.worker.ts`): settles commands
   whose chain outcome was never learned — an earn whose `execute` threw, a POS finalize whose
   Enoki execute (or the wait after it) threw, or a worker that died mid-submit (OCT-52). Both
