@@ -338,6 +338,22 @@ export interface PrepareVoucherUsesResponse {
 /** What `POST /v1/rewards/vouchers/use` answers to one `serialCode`: the voucher's fields at the top level too. */
 export interface PrepareVoucherUseResponse extends VoucherUseItem, PrepareVoucherUsesResponse {}
 
+/**
+ * `POST /v1/rewards/vouchers/use/cancel`: a prepared use the customer hasn't signed ends now; its
+ * vouchers can be used again at once. Named by the key it was prepared under. Once the customer has
+ * signed it is a 409. Cancelling again answers the same.
+ */
+export interface CancelVoucherUseRequest {
+  idempotencyKey: string;
+}
+
+export interface CancelVoucherUseResponse {
+  /** Present, and true, only on a sandbox cancel. */
+  isSandbox?: true;
+  idempotencyKey: string;
+  status: 'CANCELLED';
+}
+
 export interface FinalizeVoucherUseRequest {
   digest: string;
   signature: string;

@@ -359,6 +359,57 @@ describe('POS redemption: reserve -> customer signs -> finalize', () => {
     expect(await balance()).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0 });
   });
 
+  const cancel = (transactionId: string) => ctx.http().post(`/v1/credits/redeem/${transactionId}/cancel`).set(auth);
+
+  it('cancels a hold the customer has not signed: points free at once, CANCELLED event, and the bytes no longer finalize', async () => {
+    const reserved = (await reserve(30).expect(201)).body;
+    const cancelled = (await cancel(reserved.transactionId).expect(200)).body;
+    expect(cancelled).toEqual({
+      transactionId: reserved.transactionId,
+      idempotencyKey: 'pos-1',
+      status: 'FAILED',
+      failureCode: 'CANCELLED',
+    });
+    expect(await balance()).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0 });
+    const events = await ctx.db
+      .select()
+      .from(schema.organizationEvents)
+      .where(eq(schema.organizationEvents.type, 'credits.redemption.failed'));
+    expect(events.map((event) => event.payload)).toEqual([
+      expect.objectContaining({ transactionId: reserved.transactionId, failureCode: 'CANCELLED', pointsAmount: 30 }),
+    ]);
+    // Cancelling again answers the same; the handed-out bytes are refused before anything is sent.
+    expect((await cancel(reserved.transactionId).expect(200)).body.failureCode).toBe('CANCELLED');
+    await ctx
+      .http()
+      .post('/v1/credits/redeem/finalize')
+      .send({ digest: 'SPONSORED-DIGEST', signature: 'customer-sig' })
+      .expect(404);
+    expect(await balance()).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0, lifetimeRedeemed: 0 });
+  });
+
+  it('refuses to cancel once the customer signed or it settled, and an unknown one', async () => {
+    const signed = (await reserve(30, 'pos-signed').expect(201)).body;
+    // The customer's finalize recorded its digest first: the cancel loses.
+    await ctx.db
+      .update(schema.operations)
+      .set({ suiTxDigest: 'SPONSORED-DIGEST' })
+      .where(eq(schema.operations.idempotencyKey, 'pos-signed'));
+    await cancel(signed.transactionId).expect(409);
+    expect(await balance()).toMatchObject({ pendingRedemption: 30 });
+    await ctx.db
+      .update(schema.operations)
+      .set({ suiTxDigest: null })
+      .where(eq(schema.operations.idempotencyKey, 'pos-signed'));
+    await ctx
+      .http()
+      .post('/v1/credits/redeem/finalize')
+      .send({ digest: 'SPONSORED-DIGEST', signature: 'customer-sig' })
+      .expect(201);
+    await cancel(signed.transactionId).expect(409);
+    await cancel('00000000-0000-0000-0000-000000000000').expect(404);
+  });
+
   it('refuses holds beyond the available balance and incomplete bodies', async () => {
     await reserve(101).expect(400);
     await ctx.http().post('/v1/credits/redeem/reserve').set(auth).send({}).expect(400);

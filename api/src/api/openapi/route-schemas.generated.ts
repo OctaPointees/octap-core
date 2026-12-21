@@ -10525,6 +10525,37 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "url"
     ]
   },
+  "CreditsController_cancelRedemption_Response": {
+    "description": "`POST /v1/credits/redeem/{transactionId}/cancel`: a redemption still waiting for the customer's\nsignature (a checkout redemption or a paid voucher claim) ends now instead of after 30 minutes: its\npoints are spendable again, a paid claim's voucher goes back to the stock, and\n`credits.redemption.failed` fires with `failureCode: \"CANCELLED\"`. Once the customer has signed,\nit is a 409: reverse it after it settles instead. Cancelling again answers the same.",
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on a sandbox cancel.",
+        "const": true,
+        "type": "boolean"
+      },
+      "transactionId": {
+        "type": "string"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "const": "FAILED"
+      },
+      "failureCode": {
+        "type": "string",
+        "const": "CANCELLED"
+      }
+    },
+    "required": [
+      "failureCode",
+      "idempotencyKey",
+      "status",
+      "transactionId"
+    ]
+  },
   "CreditsController_earn_Body": {
     "type": "object",
     "properties": {
@@ -18438,6 +18469,39 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "5m"
     ],
     "type": "string"
+  },
+  "RewardsController_cancelVoucherUse_Body": {
+    "description": "`POST /v1/rewards/vouchers/use/cancel`: a prepared use the customer hasn't signed ends now; its\nvouchers can be used again at once. Named by the key it was prepared under. Once the customer has\nsigned it is a 409. Cancelling again answers the same.",
+    "type": "object",
+    "properties": {
+      "idempotencyKey": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey"
+    ]
+  },
+  "RewardsController_cancelVoucherUse_Response": {
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on a sandbox cancel.",
+        "const": true,
+        "type": "boolean"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "const": "CANCELLED"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "status"
+    ]
   },
   "RewardsController_claimVoucher_Body": {
     "type": "object",

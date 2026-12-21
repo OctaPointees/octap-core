@@ -191,6 +191,42 @@ describe('sandbox: reverse, voucher claim and voucher use', () => {
     await untouchedLive(latte.id);
   });
 
+  it('cancels a sandbox claim or use waiting for a signature, and replaces an unsigned use, as live', async () => {
+    await earn();
+    const latte = await voucher();
+    const first = (await claim(latte.id).expect(201)).body;
+    const cancelled = (
+      await ctx.http().post(`/v1/credits/redeem/${first.transactionId}/cancel`).set(sandbox).expect(200)
+    ).body;
+    expect(cancelled).toMatchObject({ isSandbox: true, status: 'FAILED', failureCode: 'CANCELLED' });
+    expect(await balance()).toMatchObject({ confirmedBalance: 1000, pendingRedemption: 0 });
+    expect(
+      (await ctx.http().get(`/v1/rewards/claims/${first.voucherOwnershipId}`).set(sandbox).expect(200)).body.status,
+    ).toBe('CANCELLED');
+    await signRedeem(first.digest).expect(409);
+
+    const second = (await claim(latte.id, 'claim-2').expect(201)).body;
+    await signRedeem(second.digest).expect(201);
+    await ctx.http().post(`/v1/credits/redeem/${second.transactionId}/cancel`).set(sandbox).expect(409);
+    const one = (await prepareUse({ serialCode: second.serialCode, idempotencyKey: 'use-1' }).expect(201)).body;
+    // A new use replaces the unsigned one; the old bytes no longer finalize.
+    const two = (await prepareUse({ serialCode: second.serialCode, idempotencyKey: 'use-2' }).expect(201)).body;
+    await signUse(one.digest).expect(404);
+    expect(
+      (
+        await ctx
+          .http()
+          .post('/v1/rewards/vouchers/use/cancel')
+          .set(sandbox)
+          .send({ idempotencyKey: 'use-2' })
+          .expect(200)
+      ).body,
+    ).toEqual({ idempotencyKey: 'use-2', status: 'CANCELLED', isSandbox: true });
+    await signUse(two.digest).expect(404);
+    await ctx.http().post('/v1/rewards/vouchers/use/cancel').set(sandbox).send({ idempotencyKey: 'use-2' }).expect(404);
+    await untouchedLive(latte.id);
+  });
+
   it('refuses to refund a used sandbox voucher when its policy says so, and reset clears the copies', async () => {
     await earn();
     const latte = await voucher();

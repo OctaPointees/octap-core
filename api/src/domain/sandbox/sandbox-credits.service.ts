@@ -10,6 +10,7 @@ import type {
   ReservePosRedemptionRequest,
   ReservePosRedemptionResponse,
   ReverseTransactionRequest,
+  CancelRedemptionResponse,
   ReverseTransactionResponse,
 } from '@octap/contracts';
 import { mapSandboxVoucherError as mapRewardsError, placeholderBytes } from './sandbox-errors.js';
@@ -185,6 +186,21 @@ export class SandboxCreditsService {
       pointsAmount: reversal.pointsAmount,
       newBalance: balance.confirmedBalance,
       idempotencyKey: reversal.idempotencyKey,
+      isSandbox: true,
+    };
+  }
+
+  /** Cancels a sandbox redemption still waiting for a signature (role gaps), as live answers. */
+  async cancel(organizationId: string, transactionId: string): Promise<CancelRedemptionResponse> {
+    const hold = await this.sandbox.cancelHold(organizationId, transactionId);
+    if (!hold) throw new NotFoundException('No redemption or voucher use waiting to be signed was found');
+    if (hold.status !== 'FAILED')
+      throw new ConflictException(`It already ended (current status: ${hold.status}); there is nothing to cancel`);
+    return {
+      transactionId: hold.id,
+      idempotencyKey: hold.idempotencyKey,
+      status: 'FAILED',
+      failureCode: 'CANCELLED',
       isSandbox: true,
     };
   }

@@ -55,6 +55,7 @@ signature, which only your page can make.
 | `GET /v1/members/:id` | `getMemberProfile(memberId)`: name, email, status, level |
 | `GET /v1/membership/members/:id`, `PUT .../level` | `getMemberLevel(memberId)`, `setMemberLevel(memberId, { levelId, reason? })` |
 | `POST /v1/credits/redeem/reserve`, `/finalize` | `reservePosRedemption`, `finalizePosRedemption` |
+| `POST /v1/credits/redeem/:id/cancel` | `cancelRedemption` |
 | `POST /v1/credits/transactions/:id/reverse` | `reverseTransaction` |
 | `GET /v1/credits/members/:id/balance`, `/transactions` | `getBalance`, `listTransactions(memberId, { limit, cursor, from, to })` |
 | `GET /v1/credits/budget` | `getIssuanceBudget` |
@@ -70,6 +71,7 @@ signature, which only your page can make.
 | `POST .../vouchers/:id/grant` | `grantVoucher` |
 | `POST .../claims/:id/reissue` | `reissueVoucher(voucherOwnershipId, { idempotencyKey, reason })` |
 | `POST .../vouchers/use`, `/use/finalize` | `prepareVoucherUse`, `finalizeVoucherUse` |
+| `POST .../vouchers/use/cancel` | `cancelVoucherUse` |
 | `GET .../members/:id/vouchers` | `listMemberVouchers` |
 | `GET .../vouchers/:id/ledger` | `getVoucherTermsLedger` |
 | `GET .../members/:id/vouchers/:ownershipId/ledger` | `getVoucherOwnershipLedger` |
@@ -134,7 +136,10 @@ const accepted = await client.earnPoints({
   `estimatedPoints`. Core has no operation-status route: watch transactions, the balance,
   `getVoucherClaim` or webhooks.
 - **Debiting points.** Call `reservePosRedemption`, have the customer sign the returned bytes, then
-  call `finalizePosRedemption`.
+  call `finalizePosRedemption`. To ask again after the customer closed the prompt, call
+  `reservePosRedemption` again with the same key: it returns the same hold to sign, never a second one.
+  To give up before they sign, call `cancelRedemption` (or `cancelVoucherUse` for a voucher use): the
+  points are free at once. Left alone, an unsigned hold is released after 30 minutes.
 
 ## Webhooks
 

@@ -28,6 +28,19 @@ asked.
 the Owner's set-up is created `APPROVED` once `confirmation` holds the organization's slug, and that
 one set-up runs at a time. No type changed.
 
+### Added
+
+- `RedemptionFailureCode` gains `CANCELLED` (additive webhook value: the business cancelled the
+  redemption before the customer signed). Handle unknown values if you switch over it exhaustively.
+- `CancelRedemptionResponse`, `CancelVoucherUseRequest`, `CancelVoucherUseResponse`.
+- `ReasonInput`, `REVERSAL_REASONS` / `REVERSAL_REASONS_SHOWN`, `API_KEY_BLOCK_REASONS` /
+  `API_KEY_BLOCK_REASONS_SHOWN`, `ConsoleReverseTransactionRequest`.
+- `PlatformApiCredential`, `BlockApiCredentialRequest`, `UnblockApiCredentialRequest`; `ConsoleCredential.blocked`.
+- `MemberPortalActivity.reversalReason` (optional).
+- `isSandbox` (optional) on `ClaimVoucherResponse`, `PrepareVoucherUsesResponse`, `RedeemVouchersResponse`,
+  `VoucherOwnershipDto`, `ReverseTransactionResponse`; `ConsoleSandboxReset.vouchersCleared`.
+- `OrganizationTransactionQuery.receiptReference`.
+
 ## 0.7.0
 
 Many breaking changes at once, across several weeks of PRs — read every **Breaking** note below

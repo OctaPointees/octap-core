@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Query,
   BadRequestException,
+  HttpCode,
   UseGuards,
 } from '@nestjs/common';
 import { CreditsService } from '#domain/credits/credits.service.js';
@@ -42,6 +43,7 @@ import type {
   FinalizePosRedemptionResponse,
   BalanceReconciliation,
   ProgramEvidence,
+  CancelRedemptionResponse,
 } from '@octap/contracts';
 
 @Controller('v1/credits')
@@ -103,6 +105,23 @@ export class CreditsController {
     }
     if (isSandboxDigest(body.digest)) return this.sandbox.finalize(body);
     return this.posRedemptionService.finalize(body);
+  }
+
+  /**
+   * Cancels a redemption still waiting for the customer's signature (role gaps): a checkout redemption
+   * or a paid voucher claim. Its points are spendable again at once and `credits.redemption.failed`
+   * fires with `CANCELLED`. A 409 once the customer has signed: reverse it after it settles.
+   */
+  @Post('redeem/:transactionId/cancel')
+  @HttpCode(200)
+  @Scopes('write')
+  @SandboxSupported()
+  async cancelRedemption(
+    @Tenant() tenant: TenantContext,
+    @Param('transactionId', ParseUUIDPipe) transactionId: string,
+  ): Promise<CancelRedemptionResponse> {
+    if (tenant.environment === 'SANDBOX') return this.sandbox.cancel(tenant.organizationId, transactionId);
+    return this.posRedemptionService.cancel(tenant.organizationId, transactionId);
   }
 
   @Post('transactions/:transactionId/reverse')

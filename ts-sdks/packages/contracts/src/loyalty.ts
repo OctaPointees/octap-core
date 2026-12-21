@@ -193,6 +193,22 @@ export interface ConsoleReverseTransactionRequest extends ReasonInput<ReversalRe
   idempotencyKey: string;
 }
 
+/**
+ * `POST /v1/credits/redeem/{transactionId}/cancel`: a redemption still waiting for the customer's
+ * signature (a checkout redemption or a paid voucher claim) ends now instead of after 30 minutes: its
+ * points are spendable again, a paid claim's voucher goes back to the stock, and
+ * `credits.redemption.failed` fires with `failureCode: "CANCELLED"`. Once the customer has signed,
+ * it is a 409: reverse it after it settles instead. Cancelling again answers the same.
+ */
+export interface CancelRedemptionResponse {
+  /** Present, and true, only on a sandbox cancel. */
+  isSandbox?: true;
+  transactionId: string;
+  idempotencyKey: string;
+  status: 'FAILED';
+  failureCode: 'CANCELLED';
+}
+
 export interface ReverseTransactionResponse {
   /** Present, and true, only on a sandbox reversal (role gaps). */
   isSandbox?: true;

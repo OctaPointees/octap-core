@@ -584,10 +584,23 @@ export class SandboxRepository {
             'INVALID',
             `Sandbox voucher ${serial} cannot be used (current status: ${row.copy.expiresAt && row.copy.expiresAt <= now ? 'EXPIRED' : row.copy.status})`,
           );
-        if (row.copy.useDigest)
-          throw new SandboxVoucherError('CONFLICT', `Sandbox voucher ${serial} is already being used; finish or wait`);
         return row;
       });
+      // As live: an unsigned use can't land, so a new one replaces it and frees every copy it held.
+      const replaced = [
+        ...new Set(items.map((row) => row.copy.useDigest).filter((digest): digest is string => !!digest)),
+      ];
+      if (replaced.length)
+        await tx
+          .update(sandboxVoucherOwnerships)
+          .set({
+            useDigest: null,
+            useIdempotencyKey: null,
+            useOrderReference: null,
+            usePreparedAt: null,
+            updatedAt: now,
+          })
+          .where(inArray(sandboxVoucherOwnerships.useDigest, replaced));
       if (new Set(items.map((row) => row.copy.organizationCustomerId)).size > 1)
         throw new SandboxVoucherError('INVALID', 'All vouchers of one use must belong to one member');
       const digest = sandboxDigest();
@@ -767,6 +780,70 @@ export class SandboxRepository {
         .where(eq(sandboxCreditBalances.organizationCustomerId, original.organizationCustomerId))
         .returning();
       return { reversal, original: { ...original, status: 'REVERSED' as const }, balance: after };
+    });
+  }
+
+  /**
+   * The business cancels a sandbox redemption (or paid voucher claim) still waiting for a signature
+   * (role gaps): released as an abandoned hold is, its claim's copy CANCELLED. Undefined when it is no
+   * sandbox redemption of the organization; a settled one is answered as it stands.
+   */
+  async cancelHold(organizationId: string, transactionId: string): Promise<SandboxTransaction | undefined> {
+    return withTenant(this.db, organizationId, async (tx) => {
+      const [found] = await tx
+        .select({ member: sandboxLoyaltyTransactions.organizationCustomerId })
+        .from(sandboxLoyaltyTransactions)
+        .where(
+          and(
+            eq(sandboxLoyaltyTransactions.organizationId, organizationId),
+            eq(sandboxLoyaltyTransactions.id, transactionId),
+            eq(sandboxLoyaltyTransactions.transactionType, 'REDEEM'),
+          ),
+        );
+      if (!found) return undefined;
+      await this.lockBalance(tx, organizationId, found.member);
+      const [hold] = await tx
+        .select()
+        .from(sandboxLoyaltyTransactions)
+        .where(eq(sandboxLoyaltyTransactions.id, transactionId))
+        .for('update');
+      if (hold.status !== 'PENDING') return hold;
+      const [released] = await this.settleHold(tx, hold, 'FAILED');
+      return released;
+    });
+  }
+
+  /** The business cancels a prepared sandbox voucher use (role gaps): its copies can be used again. */
+  async cancelVoucherUse(organizationId: string, idempotencyKey: string): Promise<'CANCELLED' | 'USED' | undefined> {
+    return withTenant(this.db, organizationId, async (tx) => {
+      const copies = await tx
+        .select()
+        .from(sandboxVoucherOwnerships)
+        .where(
+          and(
+            eq(sandboxVoucherOwnerships.organizationId, organizationId),
+            eq(sandboxVoucherOwnerships.useIdempotencyKey, idempotencyKey),
+          ),
+        )
+        .for('update');
+      if (!copies.length) return undefined;
+      if (copies.some((copy) => copy.status === 'REDEEMED')) return 'USED';
+      await tx
+        .update(sandboxVoucherOwnerships)
+        .set({
+          useDigest: null,
+          useIdempotencyKey: null,
+          useOrderReference: null,
+          usePreparedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(
+          inArray(
+            sandboxVoucherOwnerships.id,
+            copies.map((copy) => copy.id),
+          ),
+        );
+      return 'CANCELLED';
     });
   }
 

@@ -1,4 +1,5 @@
 import type {
+  CancelVoucherUseRequest,
   CreateVoucherRequest,
   UpdateVoucherRequest,
   GrantVoucherRequest,
@@ -22,6 +23,7 @@ export type GrantVoucherBodyDto = GrantVoucherRequest;
 export type ReissueVoucherBodyDto = ReissueVoucherRequest;
 export type PrepareVoucherUseBodyDto = PrepareVoucherUseRequest | PrepareVoucherUsesRequest;
 export type FinalizeVoucherUseBodyDto = FinalizeVoucherUseRequest;
+export type CancelVoucherUseBodyDto = CancelVoucherUseRequest;
 
 export type CreateVoucherBatchBodyDto = CreateVoucherBatchRequest;
 

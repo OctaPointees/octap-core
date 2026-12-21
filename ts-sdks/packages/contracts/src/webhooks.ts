@@ -339,8 +339,9 @@ export interface CreditsEarnFailedEventData {
  * Why a spend of points failed:
  * - `REJECTED`: the chain refused the customer-signed transaction.
  * - `NOT_SIGNED`: the customer never signed it, and its hold ran out.
+ * - `CANCELLED`: the business cancelled it before the customer signed (`cancelRedemption`).
  */
-export type RedemptionFailureCode = 'REJECTED' | 'NOT_SIGNED';
+export type RedemptionFailureCode = 'REJECTED' | 'NOT_SIGNED' | 'CANCELLED';
 
 /**
  * `credits.redemption.failed`: a spend of points (a checkout redemption or a paid voucher claim) will

@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type {
+  CancelVoucherUseRequest,
+  CancelVoucherUseResponse,
   FinalizeVoucherUseRequest,
   PrepareVoucherUseRequest,
   PrepareVoucherUseResponse,
@@ -17,6 +19,7 @@ import { OperationsRepository } from '#infra/db/repositories/operations.reposito
 import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
 import { RESERVE_TTL_SECONDS, expirationOf } from '../credits/pos-redemption.service.js';
 import { toHttpError } from './rewards.service.js';
+import { mapHoldCancelError } from '../credits/hold-cancel-error.js';
 import { SponsoredTransactionService } from '../identity/sponsored-transaction.service.js';
 import { SuiTransactionBuilderClient } from '#infra/clients/sui/sui-transaction-builder.client.js';
 import { markWaiting } from '#domain/identity/signer-waiting.js';
@@ -164,6 +167,24 @@ export class VoucherUseService {
       RESERVE_TTL_SECONDS,
     );
     return respond(sponsored.digest, sponsored.transactionBytes);
+  }
+
+  /**
+   * The business cancels a prepared use the customer hasn't signed (role gaps): its vouchers are free
+   * at once. Its sponsored bytes are forgotten after the cancel commits.
+   */
+  async cancel(organizationId: string, request: CancelVoucherUseRequest): Promise<CancelVoucherUseResponse> {
+    if (typeof request?.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(request.idempotencyKey))
+      throw new BadRequestException(
+        'idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens',
+      );
+    await this.rewardsRepo
+      .cancelVoucherUse({ organizationId, idempotencyKey: request.idempotencyKey })
+      .catch(mapHoldCancelError);
+    const digest = await this.redis.get(useIdemKey(organizationId, request.idempotencyKey));
+    if (digest) await this.redis.del(useKey(digest));
+    await this.redis.del(useIdemKey(organizationId, request.idempotencyKey));
+    return { idempotencyKey: request.idempotencyKey, status: 'CANCELLED' };
   }
 
   async finalize(request: FinalizeVoucherUseRequest): Promise<RedeemVoucherResponse | RedeemVouchersResponse> {

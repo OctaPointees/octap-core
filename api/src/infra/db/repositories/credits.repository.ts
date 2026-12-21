@@ -542,6 +542,19 @@ export const reversalMirrorKey = (reversalTransactionId: string) =>
 export const CUSTOMER_REDEEM_COMMAND_TYPES = [POS_RESERVE_COMMAND_TYPE, VOUCHER_CLAIM_RESERVE_COMMAND_TYPE];
 
 /**
+ * A cancel refused (role gaps): `NOT_FOUND` (no such redemption or use), `SETTLED` (it already
+ * ended, `status` says how), `SIGNED` (the customer's signature is on its way to the chain).
+ */
+export class HoldCancelError extends Error {
+  constructor(
+    readonly kind: 'NOT_FOUND' | 'SETTLED' | 'SIGNED',
+    readonly status?: string,
+  ) {
+    super(kind);
+  }
+}
+
+/**
  * Durable commands that change a member's balance once they settle (OCT-334 reconciliation).
  * `VOUCHER_CLAIM` is a claim not yet decided: it becomes a paid `VOUCHER_CLAIM_RESERVE` or a free
  * `VOUCHER_GRANT`.
@@ -1857,6 +1870,78 @@ export class CreditsRepository {
    * Releases a POS hold and marks it FAILED. Returns false when abandonment must yield to
    * finalize, and 'already-settled' when a previous attempt has already settled the loyalty row.
    */
+  /**
+   * The business cancels a redemption still waiting for the customer's signature (role gaps, Hiếu
+   * 2026-12-21): a checkout redemption or a paid voucher claim. The same release as an abandoned hold
+   * (`releaseAbandonedPosHolds`), now instead of after 30 minutes, with failure code `CANCELLED`. The
+   * command is taken only while it is PENDING with no recorded digest, under its row lock, and
+   * `recordSubmitDigestForCommand` needs it open: so exactly one of "cancelled" and "the customer's
+   * signature is on its way" wins, and a finalize after the cancel is refused before anything is sent.
+   * Nothing about how a hold is reserved, signed or settled changes.
+   */
+  async cancelPendingRedemption(params: {
+    organizationId: string;
+    transactionId: string;
+  }): Promise<{ transaction: typeof loyaltyTransactions.$inferSelect; replayed: boolean }> {
+    return withTenant(this.db, params.organizationId, async (tx) => {
+      const [hold] = await tx
+        .select()
+        .from(loyaltyTransactions)
+        .where(
+          and(
+            eq(loyaltyTransactions.organizationId, params.organizationId),
+            eq(loyaltyTransactions.id, params.transactionId),
+          ),
+        );
+      if (!hold || hold.transactionType !== 'REDEEM') throw new HoldCancelError('NOT_FOUND');
+      if (hold.status === 'FAILED' && hold.failureCode === 'CANCELLED') return { transaction: hold, replayed: true };
+      if (hold.status !== 'PENDING') throw new HoldCancelError('SETTLED', hold.status);
+      const [command] = await tx
+        .select()
+        .from(operations)
+        .where(
+          and(
+            eq(operations.tenantId, params.organizationId),
+            eq(operations.idempotencyKey, hold.idempotencyKey),
+            inArray(operations.commandType, CUSTOMER_REDEEM_COMMAND_TYPES),
+          ),
+        )
+        .for('update');
+      if (!command || command.status !== 'PENDING' || command.suiTxDigest) throw new HoldCancelError('SIGNED');
+      const pending = await lockPendingTransaction(tx, hold.id);
+      if (!pending) throw new HoldCancelError('SETTLED', hold.status);
+      const now = new Date();
+      await tx
+        .update(operations)
+        .set({ status: 'FAILED', errorMessage: 'Cancelled by the business before the customer signed', updatedAt: now })
+        .where(eq(operations.id, command.id));
+      await settleVoucherClaim(tx, hold.id, { confirmed: false });
+      const [cancelled] = await tx
+        .update(loyaltyTransactions)
+        .set({ status: 'FAILED', failureCode: 'CANCELLED', updatedAt: now })
+        .where(eq(loyaltyTransactions.id, hold.id))
+        .returning();
+      await releaseLicenseTransaction(tx, pending.organizationId, pending.createdAt);
+      await recordEvent(tx, {
+        organizationId: params.organizationId,
+        type: 'credits.redemption.failed',
+        payload: {
+          transactionId: hold.id,
+          organizationEndUserId: hold.organizationCustomerId,
+          pointsAmount: Number(hold.pointsAmount),
+          failureCode: 'CANCELLED',
+        },
+      });
+      const ownership = await lockOwnership(tx, hold.organizationCustomerId);
+      if (ownership)
+        await tx
+          .update(creditOwnerships)
+          .set({ pendingRedemption: Number(ownership.pendingRedemption) - Number(hold.pointsAmount), updatedAt: now })
+          .where(eq(creditOwnerships.id, ownership.id));
+      return { transaction: cancelled, replayed: false };
+    });
+  }
+
   async failPosRedemptionOnChain(params: {
     loyaltyTransactionId: string;
     organizationEndUserId: string;

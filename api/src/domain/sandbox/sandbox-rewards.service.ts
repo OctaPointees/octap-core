@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  CancelVoucherUseRequest,
+  CancelVoucherUseResponse,
   ClaimVoucherRequest,
   ClaimVoucherResponse,
   FinalizeVoucherUseRequest,
@@ -111,6 +113,19 @@ export class SandboxRewardsService {
       isSandbox: true,
     };
     return single ? { ...vouchers[0], ...use } : use;
+  }
+
+  /** Cancels a prepared sandbox use (role gaps); one already used is a 409, as live. */
+  async cancelUse(organizationId: string, request: CancelVoucherUseRequest): Promise<CancelVoucherUseResponse> {
+    if (typeof request?.idempotencyKey !== 'string' || !IDEMPOTENCY_KEY.test(request.idempotencyKey))
+      throw new BadRequestException(
+        'idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens',
+      );
+    const outcome = await this.sandbox.cancelVoucherUse(organizationId, request.idempotencyKey);
+    if (!outcome) throw new NotFoundException('No redemption or voucher use waiting to be signed was found');
+    if (outcome === 'USED')
+      throw new ConflictException('It already ended (current status: REDEEMED); there is nothing to cancel');
+    return { idempotencyKey: request.idempotencyKey, status: 'CANCELLED', isSandbox: true };
   }
 
   /** Any non-empty signature finalizes a sandbox use: there is nothing on-chain to verify it against. */

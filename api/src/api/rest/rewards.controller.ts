@@ -9,6 +9,7 @@ import {
   Param,
   ParseUUIDPipe,
   BadRequestException,
+  HttpCode,
   UseGuards,
 } from '@nestjs/common';
 import { LedgerEvidenceService } from '#domain/credits/ledger-evidence.service.js';
@@ -32,6 +33,7 @@ import type {
   PrepareVoucherUseBodyDto,
   FinalizeVoucherUseBodyDto,
   VoucherCopyQueryDto,
+  CancelVoucherUseBodyDto,
 } from '../dto/rewards.dto.js';
 import type {
   VoucherDto,
@@ -44,6 +46,7 @@ import type {
   VoucherOwnershipEvidence,
   PrepareVoucherUsesResponse,
   VoucherCopyPage,
+  CancelVoucherUseResponse,
 } from '@octap/contracts';
 
 @Controller('v1/rewards')
@@ -202,6 +205,22 @@ export class RewardsController {
     }
     if (tenant.environment === 'SANDBOX') return this.sandbox.prepareUse(tenant.organizationId, body);
     return this.voucherUseService.prepare(tenant.organizationId, body);
+  }
+
+  /**
+   * Cancels a prepared voucher use the customer hasn't signed (role gaps), named by the key it was
+   * prepared under: its vouchers can be used again at once. A 409 once the customer has signed.
+   */
+  @Post('vouchers/use/cancel')
+  @HttpCode(200)
+  @Scopes('write')
+  @SandboxSupported()
+  async cancelVoucherUse(
+    @Tenant() tenant: TenantContext,
+    @Body() body: CancelVoucherUseBodyDto,
+  ): Promise<CancelVoucherUseResponse> {
+    if (tenant.environment === 'SANDBOX') return this.sandbox.cancelUse(tenant.organizationId, body);
+    return this.voucherUseService.cancel(tenant.organizationId, body);
   }
 
   /**
