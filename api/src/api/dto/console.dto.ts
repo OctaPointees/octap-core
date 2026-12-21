@@ -1,4 +1,6 @@
 import type {
+  BlockApiCredentialRequest,
+  UnblockApiCredentialRequest,
   EmailCodeCheck,
   VoucherPlanPreviewRequest,
   ChangeOrganizationSlugInput,
@@ -116,6 +118,8 @@ export type RequestLogTailQueryDto = Wire<RequestLogTailQuery>;
 export type RequestLogTimeseriesQueryDto = Wire<RequestLogTimeseriesQuery>;
 export type TraceQueryDto = Wire<TraceQuery>;
 export type AuditLogQueryDto = Wire<AuditLogQuery>;
+export type BlockApiCredentialBodyDto = Wire<BlockApiCredentialRequest>;
+export type UnblockApiCredentialBodyDto = Wire<UnblockApiCredentialRequest>;
 export type McpConnectionListQueryDto = Wire<McpConnectionListQuery>;
 export type McpToolCallQueryDto = Wire<McpToolCallQuery>;
 export type McpToolCallSummaryQueryDto = Wire<McpToolCallSummaryQuery>;

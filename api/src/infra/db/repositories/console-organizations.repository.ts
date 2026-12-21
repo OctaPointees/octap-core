@@ -1194,6 +1194,8 @@ export class ConsoleOrganizationsRepository {
           environment: apiCredentials.environment,
           createdAt: apiCredentials.createdAt,
           lastUsedAt: apiCredentials.lastUsedAt,
+          blockedAt: apiCredentials.blockedAt,
+          blockReasonCode: apiCredentials.blockReasonCode,
         })
         .from(apiCredentials)
         .where(and(eq(apiCredentials.organizationId, organizationId), eq(apiCredentials.status, 'ACTIVE')))

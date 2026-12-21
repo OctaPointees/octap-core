@@ -16,6 +16,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "ApiKeyBlockReason": {
+    "enum": [
+      "KEY_EXPOSED",
+      "OTHER",
+      "TERMS_VIOLATION",
+      "UNUSUAL_TRAFFIC"
+    ],
+    "type": "string"
+  },
   "AssistantPageName": {
     "description": "The console pages a question can be asked beside.",
     "enum": [
@@ -956,9 +965,46 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "blocked": {
+        "description": "Set while OctaP has blocked the key: every call with it is a 403 `API_KEY_BLOCKED` until OctaP\nunblocks it. `reasonCode` only when the organization can act on it (`API_KEY_BLOCK_REASONS_SHOWN`),\nnull otherwise. Revoking it still works.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "reasonCode": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "KEY_EXPOSED",
+                      "OTHER",
+                      "TERMS_VIOLATION",
+                      "UNUSUAL_TRAFFIC"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "reasonCode"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
+      "blocked",
       "createdAt",
       "environment",
       "id",
@@ -13543,6 +13589,44 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title"
     ]
   },
+  "PlatformApiCredentialsController_block_Body": {
+    "type": "object",
+    "properties": {
+      "reasonCode": {
+        "$ref": "#/components/schemas/ReasonInput_C"
+      },
+      "note": {
+        "description": "Up to `REASON_NOTE_MAX_LENGTH` characters; required with `OTHER`. Never shown to the other party.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reasonCode"
+    ]
+  },
+  "PlatformApiCredentialsController_block_Response": {
+    "$ref": "#/components/schemas/PlatformApiCredential",
+    "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too)."
+  },
+  "PlatformApiCredentialsController_list_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/PlatformApiCredential"
+    }
+  },
+  "PlatformApiCredentialsController_unblock_Body": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "description": "Internal, up to `REASON_NOTE_MAX_LENGTH` characters.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformApiCredentialsController_unblock_Response": {
+    "$ref": "#/components/schemas/PlatformApiCredential",
+    "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too)."
+  },
   "PlatformChangeRequestsController_approve_Body": {
     "type": "object",
     "properties": {
@@ -18211,6 +18295,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucher"
     ]
   },
+  "ReasonInput_C": {
+    "enum": [
+      "KEY_EXPOSED",
+      "OTHER",
+      "TERMS_VIOLATION",
+      "UNUSUAL_TRAFFIC"
+    ],
+    "type": "string"
+  },
   "ReceiptStepKind": {
     "enum": [
       "POINTS_ADJUSTED",
@@ -20710,9 +20803,46 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "blocked": {
+        "description": "Set while OctaP has blocked the key: every call with it is a 403 `API_KEY_BLOCKED` until OctaP\nunblocks it. `reasonCode` only when the organization can act on it (`API_KEY_BLOCK_REASONS_SHOWN`),\nnull otherwise. Revoking it still works.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "reasonCode": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "KEY_EXPOSED",
+                      "OTHER",
+                      "TERMS_VIOLATION",
+                      "UNUSUAL_TRAFFIC"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "reasonCode"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
+      "blocked",
       "createdAt",
       "environment",
       "id",
@@ -25997,6 +26127,75 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "pendingPointValue",
       "pointValueVnd",
       "policyVersion",
+      "status"
+    ]
+  },
+  "PlatformApiCredential": {
+    "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too).",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "keyPrefix": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "environment": {
+        "$ref": "#/components/schemas/ApiCredentialEnvironment"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "lastUsedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "blocked": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "reasonCode": {
+                "$ref": "#/components/schemas/ApiKeyBlockReason"
+              },
+              "note": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "note",
+              "reasonCode"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "blocked",
+      "createdAt",
+      "environment",
+      "id",
+      "keyPrefix",
+      "lastUsedAt",
+      "name",
       "status"
     ]
   },

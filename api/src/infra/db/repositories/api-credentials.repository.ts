@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, count, eq, getTableColumns } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { apiCredentials, organizations } from '../schema/organizations.schema.js';
+import { organizationMemberships, systemUsers } from '../schema/auth.schema.js';
 import { withTenant } from '../rls.js';
 import { requireLicenseCapacity } from './license-enforcement.js';
 import { recordAudit } from './audit.repository.js';
@@ -28,6 +29,69 @@ export class ApiCredentialsRepository {
       .innerJoin(organizations, eq(organizations.id, apiCredentials.organizationId))
       .where(eq(apiCredentials.keyHash, keyHash));
     return row;
+  }
+
+  /**
+   * Platform: an organization's active keys, oldest first, block state included. On the caller's
+   * transaction (a System Admin's), as the connection's own role.
+   */
+  async platformList(tx: DrizzleDb, organizationId: string): Promise<ApiCredential[]> {
+    return tx
+      .select()
+      .from(apiCredentials)
+      .where(and(eq(apiCredentials.organizationId, organizationId), eq(apiCredentials.status, 'ACTIVE')))
+      .orderBy(apiCredentials.createdAt)
+      .limit(100);
+  }
+
+  /**
+   * Platform: blocks or unblocks one of the organization's keys (`block` null unblocks), under a lock
+   * on its row, on the caller's transaction. Returns the key before and after, and whether it changed:
+   * a key that is not ACTIVE, or already as asked, is left as it is (a block keeps its first reason).
+   * Undefined when it is not one of the organization's.
+   */
+  async setBlock(
+    tx: DrizzleDb,
+    organizationId: string,
+    id: string,
+    block: { reasonCode: string; note: string | null } | null,
+  ): Promise<{ before: ApiCredential; after: ApiCredential; changed: boolean } | undefined> {
+    const where = and(eq(apiCredentials.organizationId, organizationId), eq(apiCredentials.id, id));
+    const [before] = await tx.select().from(apiCredentials).where(where).for('update');
+    if (!before) return undefined;
+    if (before.status !== 'ACTIVE' || (before.blockedAt !== null) === (block !== null))
+      return { before, after: before, changed: false };
+    const [after] = await tx
+      .update(apiCredentials)
+      .set(
+        block
+          ? { blockedAt: new Date(), blockReasonCode: block.reasonCode, blockNote: block.note, updatedAt: new Date() }
+          : { blockedAt: null, blockReasonCode: null, blockNote: null, updatedAt: new Date() },
+      )
+      .where(where)
+      .returning();
+    return { before, after, changed: true };
+  }
+
+  /** The organization's name and its active Owners' sign-in emails, on the caller's transaction. */
+  async ownerContacts(tx: DrizzleDb, organizationId: string): Promise<{ name: string; emails: string[] } | undefined> {
+    const [org] = await tx
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, organizationId));
+    if (!org) return undefined;
+    const owners = await tx
+      .select({ email: systemUsers.email })
+      .from(organizationMemberships)
+      .innerJoin(systemUsers, eq(systemUsers.id, organizationMemberships.systemUserId))
+      .where(
+        and(
+          eq(organizationMemberships.organizationId, organizationId),
+          eq(organizationMemberships.role, 'OWNER'),
+          eq(organizationMemberships.status, 'ACTIVE'),
+        ),
+      );
+    return { name: org.name, emails: owners.map((owner) => owner.email) };
   }
 
   /** Locks the credential row: a concurrent revoke or rename waits instead of overwriting. */

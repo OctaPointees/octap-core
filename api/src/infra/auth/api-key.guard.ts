@@ -30,6 +30,8 @@ import { outsideRequestContext, setRequestActor } from '#observability/request-c
 
 /** The `code` of a 403 to a key whose organization OctaP suspended (OCT-439). */
 export const ORGANIZATION_SUSPENDED = 'ORGANIZATION_SUSPENDED';
+/** The 403 `code` of a key a System Admin blocked (role gaps): it works again once unblocked. */
+export const API_KEY_BLOCKED = 'API_KEY_BLOCKED';
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
   private readonly logger = new Logger(ApiKeyGuard.name);
@@ -63,6 +65,15 @@ export class ApiKeyGuard implements CanActivate {
     if (credential.expiresAt && credential.expiresAt.getTime() < Date.now()) {
       throw new UnauthorizedException('API credential has expired');
     }
+    if (credential.blockedAt)
+      // Apart from a bad key: the key is right, OctaP stopped it. Why is in the console when the
+      // organization can act on it; otherwise OctaP's support answers.
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        code: API_KEY_BLOCKED,
+        message: 'OctaP has blocked this API key; its console shows it, or contact OctaP support',
+      });
 
     if (credential.organizationStatus === 'SUSPENDED')
       // A code an integration can branch on, apart from a bad key (OCT-439). It works again on reinstatement.

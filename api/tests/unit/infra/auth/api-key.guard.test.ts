@@ -97,6 +97,18 @@ describe('ApiKeyGuard: authentication', () => {
     expect(await guard(activeCredential({ expiresAt: new Date(Date.now() + 60_000) })).canActivate(ctx())).toBe(true);
   });
 
+  it('refuses a key OctaP blocked with 403 API_KEY_BLOCKED, apart from a bad key', async () => {
+    const ctx = () => executionContext({ headers: { authorization: 'Bearer k' } });
+    const refused = (await guard(activeCredential({ blockedAt: new Date(), blockReasonCode: 'UNUSUAL_TRAFFIC' }))
+      .canActivate(ctx())
+      .catch((error: unknown) => error)) as { getStatus(): number; getResponse(): unknown };
+    expect(refused.getStatus()).toBe(403);
+    expect(refused.getResponse()).toMatchObject({ code: 'API_KEY_BLOCKED' });
+    // The internal reason never reaches the caller.
+    expect(JSON.stringify(refused.getResponse())).not.toContain('UNUSUAL_TRAFFIC');
+    expect(await guard(activeCredential({ blockedAt: null })).canActivate(ctx())).toBe(true);
+  });
+
   it('rejects a stolen key replayed with a different org header (anti cross-tenant spoofing)', async () => {
     const ctx = executionContext({
       headers: { authorization: 'Bearer octap_live_org1key', 'x-organization-id': 'org-2' },

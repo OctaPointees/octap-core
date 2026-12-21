@@ -38,6 +38,7 @@ import type { MembersApiController, MembersController } from '../rest/members.co
 import type { ConsoleMembershipController, MembershipController, MyMembershipController } from '../rest/membership.controller.js';
 import type { ConsoleNotificationsController, PlatformAnnouncementsController, PlatformNotificationsController } from '../rest/notifications.controller.js';
 import type { ConsoleOrganizationSlugsController, OrganizationResolutionController, PlatformOrganizationsController } from '../rest/organizations.controller.js';
+import type { PlatformApiCredentialsController } from '../rest/platform-api-credentials.controller.js';
 import type { PlatformMembersController } from '../rest/platform-members.controller.js';
 import type { PlatformObservabilityController } from '../rest/platform-observability.controller.js';
 import type { PlatformPaymentTransfersController } from '../rest/platform-payment-transfers.controller.js';
@@ -488,6 +489,11 @@ export type PlatformOrganizationsController_owners_Query = { "q"?: Parameters<Pl
 export type OrganizationResolutionController_resolve_Response = Awaited<ReturnType<OrganizationResolutionController['resolve']>>;
 export type ConsoleOrganizationSlugsController_checkSlug_Response = Awaited<ReturnType<ConsoleOrganizationSlugsController['checkSlug']>>;
 export type ConsoleOrganizationSlugsController_checkSlug_Query = Parameters<ConsoleOrganizationSlugsController['checkSlug']>[1];
+export type PlatformApiCredentialsController_list_Response = Awaited<ReturnType<PlatformApiCredentialsController['list']>>;
+export type PlatformApiCredentialsController_block_Response = Awaited<ReturnType<PlatformApiCredentialsController['block']>>;
+export type PlatformApiCredentialsController_block_Body = Parameters<PlatformApiCredentialsController['block']>[3];
+export type PlatformApiCredentialsController_unblock_Response = Awaited<ReturnType<PlatformApiCredentialsController['unblock']>>;
+export type PlatformApiCredentialsController_unblock_Body = Parameters<PlatformApiCredentialsController['unblock']>[3];
 export type PlatformMembersController_list_Response = Awaited<ReturnType<PlatformMembersController['list']>>;
 export type PlatformMembersController_list_Query = Parameters<PlatformMembersController['list']>[2];
 export type PlatformMembersController_detail_Response = Awaited<ReturnType<PlatformMembersController['detail']>>;

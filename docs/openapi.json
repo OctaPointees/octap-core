@@ -13360,6 +13360,192 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
+    "/v1/platform/organizations/{organizationId}/api-credentials": {
+      "get": {
+        "operationId": "PlatformApiCredentialsController_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformApiCredentialsController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Api Credentials"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
+    "/v1/platform/organizations/{organizationId}/api-credentials/{credentialId}/block": {
+      "post": {
+        "operationId": "PlatformApiCredentialsController_block",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "credentialId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformApiCredentialsController_block_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Api Credentials"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformApiCredentialsController_block_Body"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/organizations/{organizationId}/api-credentials/{credentialId}/unblock": {
+      "post": {
+        "operationId": "PlatformApiCredentialsController_unblock",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "credentialId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformApiCredentialsController_unblock_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Api Credentials"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformApiCredentialsController_unblock_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/platform/test-messages/status": {
       "get": {
         "operationId": "PlatformTestMessagesController_testMessagesStatus",
@@ -21806,6 +21992,9 @@
       "name": "Platform Announcements"
     },
     {
+      "name": "Platform Api Credentials"
+    },
+    {
       "name": "Platform Change Requests"
     },
     {
@@ -21923,6 +22112,15 @@
         "enum": [
           "LIVE",
           "SANDBOX"
+        ],
+        "type": "string"
+      },
+      "ApiKeyBlockReason": {
+        "enum": [
+          "KEY_EXPOSED",
+          "OTHER",
+          "TERMS_VIOLATION",
+          "UNUSUAL_TRAFFIC"
         ],
         "type": "string"
       },
@@ -22866,9 +23064,46 @@
               "null",
               "string"
             ]
+          },
+          "blocked": {
+            "description": "Set while OctaP has blocked the key: every call with it is a 403 `API_KEY_BLOCKED` until OctaP\nunblocks it. `reasonCode` only when the organization can act on it (`API_KEY_BLOCK_REASONS_SHOWN`),\nnull otherwise. Revoking it still works.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string"
+                  },
+                  "reasonCode": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "KEY_EXPOSED",
+                          "OTHER",
+                          "TERMS_VIOLATION",
+                          "UNUSUAL_TRAFFIC"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "at",
+                  "reasonCode"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
+          "blocked",
           "createdAt",
           "environment",
           "id",
@@ -35453,6 +35688,44 @@
           "title"
         ]
       },
+      "PlatformApiCredentialsController_block_Body": {
+        "type": "object",
+        "properties": {
+          "reasonCode": {
+            "$ref": "#/components/schemas/ReasonInput_C"
+          },
+          "note": {
+            "description": "Up to `REASON_NOTE_MAX_LENGTH` characters; required with `OTHER`. Never shown to the other party.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reasonCode"
+        ]
+      },
+      "PlatformApiCredentialsController_block_Response": {
+        "$ref": "#/components/schemas/PlatformApiCredential",
+        "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too)."
+      },
+      "PlatformApiCredentialsController_list_Response": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformApiCredential"
+        }
+      },
+      "PlatformApiCredentialsController_unblock_Body": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "description": "Internal, up to `REASON_NOTE_MAX_LENGTH` characters.",
+            "type": "string"
+          }
+        }
+      },
+      "PlatformApiCredentialsController_unblock_Response": {
+        "$ref": "#/components/schemas/PlatformApiCredential",
+        "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too)."
+      },
       "PlatformChangeRequestsController_approve_Body": {
         "type": "object",
         "properties": {
@@ -40121,6 +40394,15 @@
           "voucher"
         ]
       },
+      "ReasonInput_C": {
+        "enum": [
+          "KEY_EXPOSED",
+          "OTHER",
+          "TERMS_VIOLATION",
+          "UNUSUAL_TRAFFIC"
+        ],
+        "type": "string"
+      },
       "ReceiptStepKind": {
         "enum": [
           "POINTS_ADJUSTED",
@@ -42620,9 +42902,46 @@
               "null",
               "string"
             ]
+          },
+          "blocked": {
+            "description": "Set while OctaP has blocked the key: every call with it is a 403 `API_KEY_BLOCKED` until OctaP\nunblocks it. `reasonCode` only when the organization can act on it (`API_KEY_BLOCK_REASONS_SHOWN`),\nnull otherwise. Revoking it still works.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string"
+                  },
+                  "reasonCode": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "KEY_EXPOSED",
+                          "OTHER",
+                          "TERMS_VIOLATION",
+                          "UNUSUAL_TRAFFIC"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "at",
+                  "reasonCode"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
+          "blocked",
           "createdAt",
           "environment",
           "id",
@@ -47907,6 +48226,75 @@
           "pendingPointValue",
           "pointValueVnd",
           "policyVersion",
+          "status"
+        ]
+      },
+      "PlatformApiCredential": {
+        "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too).",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "keyPrefix": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/ApiCredentialEnvironment"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string"
+                  },
+                  "reasonCode": {
+                    "$ref": "#/components/schemas/ApiKeyBlockReason"
+                  },
+                  "note": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  }
+                },
+                "required": [
+                  "at",
+                  "note",
+                  "reasonCode"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "blocked",
+          "createdAt",
+          "environment",
+          "id",
+          "keyPrefix",
+          "lastUsedAt",
+          "name",
           "status"
         ]
       },

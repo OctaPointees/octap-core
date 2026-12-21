@@ -743,6 +743,13 @@
       "when": 1797827548606,
       "tag": "0105_platform_audit_log",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797828002210,
+      "tag": "0106_api_key_block",
+      "breakpoints": true
     }
   ]
 }
