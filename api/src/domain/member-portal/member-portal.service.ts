@@ -149,6 +149,8 @@ export class MemberPortalService {
         const step = transactionStep(item, detail?.reversedType ?? null, detail?.unrecognised ?? null);
         const bonus = detail?.levelName && detail.levelBonusPoints > 0;
         return {
+          transactionId: item.id,
+          disputable: item.transactionType === 'REDEEM' && item.status === 'CONFIRMED',
           kind: step.kind,
           points: step.points,
           at: step.at,
@@ -171,6 +173,8 @@ export class MemberPortalService {
     const rows = await this.repo.vouchers(endUserId);
     return {
       vouchers: rows.map((row) => ({
+        voucherOwnershipId: row.id,
+        disputable: row.status === 'REDEEMED' && !row.replaced,
         membershipId: row.membershipId,
         shopName: row.shopName,
         title: row.title,

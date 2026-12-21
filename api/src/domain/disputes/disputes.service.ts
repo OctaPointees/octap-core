@@ -43,14 +43,18 @@ const REISSUE_REASON: Record<'VOUCHER_BROKEN' | 'NOT_ME', string> = {
   NOT_ME: "Used by someone else (member's dispute)",
 };
 
+/** A 409 the portal tells apart by `code` (`DISPUTE_` + the problem). */
+const conflict = (code: string, message: string) =>
+  new ConflictException({ statusCode: 409, error: 'Conflict', code: `DISPUTE_${code}`, message });
+
 const FILE_PROBLEM: Record<DisputeFileError['problem'], () => Error> = {
   NOT_MEMBER: () => new NotFoundException('Membership not found'),
   NO_SUBJECT: () => new NotFoundException('That transaction or voucher is not yours here'),
   NOT_DISPUTABLE: () =>
-    new ConflictException('Only a confirmed spend or voucher claim, or a used voucher, can be disputed'),
-  ALREADY_RETURNED: () => new ConflictException('This was already given back'),
-  ALREADY_OPEN: () => new ConflictException('A dispute about this is already open'),
-  LIMIT: () => new ConflictException('You have 5 open disputes at this shop: wait for an answer first'),
+    conflict('NOT_DISPUTABLE', 'Only a confirmed spend or voucher claim, or a used voucher, can be disputed'),
+  ALREADY_RETURNED: () => conflict('ALREADY_RETURNED', 'This was already given back'),
+  ALREADY_OPEN: () => conflict('ALREADY_OPEN', 'A dispute about this is already open'),
+  LIMIT: () => conflict('LIMIT', 'You have 5 open disputes at this shop: wait for an answer first'),
 };
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);

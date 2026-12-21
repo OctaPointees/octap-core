@@ -53,6 +53,17 @@ export const DISPUTE_REJECT_REASONS_SHOWN = [
   'AGAINST_TERMS',
 ] as const satisfies readonly DisputeRejectReason[];
 
+/**
+ * The 409 `code`s of `POST /v1/me/programs/{membershipId}/disputes`: the line can't be disputed, it was
+ * already given back, one is already open, or the member has `MEMBER_DISPUTE_OPEN_LIMIT` open here.
+ */
+export const DISPUTE_FILE_CONFLICTS = [
+  'DISPUTE_NOT_DISPUTABLE',
+  'DISPUTE_ALREADY_RETURNED',
+  'DISPUTE_ALREADY_OPEN',
+  'DISPUTE_LIMIT',
+] as const;
+
 /** `POST /v1/me/programs/{membershipId}/disputes`. */
 export interface MemberPortalDisputeRequest {
   kind: DisputeKind;

@@ -112,7 +112,11 @@ describe('member disputes', () => {
     const line = await spend(300);
     const filed = (await file({ kind: 'RETURNED', transactionId: line.id, note: 'Đổi size' }).expect(201)).body;
     expect(filed).toMatchObject({ kind: 'RETURNED', status: 'OPEN', transactionId: line.id, note: 'Đổi size' });
-    await file({ kind: 'NOT_ME', transactionId: line.id }).expect(409);
+    expect((await file({ kind: 'NOT_ME', transactionId: line.id }).expect(409)).body.code).toBe('DISPUTE_ALREADY_OPEN');
+    // The portal lists the line with its id, as one the member may dispute.
+    const activity = (await ctx.http().get(`/v1/me/programs/${member.memberId}/activity`).set(portal()).expect(200))
+      .body.items;
+    expect(activity).toContainEqual(expect.objectContaining({ transactionId: line.id, disputable: true }));
     expect((await events('member.dispute.opened'))[0]?.payload).toMatchObject({
       disputeId: filed.id,
       organizationEndUserId: member.memberId,

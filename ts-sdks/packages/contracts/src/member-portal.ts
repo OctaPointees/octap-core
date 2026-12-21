@@ -111,6 +111,13 @@ export interface MemberPortalProgramsResponse {
 
 /** One line of a shop's history, from `GET /v1/me/programs/:membershipId/activity`. */
 export interface MemberPortalActivity {
+  /** The transaction: what a dispute about this line names (`transactionId`). */
+  transactionId?: string;
+  /**
+   * True on a confirmed spend or voucher claim nothing reversed: the member may report it as returned
+   * or not theirs (role gaps). False on any other line.
+   */
+  disputable?: boolean;
   kind: ReceiptStepKind;
   points: number | null;
   at: string;
@@ -143,6 +150,13 @@ export interface MemberPortalActivityResponse {
 
 /** One of the customer's vouchers, from `GET /v1/me/vouchers`. */
 export interface MemberPortalVoucher {
+  /** This copy: what a dispute about it names (`voucherOwnershipId`). */
+  voucherOwnershipId?: string;
+  /**
+   * True on a used copy with no replacement yet: the member may report it as not working or not
+   * theirs (role gaps).
+   */
+  disputable?: boolean;
   membershipId: string;
   shopName: string;
   title: string;
