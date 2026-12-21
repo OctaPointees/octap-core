@@ -15,8 +15,8 @@ export const CAMPAIGN_MAX_DESCRIPTION_LENGTH = 2000;
  * A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:
  * - Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the
  *   program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is
- *   refused (422), never earned at the base rate instead. An earn that names no campaign gets no
- *   campaign boost: a campaign never applies on its own.
+ *   refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no
+ *   campaign gets it too, while it is live.
  * - Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing
  *   voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`).
  */
@@ -30,6 +30,11 @@ export interface CampaignDto {
   endsAt: string;
   /** 20000 is 2x. `null`: the campaign boosts no earn, it only groups vouchers. */
   multiplierBps: number | null;
+  /**
+   * Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are
+   * live, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.
+   */
+  autoApply: boolean;
   /** Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier. */
   earnBoostLive: boolean;
   createdByUserId: string | null;
@@ -64,12 +69,14 @@ export interface CreateCampaignRequest {
    * @TJS-type ["integer", "null"]
    */
   multiplierBps?: number | null;
+  /** Also boost earns that name no campaign, while it is live. Needs `multiplierBps`. Defaults to `false`. */
+  autoApply?: boolean;
 }
 
 /**
  * Changes to a campaign; send only what changes. Who may change what follows its status:
  * - DRAFT: everything, by the Owner or a Business Developer. Nothing has been approved yet.
- * - ACTIVE or PAUSED: only the Owner, who approved it. `name`, `description` and a later or
+ * - ACTIVE or PAUSED: only the Owner, who approved it. `name`, `description`, `autoApply` and a later or
  *   earlier `endsAt` (still in the future). `startsAt` and `multiplierBps` were approved and earned with,
  *   so they stay: end the campaign and create another instead.
  * - ENDED or ARCHIVED: nothing.
@@ -87,6 +94,7 @@ export interface UpdateCampaignRequest {
    * @TJS-type ["integer", "null"]
    */
   multiplierBps?: number | null;
+  autoApply?: boolean;
 }
 
 /** The most vouchers one add or remove call takes. */

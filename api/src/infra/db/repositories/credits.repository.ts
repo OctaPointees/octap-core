@@ -586,12 +586,13 @@ export async function releaseAbandonedPosHolds(
  * row's organization (`tenantOf`).
  */
 /**
- * The campaign an earn records (OCT-340): the one it named, or none. `campaign_auto_applied` stays
- * false: campaigns no longer apply on their own (2026-12-20), and the column only describes earns
- * recorded before that.
+ * The campaign an earn records (OCT-340): the one it named, or else the one applied on its own
+ * (`autoApply`), flagged so it is told apart from a named one.
  */
-function appliedCampaign(params: { campaignId?: string }) {
-  return { campaignId: params.campaignId ?? null, campaignAutoApplied: false };
+function appliedCampaign(params: { campaignId?: string; autoCampaignId?: string }) {
+  if (params.campaignId !== undefined) return { campaignId: params.campaignId, campaignAutoApplied: false };
+  if (params.autoCampaignId !== undefined) return { campaignId: params.autoCampaignId, campaignAutoApplied: true };
+  return { campaignId: null, campaignAutoApplied: false };
 }
 
 @Injectable()
@@ -710,6 +711,8 @@ export class CreditsRepository {
     receiptReference?: string;
     metadata?: Record<string, unknown>;
     campaignId?: string;
+    /** The campaign applied on its own (`autoApply`) when the request named none. */
+    autoCampaignId?: string;
     multiplierBps?: number;
     level?: { levelId: string; name: string; multiplierBps: number };
   }) {
@@ -797,6 +800,11 @@ export class CreditsRepository {
     metadata?: Record<string, unknown>;
     /** The campaign the request named (OCT-340); validated by the caller for new work. */
     campaignId?: string;
+    /**
+     * The campaign applied on its own (`autoApply`) when the request named none: recorded, sent to the
+     * chain and in the event, but not in the intent, so a retry that names none still matches.
+     */
+    autoCampaignId?: string;
     /** The campaign's own boost, sent to the chain; omitted is none (10000, 1x). */
     campaignMultiplierBps?: number;
     /** The whole boost: the campaign's and the level's extras added, capped at 10x. Omitted is 1x. */

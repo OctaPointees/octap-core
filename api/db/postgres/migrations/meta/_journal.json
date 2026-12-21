@@ -722,13 +722,6 @@
       "when": 1797711658581,
       "tag": "0102_retier_plans",
       "breakpoints": true
-    },
-    {
-      "idx": 103,
-      "version": "7",
-      "when": 1797752674488,
-      "tag": "0103_campaigns_drop_auto_apply",
-      "breakpoints": true
     }
   ]
 }

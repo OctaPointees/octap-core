@@ -163,8 +163,8 @@ export function emailCodeEntryOf(
 }
 
 /**
- * Editing an ACTIVE or PAUSED campaign: moving its end can end it at once, so it weighs as much as
- * ending it. A DRAFT boosts nothing and edits freely.
+ * Editing an ACTIVE or PAUSED campaign: moving its end can end it at once, and turning auto-apply on
+ * boosts every earn, so it weighs as much as ending it. A DRAFT boosts nothing and edits freely.
  */
 export const EDITING_AN_APPROVED_CAMPAIGN = 'editing an approved campaign';
 

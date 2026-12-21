@@ -19,23 +19,29 @@ export function combinedMultiplierBps(campaignMultiplierBps: number, levelMultip
 export interface CampaignBoost {
   campaignId: string | null;
   multiplierBps: number;
+  /** The campaign applied on its own (`autoApply`): the earn named none. */
+  autoApplied: boolean;
 }
 
 /**
- * The boost an earn naming `campaignId` gets (OCT-340). Naming none, it gets no campaign boost (1x):
- * a campaign only boosts an earn that names it, so the store always says which promotion applies
- * (campaigns no longer apply on their own, 2026-12-20). A campaign that is not this organization's,
- * not ACTIVE, outside its `[startsAt, endsAt]` window, or without a multiplier is a 422: the earn is
- * refused, never earned at the base rate instead, which would hide a broken POS integration. Shared
- * with the sandbox, so both boost the same way.
+ * The boost an earn naming `campaignId` gets (OCT-340). Naming none, it gets the live auto-applied
+ * campaign with the highest multiplier (`CampaignsRepository.findAutoApplied`), or none (1x). A
+ * campaign that is not this organization's, not ACTIVE, outside its `[startsAt, endsAt]` window, or
+ * without a multiplier is a 422: the earn is refused, never earned at the base rate instead, which
+ * would hide a broken POS integration. Shared with the sandbox, so both boost the same way.
  */
 export async function campaignBoost(
-  repo: Pick<CampaignsRepository, 'find'>,
+  repo: Pick<CampaignsRepository, 'find' | 'findAutoApplied'>,
   organizationId: string,
   campaignId: unknown,
   now: Date = new Date(),
 ): Promise<CampaignBoost> {
-  if (campaignId === undefined) return { campaignId: null, multiplierBps: BASE_MULTIPLIER_BPS };
+  if (campaignId === undefined) {
+    const auto = await repo.findAutoApplied(organizationId, now);
+    return auto
+      ? { campaignId: auto.id, multiplierBps: auto.multiplierBps!, autoApplied: true }
+      : { campaignId: null, multiplierBps: BASE_MULTIPLIER_BPS, autoApplied: false };
+  }
   if (typeof campaignId !== 'string' || !UUID_PATTERN.test(campaignId)) {
     throw new BadRequestException('campaignId must be a campaign id');
   }
@@ -53,5 +59,5 @@ export async function campaignBoost(
   if (campaign.multiplierBps === null) {
     throw new UnprocessableEntityException(`Campaign ${campaignId} boosts no earn; it only groups vouchers`);
   }
-  return { campaignId, multiplierBps: campaign.multiplierBps };
+  return { campaignId, multiplierBps: campaign.multiplierBps, autoApplied: false };
 }

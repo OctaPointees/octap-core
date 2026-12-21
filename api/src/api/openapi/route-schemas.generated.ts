@@ -75,7 +75,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "CampaignsController_get_Response": {
     "$ref": "#/components/schemas/CampaignDto",
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
   "CampaignsController_list_Query": {
     "type": "object",
@@ -1382,7 +1382,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleCampaignsController_activate_Response": {
     "$ref": "#/components/schemas/CampaignDto",
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
   "ConsoleCampaignsController_addVouchers_Body": {
     "type": "object",
@@ -1440,6 +1440,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "number"
         ]
       },
+      "autoApply": {
+        "description": "Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are\nlive, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.",
+        "type": "boolean"
+      },
       "earnBoostLive": {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
@@ -1473,6 +1477,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "approvedAt",
       "approvedByUserId",
+      "autoApply",
       "createdAt",
       "createdByUserId",
       "description",
@@ -1509,7 +1514,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleCampaignsController_archive_Response": {
     "$ref": "#/components/schemas/CampaignDto",
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
   "ConsoleCampaignsController_create_Body": {
     "type": "object",
@@ -1537,6 +1542,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "integer",
           "null"
         ]
+      },
+      "autoApply": {
+        "description": "Also boost earns that name no campaign, while it is live. Needs `multiplierBps`. Defaults to `false`.",
+        "type": "boolean"
       }
     },
     "required": [
@@ -1547,7 +1556,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleCampaignsController_create_Response": {
     "$ref": "#/components/schemas/CampaignDto",
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
   "ConsoleCampaignsController_detail_Response": {
     "description": "A campaign with its vouchers, in `code` order.",
@@ -1590,6 +1599,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "number"
         ]
       },
+      "autoApply": {
+        "description": "Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are\nlive, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.",
+        "type": "boolean"
+      },
       "earnBoostLive": {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
@@ -1623,6 +1636,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "approvedAt",
       "approvedByUserId",
+      "autoApply",
       "createdAt",
       "createdByUserId",
       "description",
@@ -1640,7 +1654,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleCampaignsController_end_Response": {
     "$ref": "#/components/schemas/CampaignDto",
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
   "ConsoleCampaignsController_list_Query": {
     "type": "object",
@@ -1681,7 +1695,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleCampaignsController_pause_Response": {
     "$ref": "#/components/schemas/CampaignDto",
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
   "ConsoleCampaignsController_removeVouchers_Body": {
     "type": "object",
@@ -1739,6 +1753,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "number"
         ]
       },
+      "autoApply": {
+        "description": "Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are\nlive, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.",
+        "type": "boolean"
+      },
       "earnBoostLive": {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
@@ -1772,6 +1790,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "approvedAt",
       "approvedByUserId",
+      "autoApply",
       "createdAt",
       "createdByUserId",
       "description",
@@ -1808,7 +1827,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   },
   "ConsoleCampaignsController_resume_Response": {
     "$ref": "#/components/schemas/CampaignDto",
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
   "ConsoleCampaignsController_update_Body": {
     "type": "object",
@@ -1836,12 +1855,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "integer",
           "null"
         ]
+      },
+      "autoApply": {
+        "type": "boolean"
       }
     }
   },
   "ConsoleCampaignsController_update_Response": {
     "$ref": "#/components/schemas/CampaignDto",
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
   "ConsoleChangeRequestsController_list_Query": {
     "type": "object",
@@ -4098,7 +4120,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "campaignId": {
-        "description": "One campaign's transactions: the earns it boosted (OCT-340); sandbox ones with a sandbox key.",
+        "description": "One campaign's transactions: the earns it boosted (OCT-340), named or applied on its own; sandbox ones with a sandbox key.",
         "type": "string"
       },
       "credentialId": {
@@ -10648,7 +10670,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "campaignId": {
-        "description": "One campaign's transactions: the earns it boosted (OCT-340); sandbox ones with a sandbox key.",
+        "description": "One campaign's transactions: the earns it boosted (OCT-340), named or applied on its own; sandbox ones with a sandbox key.",
         "type": "string"
       },
       "credentialId": {
@@ -20168,7 +20190,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "CampaignDto": {
-    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. An earn that names no campaign gets no\n  campaign boost: a campaign never applies on its own.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`).",
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that names no\n  campaign gets it too, while it is live.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`).",
     "type": "object",
     "properties": {
       "id": {
@@ -20201,6 +20223,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
+      },
+      "autoApply": {
+        "description": "Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are\nlive, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.",
+        "type": "boolean"
       },
       "earnBoostLive": {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
@@ -20235,6 +20261,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "approvedAt",
       "approvedByUserId",
+      "autoApply",
       "createdAt",
       "createdByUserId",
       "description",
@@ -22883,7 +22910,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "campaignAutoApplied": {
-        "description": "On an EARN recorded before campaigns stopped applying on their own (2026-12-20): the campaign\napplied because it was set to, the earn having named none. Always false for later earns.",
+        "description": "On an EARN: the campaign applied on its own (`autoApply`), the earn having named none.",
         "type": "boolean"
       },
       "multiplierBps": {

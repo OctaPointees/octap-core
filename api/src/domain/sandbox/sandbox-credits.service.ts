@@ -90,6 +90,7 @@ export class SandboxCreditsService {
         receiptReference: request.receiptReference,
         metadata: request.metadata,
         campaignId: typeof request.campaignId === 'string' ? request.campaignId : undefined,
+        ...(boost?.autoApplied ? { autoCampaignId: boost.campaignId! } : {}),
       })
       .catch(mapWriteError);
     return {

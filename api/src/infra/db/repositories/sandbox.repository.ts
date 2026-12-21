@@ -58,6 +58,11 @@ export class SandboxRepository {
     metadata?: Record<string, unknown>;
     /** The campaign the request named (OCT-340); part of the replay check. */
     campaignId?: string;
+    /**
+     * The campaign applied on its own (`autoApply`) when the request named none: recorded, as live,
+     * but not in the replay check, so a retry that names none still matches.
+     */
+    autoCampaignId?: string;
   }): Promise<{ transaction: SandboxTransaction; balance: SandboxBalance }> {
     const payloadHash = hashPayload({
       type: 'EARN',
@@ -82,8 +87,8 @@ export class SandboxRepository {
           payloadHash,
           receiptReference: params.receiptReference,
           metadata: params.metadata ?? {},
-          campaignId: params.campaignId ?? null,
-          campaignAutoApplied: false,
+          campaignId: params.campaignId ?? params.autoCampaignId ?? null,
+          campaignAutoApplied: params.campaignId === undefined && params.autoCampaignId !== undefined,
           digest: sandboxDigest(),
         })
         .onConflictDoNothing()

@@ -15,6 +15,7 @@ const CAMPAIGN = {
   startsAt: new Date('2026-12-01T00:00:00Z'),
   endsAt: new Date('2026-12-31T00:00:00Z'),
   multiplierBps: 20_000,
+  autoApply: false,
   createdByUserId: 'user-1',
   approvedByUserId: 'user-1',
   approvedAt: new Date('2026-12-01T00:00:00Z'),
@@ -54,7 +55,7 @@ describe('editing an approved campaign needs the email code, and never goes thro
   it('lets the Owner edit with a code checked', async () => {
     const { campaigns, isOpen } = service(true);
     await expect(
-      campaigns.update('user-1', 'org-1', 'campaign-1', { name: 'Weekend 3x' }, { holder, throughAi: false }),
+      campaigns.update('user-1', 'org-1', 'campaign-1', { autoApply: true }, { holder, throughAi: false }),
     ).resolves.toMatchObject({ id: 'campaign-1' });
     expect(isOpen).toHaveBeenCalledWith(holder, 'org-1');
   });
@@ -78,7 +79,7 @@ describe('editing an approved campaign needs the email code, and never goes thro
   it('refuses an MCP host or the dashboard assistant, even with a code open', async () => {
     const { campaigns, isOpen } = service(true);
     await expect(
-      campaigns.update('user-1', 'org-1', 'campaign-1', { name: 'Weekend 3x' }, { holder, throughAi: true }),
+      campaigns.update('user-1', 'org-1', 'campaign-1', { autoApply: true }, { holder, throughAi: true }),
     ).rejects.toMatchObject({ status: 403, message: expect.stringMatching(/can't be done through an AI app/) });
     expect(isOpen).not.toHaveBeenCalled();
   });
