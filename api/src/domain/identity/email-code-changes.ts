@@ -43,11 +43,11 @@ const ID = '[^/]+';
 
 export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
   {
+    // An Owner or a Business Developer (role gaps, Hiếu 2026-12-21): each confirms with a code.
     name: 'blocking or unblocking a member',
     method: 'PATCH',
     path: new RegExp(`^members/${ID}$`),
     when: (body) => 'status' in body,
-    ownerOnly: true,
   },
   {
     name: "setting a member's level by hand",

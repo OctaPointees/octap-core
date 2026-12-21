@@ -8,6 +8,8 @@ import type {
   MembershipMode,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
+
+type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 import { ConsoleNotFoundError, ConsoleOrganizationsRepository } from './console-organizations.repository.js';
 import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
@@ -170,8 +172,16 @@ export class MembersRepository {
       .where(and(eq(organizationCustomers.organizationId, organizationId), eq(organizationCustomers.id, memberId)));
     return row && toProfile(row);
   }
+  /**
+   * Blocking or unblocking alone is an Owner's or a Business Developer's (role gaps, Hiếu 2026-12-21);
+   * any change to metadata stays the Owner's. Both under the same locks.
+   */
   patch(userId: string, organizationId: string, memberId: string, input: MemberProfilePatch) {
-    return this.access.withAccess(userId, organizationId, true, async (tx) => {
+    const statusOnly = Object.keys(input).every((key) => key === 'status');
+    const access = statusOnly
+      ? <T>(action: (tx: Tx) => Promise<T>) => this.access.withEditorWriteAccess(userId, organizationId, action)
+      : <T>(action: (tx: Tx) => Promise<T>) => this.access.withAccess(userId, organizationId, true, action);
+    return access(async (tx) => {
       const ofMember = and(
         eq(organizationCustomers.organizationId, organizationId),
         eq(organizationCustomers.id, memberId),

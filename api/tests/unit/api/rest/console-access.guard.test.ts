@@ -373,8 +373,9 @@ describe('ConsoleAccessGuard', () => {
         const live = await asOwner.run({ ...key, body }).result.catch((error) => error);
         expect(live.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
       }
-      // Changing a member is the Owner's too: the route refuses a Developer, with no code offered.
-      await expect(asDeveloper.run({ ...block, headers: bearer('google') }).result).resolves.toBe(true);
+      // Blocking a member both may do (role gaps, Hiếu 2026-12-21): a Developer is asked for a code too.
+      const blocked = await asDeveloper.run({ ...block, headers: bearer('google') }).result.catch((error) => error);
+      expect(blocked.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
       // A change both may make still asks a Developer for a code.
       const webhook = {
         ...invite,

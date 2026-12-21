@@ -73,32 +73,17 @@ describe('AuditLogService', () => {
     });
   });
 
-  it('limits a Business Developer to the integration targets, without staff emails, whatever the query asks (OCT-433)', async () => {
+  it('reads every entry for a Business Developer, as asked, without staff emails (role gaps; OCT-433)', async () => {
     const { service, page } = setup(false, 'BUSINESS_DEVELOPER');
     await service.list('u', ORG, { action: 'api_key.' });
-    await service.list('u', ORG, { targetType: 'webhook_endpoint' });
+    for (const targetType of ['member', 'invitation', 'organization']) await service.list('u', ORG, { targetType });
     expect(page.mock.calls.map((call) => call[2])).toEqual([
-      {
-        action: 'api_key.',
-        targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery', 'sandbox'],
-        hideActorEmails: true,
-      },
-      {
-        targetType: 'webhook_endpoint',
-        targetTypes: ['api_key', 'webhook_endpoint', 'webhook_delivery', 'sandbox'],
-        hideActorEmails: true,
-      },
+      { action: 'api_key.', hideActorEmails: true },
+      { targetType: 'member', hideActorEmails: true },
+      { targetType: 'invitation', hideActorEmails: true },
+      { targetType: 'organization', hideActorEmails: true },
     ]);
   });
-
-  it.each(['member', 'invitation', 'organization'])(
-    'is a 403 for a Business Developer asking for targetType %s',
-    async (targetType) => {
-      const { service, page } = setup(false, 'BUSINESS_DEVELOPER');
-      await expect(service.list('u', ORG, { targetType })).rejects.toBeInstanceOf(ForbiddenException);
-      expect(page).not.toHaveBeenCalled();
-    },
-  );
 
   it('is a 403 for anyone without an active Owner or Developer membership', async () => {
     await expect(setup(true).service.list('u', ORG, {})).rejects.toBeInstanceOf(ForbiddenException);
