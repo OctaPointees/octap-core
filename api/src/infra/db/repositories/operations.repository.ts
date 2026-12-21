@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { operations } from '../schema/operations.schema.js';
 
@@ -186,11 +186,19 @@ export class OperationsRepository {
    * outcome-unknown submit can be resolved by asking the chain about exactly this digest
    * (`ChainOutcomeReconciler`). Settled rows (SUBMITTED/FAILED) are left alone.
    */
-  async recordSubmitDigest(id: string, suiTxDigest: string, expirationEpoch: bigint | null) {
-    await this.db
+  /**
+   * The chain-submit worker records the digest of a command it claimed, before sending. Only while
+   * it is still `PROCESSING`: false once it was swept to UNKNOWN or settled (the reconciler failed
+   * it, the indexer confirmed it), and the caller must not send then, or a write the books call
+   * failed could still land on the chain.
+   */
+  async recordSubmitDigest(id: string, suiTxDigest: string, expirationEpoch: bigint | null): Promise<boolean> {
+    const rows = await this.db
       .update(operations)
       .set({ suiTxDigest, suiTxExpirationEpoch: expirationEpoch, updatedAt: new Date() })
-      .where(and(eq(operations.id, id), inArray(operations.status, ['PENDING', 'PROCESSING', 'UNKNOWN'])));
+      .where(and(eq(operations.id, id), eq(operations.status, 'PROCESSING')))
+      .returning({ id: operations.id });
+    return rows.length > 0;
   }
 
   /**
@@ -221,9 +229,10 @@ export class OperationsRepository {
   /**
    * Commands whose chain outcome nobody has learned, untouched for `olderThanMs`, oldest first:
    * UNKNOWN chain-submit earns, and POS redemptions whose finalize recorded a digest but never
-   * settled (`executeSponsoredRedeem` or the wait after it threw). A POS reserve with no digest was
-   * never finalized, so there is nothing on-chain to ask about; only an unsigned hold of
-   * `abandonedUnsignedCommandTypes` is listed, once it is old enough to be abandoned.
+   * settled (`executeSponsoredRedeem` or the wait after it threw). A customer redeem with no digest
+   * was never finalized, so there is nothing on-chain to ask about: an unsigned hold of
+   * `abandonedUnsignedCommandTypes` (a checkout redemption, a paid claim, a voucher use) is listed
+   * once it is old enough to be abandoned, to be released.
    */
   async listUnresolvedChainOutcomes(params: {
     /** Worker-signed commands: only an UNKNOWN one needs settling (earn, reversal). */
@@ -342,16 +351,19 @@ export class OperationsRepository {
    * Flips PROCESSING rows untouched for longer than `olderThanMs` to UNKNOWN: a worker claimed
    * them, then died before calling `markSubmitted`/`markFailed`, so whether the chain effect
    * happened was never learned. Never auto-retried from here — blindly resubmitting could create
-   * a second business effect, which is exactly what durable commands exist to prevent. Meant to
-   * run once at worker startup, before the first poll, so a crashed previous instance's rows
-   * are surfaced (not silently stuck forever) rather than reclaimed.
+   * a second business effect, which is exactly what durable commands exist to prevent. Runs at
+   * worker startup, so a crashed previous instance's rows are surfaced, and then every reconcile
+   * tick, so a row left behind while the worker kept running (a lost write, a restart faster than
+   * the threshold) doesn't wait for the next start.
    *
    * Scoped to `commandTypes` like `claimNextPending`: each worker only sweeps its own commands,
-   * with its own threshold, never another worker's still-running ones.
+   * with its own threshold, never another worker's still-running ones. `exceptIds` are the ones
+   * this worker is carrying right now: however long one takes, it is never flipped under it.
    */
   async recoverStaleProcessing(
     commandTypes: string[],
     olderThanMs: number,
+    exceptIds: readonly string[] = [],
   ): Promise<(typeof operations.$inferSelect)[]> {
     const cutoff = new Date(Date.now() - olderThanMs);
     return this.db
@@ -362,6 +374,7 @@ export class OperationsRepository {
           eq(operations.status, 'PROCESSING'),
           inArray(operations.commandType, commandTypes),
           lt(operations.updatedAt, cutoff),
+          exceptIds.length ? notInArray(operations.id, [...exceptIds]) : undefined,
         ),
       )
       .returning();

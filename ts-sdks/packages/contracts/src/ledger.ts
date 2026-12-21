@@ -34,9 +34,8 @@ export interface LedgerRecord {
  * - `CUSTOMER`: a checkout redemption, a paid voucher claim or a voucher use waits for the customer
  *   to confirm it in OctaP's box. Nothing was sent. The customer can confirm until `confirmBy`; after
  *   it the store must start again. From `releasableFrom` what was held can be released and the write
- *   becomes `FAILED` with `NOT_SIGNED`: a paid claim or a voucher use within about a minute; a
- *   checkout redemption's points on the member's next balance read, redemption or voucher claim, so
- *   it can stay `PENDING` past that time until the member comes back.
+ *   becomes `FAILED` with `NOT_SIGNED`, within about a minute of that time (sooner on the member's
+ *   next balance read, redemption or voucher claim).
  * - `QUEUED`: accepted and waiting its turn to be sent. OctaP sends within seconds.
  * - `SENT`: being sent to the chain, or sent and waiting for its confirmation.
  * - `CHECKING`: sent, but the answer was lost (a restart, a timeout). OctaP asks the chain about it

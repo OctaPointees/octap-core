@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Wording only.** `LedgerWaiting`'s `CUSTOMER` doc: an unconfirmed checkout redemption is now
+released by OctaP within about a minute of `releasableFrom`, like a paid claim or a voucher use,
+not only on the member's next visit. No type changed.
+
 ## 0.8.0
 
 **Why a transaction is still pending.** A pending ledger record can say what it waits for:
