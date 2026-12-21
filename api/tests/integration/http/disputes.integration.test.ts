@@ -247,6 +247,25 @@ describe('member disputes', () => {
     });
   });
 
+  it('closes one at once when the order earns 0 points, and refuses an order that already earned', async () => {
+    const filed = (await file(notCredited('HD-0')).expect(201)).body;
+    // 1 ₫ earns nothing: confirmed at once, never on chain, so the dispute closes with it.
+    const sent = (await console_(`/${filed.id}/credit`).post({ purchaseAmount: 1, idempotencyKey: 'c-0' }).expect(200))
+      .body;
+    expect(sent).toMatchObject({ status: 'RESOLVED', resolution: 'CREDITED', resultTransactionId: expect.any(String) });
+
+    await insertLoyaltyTransaction(ctx.db, {
+      organizationId: orgId,
+      organizationCustomerId: member.memberId,
+      transactionType: 'EARN',
+      status: 'CONFIRMED',
+      pointsAmount: 50,
+      receiptReference: 'HD-55',
+      idempotencyKey: `earn-${randomUUID()}`,
+    } as typeof schema.loyaltyTransactions.$inferInsert);
+    expect((await file(notCredited('HD-55')).expect(409)).body.code).toBe('DISPUTE_ALREADY_CREDITED');
+  });
+
   it('lets an Owner or Business Developer mark one handled outside OctaP', async () => {
     const filed = (await file(notCredited()).expect(201)).body;
     const done = (

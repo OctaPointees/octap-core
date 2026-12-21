@@ -115,7 +115,8 @@ export class MembersRepository {
       const page = await this.page(tx, organizationId, query);
       await recordPlatformRead(tx as unknown as DrizzleDb, organizationId, 'platform.members.read', {
         view: 'list',
-        filters: query,
+        // Never the search text itself: a name, an email or a phone number is personal.
+        filters: { status: query.status ?? null, levelId: query.levelId ?? null, search: Boolean(query.q) },
       });
       return page;
     });

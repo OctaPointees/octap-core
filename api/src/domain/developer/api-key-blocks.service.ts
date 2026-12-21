@@ -84,6 +84,9 @@ export class ApiKeyBlocksService {
         if (!result) throw new ConsoleNotFoundError('API key not found in this organization');
         if (result.before.status !== 'ACTIVE')
           throw new ConflictException('Only an active API key can be blocked or unblocked');
+        // Blocking again for the same reason is a retry; for another, the new reason would not be kept.
+        if (!result.changed && block && result.before.blockReasonCode !== block.reasonCode)
+          throw new ConflictException('This key is already blocked for another reason: unblock it first');
         if (!result.changed) return toPlatformCredential(result.after);
         const action = block ? 'api_key.blocked' : 'api_key.unblocked';
         const reasonCode = block?.reasonCode ?? result.before.blockReasonCode;

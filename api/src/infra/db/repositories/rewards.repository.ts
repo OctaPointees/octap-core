@@ -879,6 +879,8 @@ export class RewardsRepository {
     usedOwnershipId: string,
     idempotencyKey: string,
     reason: string,
+    /** Runs in the reissue's transaction once the new copy exists (role gaps: a dispute closes with it). */
+    inTransaction?: (tx: DrizzleDb, newOwnershipId: string) => Promise<void>,
   ): Promise<ClaimVoucherResponse> {
     return withTenant(this.db, organizationId, async (tx) => {
       await lockIdempotencyKey(tx, organizationId, idempotencyKey);
@@ -945,6 +947,7 @@ export class RewardsRepository {
         targetId: ownership.id,
         changes: { reissuedFromOwnershipId: used.id, voucherId: voucher.id },
       });
+      await inTransaction?.(tx, ownership.id);
       return this.queueClaimCommand(tx, operation.id, ownership, 0);
     });
   }

@@ -55,11 +55,12 @@ export const DISPUTE_REJECT_REASONS_SHOWN = [
 
 /**
  * The 409 `code`s of `POST /v1/me/programs/{membershipId}/disputes`: the line can't be disputed, it was
- * already given back, one is already open, or the member has `MEMBER_DISPUTE_OPEN_LIMIT` open here.
+ * already given back, the order already earned, one is already open, or the member has `MEMBER_DISPUTE_OPEN_LIMIT` open here.
  */
 export const DISPUTE_FILE_CONFLICTS = [
   'DISPUTE_NOT_DISPUTABLE',
   'DISPUTE_ALREADY_RETURNED',
+  'DISPUTE_ALREADY_CREDITED',
   'DISPUTE_ALREADY_OPEN',
   'DISPUTE_LIMIT',
 ] as const;

@@ -435,6 +435,10 @@ export interface MemberDisputeResolvedEventData {
   kind: DisputeKind;
   status: 'RESOLVED' | 'REJECTED';
   resolution: DisputeResolution | null;
+  /**
+   * Why it was rejected. Show a member only `DISPUTE_REJECT_REASONS_SHOWN`: `SUSPECTED_FRAUD` and
+   * `OTHER` are the shop's own, and the member portal shows no reason for them.
+   */
   rejectReason: DisputeRejectReason | null;
   /** The reversal or the earn that fixed it. */
   resultTransactionId: string | null;

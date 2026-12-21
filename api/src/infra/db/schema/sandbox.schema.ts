@@ -81,6 +81,8 @@ export const sandboxLoyaltyTransactions = pgTable(
     payloadHash: text('payload_hash').notNull(),
     receiptReference: text('receipt_reference'),
     metadata: jsonb('metadata').default({}),
+    /** `CANCELLED` on a hold the business cancelled (role gaps), as live keeps it; null otherwise. */
+    failureCode: text('failure_code').$type<'CANCELLED'>(),
     /** The campaign whose boost applied to this EARN (OCT-340), as on a live one; null for none. */
     campaignId: uuid('campaign_id'),
     /** The campaign applied on its own (`autoApply`), the earn having named none. */

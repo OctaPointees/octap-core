@@ -13,6 +13,7 @@ import { loyaltyTransactions } from '../schema/credits.schema.js';
 import { memberDisputes } from '../schema/disputes.schema.js';
 import { organizationCustomers } from '../schema/members.schema.js';
 import { voucherOwnerships } from '../schema/rewards.schema.js';
+import { unrecognisedActivities } from '../schema/unrecognised-activity.schema.js';
 import { recordEvent } from './events.repository.js';
 
 function isUniqueViolation(error: unknown): boolean {
@@ -24,7 +25,7 @@ export type DisputeRow = typeof memberDisputes.$inferSelect;
 
 /** Why a member can't file a dispute. */
 export type DisputeFileProblem =
-  'NOT_MEMBER' | 'NO_SUBJECT' | 'NOT_DISPUTABLE' | 'ALREADY_RETURNED' | 'ALREADY_OPEN' | 'LIMIT';
+  'NOT_MEMBER' | 'NO_SUBJECT' | 'NOT_DISPUTABLE' | 'ALREADY_RETURNED' | 'ALREADY_CREDITED' | 'ALREADY_OPEN' | 'LIMIT';
 
 export class DisputeFileError extends Error {
   constructor(readonly problem: DisputeFileProblem) {
@@ -162,7 +163,9 @@ export class DisputesRepository {
       .select({ organizationId: organizationCustomers.organizationId })
       .from(organizationCustomers)
       .where(and(eq(organizationCustomers.id, membershipId), eq(organizationCustomers.customerId, endUserId)))
-      .for('update');
+      // Not FOR UPDATE: that waits on, and can deadlock with, the key-share locks this member's earns
+      // take on the row. Enough to queue two filings by one member behind each other.
+      .for('no key update');
     return row;
   }
 
@@ -179,6 +182,7 @@ export class DisputesRepository {
         if (!membership) throw new DisputeFileError('NOT_MEMBER');
         if (filing.transactionId) await this.requireDisputableTransaction(tx, membershipId, filing.transactionId);
         if (filing.voucherOwnershipId) await this.requireDisputableVoucher(tx, membershipId, filing.voucherOwnershipId);
+        if (filing.orderReference) await this.requireOrderNotEarned(tx, membershipId, filing.orderReference);
         const [open] = await tx
           .select({ n: count() })
           .from(memberDisputes)
@@ -239,16 +243,34 @@ export class DisputesRepository {
     if (reversal) throw new DisputeFileError('ALREADY_RETURNED');
   }
 
+  /** An order this member already earned on (an earn that didn't fail) is not "not credited". */
+  private async requireOrderNotEarned(tx: DrizzleDb, membershipId: string, orderReference: string) {
+    const [earn] = await tx
+      .select({ id: loyaltyTransactions.id })
+      .from(loyaltyTransactions)
+      .where(
+        and(
+          eq(loyaltyTransactions.organizationCustomerId, membershipId),
+          eq(loyaltyTransactions.transactionType, 'EARN'),
+          eq(loyaltyTransactions.receiptReference, orderReference),
+          ne(loyaltyTransactions.status, 'FAILED'),
+        ),
+      )
+      .limit(1);
+    if (earn) throw new DisputeFileError('ALREADY_CREDITED');
+  }
+
   /** A used voucher of this member's that has no replacement yet (a reissue, or OctaP's own after T-L2). */
   private async requireDisputableVoucher(tx: DrizzleDb, membershipId: string, voucherOwnershipId: string) {
     const [copy] = await tx
-      .select({ status: voucherOwnerships.status })
+      .select({ status: voucherOwnerships.status, reissuedFrom: voucherOwnerships.reissuedFromOwnershipId })
       .from(voucherOwnerships)
       .where(
         and(eq(voucherOwnerships.id, voucherOwnershipId), eq(voucherOwnerships.organizationCustomerId, membershipId)),
       );
     if (!copy) throw new DisputeFileError('NO_SUBJECT');
-    if (copy.status !== 'REDEEMED') throw new DisputeFileError('NOT_DISPUTABLE');
+    // A copy that is itself a reissue can't be reissued again, so it isn't disputed either.
+    if (copy.status !== 'REDEEMED' || copy.reissuedFrom) throw new DisputeFileError('NOT_DISPUTABLE');
     const [replacement] = await tx
       .select({ id: voucherOwnerships.id })
       .from(voucherOwnerships)
@@ -259,6 +281,18 @@ export class DisputesRepository {
         ),
       );
     if (replacement) throw new DisputeFileError('ALREADY_RETURNED');
+    // OctaP is already replacing it after activity it didn't prepare (T-L2), or did.
+    const [unrecognised] = await tx
+      .select({ id: unrecognisedActivities.id })
+      .from(unrecognisedActivities)
+      .where(
+        and(
+          eq(unrecognisedActivities.voucherOwnershipId, voucherOwnershipId),
+          inArray(unrecognisedActivities.refundStatus, ['PENDING', 'DONE']),
+        ),
+      )
+      .limit(1);
+    if (unrecognised) throw new DisputeFileError('ALREADY_RETURNED');
   }
 
   /** This customer's disputes at one shop, newest first; undefined when the membership isn't theirs. */

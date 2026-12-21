@@ -327,6 +327,7 @@ export class RewardsService {
     organizationId: string,
     usedOwnershipId: string,
     req: ReissueVoucherRequest,
+    inTransaction?: (tx: DrizzleDb, newOwnershipId: string) => Promise<void>,
   ): Promise<ClaimVoucherResponse> {
     if (typeof req.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(req.idempotencyKey)) {
       throw new BadRequestException(
@@ -342,7 +343,13 @@ export class RewardsService {
       await this.requireChainMember(organizationId, used.organizationEndUserId);
     }
     try {
-      return await this.rewardsRepo.reissueVoucher(organizationId, usedOwnershipId, req.idempotencyKey, reason);
+      return await this.rewardsRepo.reissueVoucher(
+        organizationId,
+        usedOwnershipId,
+        req.idempotencyKey,
+        reason,
+        inTransaction,
+      );
     } catch (error) {
       if (isUniqueViolation(error)) throw new ConflictException('This voucher was already reissued');
       throw toHttpError(error);

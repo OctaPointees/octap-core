@@ -199,6 +199,13 @@ describe('sandbox: reverse, voucher claim and voucher use', () => {
       await ctx.http().post(`/v1/credits/redeem/${first.transactionId}/cancel`).set(sandbox).expect(200)
     ).body;
     expect(cancelled).toMatchObject({ isSandbox: true, status: 'FAILED', failureCode: 'CANCELLED' });
+    // A second cancel replays the first.
+    await ctx.http().post(`/v1/credits/redeem/${first.transactionId}/cancel`).set(sandbox).expect(200);
+    const [kept] = await ctx.db
+      .select()
+      .from(schema.sandboxLoyaltyTransactions)
+      .where(eq(schema.sandboxLoyaltyTransactions.id, first.transactionId));
+    expect(kept.failureCode).toBe('CANCELLED');
     expect(await balance()).toMatchObject({ confirmedBalance: 1000, pendingRedemption: 0 });
     expect(
       (await ctx.http().get(`/v1/rewards/claims/${first.voucherOwnershipId}`).set(sandbox).expect(200)).body.status,
@@ -212,6 +219,8 @@ describe('sandbox: reverse, voucher claim and voucher use', () => {
     // A new use replaces the unsigned one; the old bytes no longer finalize.
     const two = (await prepareUse({ serialCode: second.serialCode, idempotencyKey: 'use-2' }).expect(201)).body;
     await signUse(one.digest).expect(404);
+    // As live, a claim isn't refunded while a use of its voucher is being signed.
+    await reverse(second.transactionId, 'reverse-in-use').expect(409);
     expect(
       (
         await ctx
@@ -224,6 +233,15 @@ describe('sandbox: reverse, voucher claim and voucher use', () => {
     ).toEqual({ idempotencyKey: 'use-2', status: 'CANCELLED', isSandbox: true });
     await signUse(two.digest).expect(404);
     await ctx.http().post('/v1/rewards/vouchers/use/cancel').set(sandbox).send({ idempotencyKey: 'use-2' }).expect(404);
+
+    // A hold released after 30 minutes was not cancelled: live answers 409 there too.
+    const stale = (await claim(latte.id, 'claim-3').expect(201)).body;
+    await ctx.db
+      .update(schema.sandboxLoyaltyTransactions)
+      .set({ createdAt: new Date(Date.now() - 31 * 60 * 1000) })
+      .where(eq(schema.sandboxLoyaltyTransactions.id, stale.transactionId));
+    await balance();
+    await ctx.http().post(`/v1/credits/redeem/${stale.transactionId}/cancel`).set(sandbox).expect(409);
     await untouchedLive(latte.id);
   });
 

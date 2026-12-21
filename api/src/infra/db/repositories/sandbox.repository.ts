@@ -682,8 +682,9 @@ export class SandboxRepository {
   }): Promise<{ reversal: SandboxTransaction; original: SandboxTransaction; balance: SandboxBalance }> {
     const payloadHash = hashPayload({ type: 'REVERSAL', transactionId: params.transactionId, reason: params.reason });
     return withTenant(this.db, params.organizationId, async (tx) => {
-      const prior = await this.byKey(tx, params.organizationId, params.idempotencyKey, false);
-      if (prior) {
+      const replay = async () => {
+        const prior = await this.byKey(tx, params.organizationId, params.idempotencyKey, false);
+        if (!prior) return undefined;
         if (prior.transactionType !== 'REVERSAL' || prior.payloadHash !== payloadHash)
           throw new OperationPayloadConflictError(params.idempotencyKey);
         const [original] = await tx
@@ -691,7 +692,9 @@ export class SandboxRepository {
           .from(sandboxLoyaltyTransactions)
           .where(eq(sandboxLoyaltyTransactions.id, prior.reversesTransactionId!));
         return { reversal: prior, original, balance: await this.readBalance(tx, prior.organizationCustomerId) };
-      }
+      };
+      const early = await replay();
+      if (early) return early;
       const [found] = await tx
         .select({ member: sandboxLoyaltyTransactions.organizationCustomerId })
         .from(sandboxLoyaltyTransactions)
@@ -702,13 +705,19 @@ export class SandboxRepository {
           ),
         );
       if (!found) throw new SandboxVoucherError('NOT_FOUND', `Transaction ${params.transactionId} was not found`);
-      // Balance before the transaction row: the lock order of a sandbox reserve and finalize.
+      // Balance, then the line: only a confirmed line is reversed, and no finalize or hold release
+      // locks one of those.
       const balance = await this.lockBalance(tx, params.organizationId, found.member);
       const [original] = await tx
         .select()
         .from(sandboxLoyaltyTransactions)
         .where(eq(sandboxLoyaltyTransactions.id, params.transactionId))
         .for('update');
+      // The same reversal, sent twice at once: the second waited on the lock and now replays the first.
+      if (original.status === 'REVERSED') {
+        const again = await replay();
+        if (again) return again;
+      }
       if (original.transactionType !== 'EARN' && original.transactionType !== 'REDEEM')
         throw new SandboxVoucherError('INVALID', `Transactions of type ${original.transactionType} cannot be reversed`);
       if (original.status !== 'CONFIRMED')
@@ -732,6 +741,12 @@ export class SandboxRepository {
           .where(eq(sandboxVoucherOwnerships.claimTransactionId, original.id))
           .for('update');
         if (copy) {
+          // As live: a use the customer may be signing would land after this refund.
+          if (copy.useDigest)
+            throw new SandboxVoucherError(
+              'CONFLICT',
+              'This voucher cannot be refunded: a use of it is still in progress',
+            );
           const decision = evaluateVoucherRefund(
             {
               status: copy.status,
@@ -745,7 +760,7 @@ export class SandboxRepository {
             throw new SandboxVoucherError('CONFLICT', `This voucher cannot be refunded: ${decision.reason}`);
           await tx
             .update(sandboxVoucherOwnerships)
-            .set({ status: decision.nextStatus, useDigest: null, useIdempotencyKey: null, updatedAt: now })
+            .set({ status: decision.nextStatus, updatedAt: now })
             .where(eq(sandboxVoucherOwnerships.id, copy.id));
           voucherRefund = {
             voucherRefund: { voucherOwnershipId: copy.id, couponStatus: copy.status, decision: decision.reason },
@@ -801,14 +816,15 @@ export class SandboxRepository {
           ),
         );
       if (!found) return undefined;
-      await this.lockBalance(tx, organizationId, found.member);
+      // The hold first, then the balance: the order a finalize and the 30-minute release lock in.
       const [hold] = await tx
         .select()
         .from(sandboxLoyaltyTransactions)
         .where(eq(sandboxLoyaltyTransactions.id, transactionId))
         .for('update');
       if (hold.status !== 'PENDING') return hold;
-      const [released] = await this.settleHold(tx, hold, 'FAILED');
+      await this.lockBalance(tx, organizationId, found.member);
+      const [released] = await this.settleHold(tx, hold, 'FAILED', 'CANCELLED');
       return released;
     });
   }
@@ -962,10 +978,15 @@ export class SandboxRepository {
   }
 
   /** Moves a PENDING hold out of `pendingRedemption`: spent when CONFIRMED, returned when FAILED. */
-  private async settleHold(tx: Tx, hold: SandboxTransaction, status: 'CONFIRMED' | 'FAILED') {
+  private async settleHold(
+    tx: Tx,
+    hold: SandboxTransaction,
+    status: 'CONFIRMED' | 'FAILED',
+    failureCode?: 'CANCELLED',
+  ) {
     const settled = await tx
       .update(sandboxLoyaltyTransactions)
-      .set({ status, updatedAt: new Date() })
+      .set({ status, ...(failureCode ? { failureCode } : {}), updatedAt: new Date() })
       .where(and(eq(sandboxLoyaltyTransactions.id, hold.id), eq(sandboxLoyaltyTransactions.status, 'PENDING')))
       .returning();
     if (settled.length === 0) return settled;

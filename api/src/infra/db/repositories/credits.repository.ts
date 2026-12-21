@@ -453,7 +453,6 @@ export function parsePosRedemptionReference(reference: string | null | undefined
   return transactionId || null;
 }
 
-/** A redemption's on-chain `reference`. Every redemption is reserved with one. */
 /**
  * Thrown when an earn names an order number that already earned (one earn per order): another key's
  * earn, PENDING, waiting for budget, CONFIRMED or REVERSED, holds it. Only a FAILED earn frees it.
@@ -530,6 +529,7 @@ export async function orderEarnTaken(
   throw error;
 }
 
+/** A redemption's on-chain `reference`. Every redemption is reserved with one. */
 export function requireReceiptReference(transaction: { id: string; receiptReference: string | null }): string {
   if (!transaction.receiptReference) throw new Error(`Redemption ${transaction.id} has no on-chain reference`);
   return transaction.receiptReference;
@@ -1877,10 +1877,6 @@ export class CreditsRepository {
   }
 
   /**
-   * Releases a POS hold and marks it FAILED. Returns false when abandonment must yield to
-   * finalize, and 'already-settled' when a previous attempt has already settled the loyalty row.
-   */
-  /**
    * The business cancels a redemption still waiting for the customer's signature (role gaps, Hiếu
    * 2026-12-21): a checkout redemption or a paid voucher claim. The same release as an abandoned hold
    * (`releaseAbandonedPosHolds`), now instead of after 30 minutes, with failure code `CANCELLED`. The
@@ -1917,7 +1913,14 @@ export class CreditsRepository {
           ),
         )
         .for('update');
-      if (!command || command.status !== 'PENDING' || command.suiTxDigest) throw new HoldCancelError('SIGNED');
+      if (command?.suiTxDigest) throw new HoldCancelError('SIGNED');
+      if (!command || command.status !== 'PENDING') {
+        // Something settled it before this cancel got the lock: another cancel, the 30-minute release or
+        // the reconciler. Read the hold again to say which.
+        const [now] = await tx.select().from(loyaltyTransactions).where(eq(loyaltyTransactions.id, hold.id));
+        if (now.status === 'FAILED' && now.failureCode === 'CANCELLED') return { transaction: now, replayed: true };
+        throw new HoldCancelError('SETTLED', now.status);
+      }
       const pending = await lockPendingTransaction(tx, hold.id);
       if (!pending) throw new HoldCancelError('SETTLED', hold.status);
       const now = new Date();
@@ -1952,6 +1955,10 @@ export class CreditsRepository {
     });
   }
 
+  /**
+   * Releases a POS hold and marks it FAILED. Returns false when abandonment must yield to
+   * finalize, and 'already-settled' when a previous attempt has already settled the loyalty row.
+   */
   async failPosRedemptionOnChain(params: {
     loyaltyTransactionId: string;
     organizationEndUserId: string;
@@ -2057,6 +2064,11 @@ export class CreditsRepository {
     /** A reversal from the console (role gaps): its reason from `REVERSAL_REASONS` and the Owner's note, kept in its metadata. */
     reasonCode?: string;
     note?: string | null;
+    /**
+     * Runs in the reversal's own transaction, after it is recorded: a console caller rechecks the
+     * Owner and closes a member's dispute there, so both commit or neither does (role gaps).
+     */
+    inTransaction?: (tx: DrizzleDb, reversalId: string) => Promise<void>;
   }) {
     return withRls(this.db, { tenantId: params.organizationId, role: 'authenticated' }, async (tx) => {
       const found = await tx.query.voucherOwnerships.findFirst({
@@ -2217,6 +2229,7 @@ export class CreditsRepository {
         },
       });
 
+      await params.inTransaction?.(tx, reversal.id);
       return { reversal, reversedOriginal, newBalance: newConfirmedBalance };
     });
   }

@@ -194,7 +194,7 @@ export class SandboxCreditsService {
   async cancel(organizationId: string, transactionId: string): Promise<CancelRedemptionResponse> {
     const hold = await this.sandbox.cancelHold(organizationId, transactionId);
     if (!hold) throw new NotFoundException('No redemption or voucher use waiting to be signed was found');
-    if (hold.status !== 'FAILED')
+    if (hold.status !== 'FAILED' || hold.failureCode !== 'CANCELLED')
       throw new ConflictException(`It already ended (current status: ${hold.status}); there is nothing to cancel`);
     return {
       transactionId: hold.id,
@@ -348,8 +348,8 @@ function toTransactionDto(tx: SandboxTransaction): LoyaltyTransactionDto {
     idempotencyKey: tx.idempotencyKey,
     receiptReference: tx.receiptReference,
     status: tx.status,
-    // A sandbox write never fails on the chain.
-    failureCode: null,
+    // A sandbox write never fails on the chain: only a cancelled hold has a code.
+    failureCode: tx.failureCode ?? null,
     metadata: tx.metadata as Record<string, unknown> | null,
     campaignId: tx.campaignId,
     campaignAutoApplied: tx.campaignAutoApplied,

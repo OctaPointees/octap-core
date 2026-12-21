@@ -234,6 +234,11 @@ describe('platform observability: analytics, audit log and request logs for a Sy
           { actorId: ids.admin, changes: { view: 'transactions', memberId, filters: { limit: '5' } } },
         ]),
       );
+      // A search is recorded as one, never by what was searched for.
+      await platform('', { q: 'alice@example.com' });
+      const searched = JSON.stringify(await auditRows(orgA, 'platform.members.read'));
+      expect(searched).not.toContain('alice@example.com');
+      expect(searched).toContain('"search":true');
       expect(await auditRows(orgA, 'platform.members.read')).toHaveLength(3);
 
       // A suspended organization's members still read for a System Admin; its console does not.

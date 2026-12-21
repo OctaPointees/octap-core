@@ -17,6 +17,7 @@ import {
   type MemberPortalDispute,
   type MemberPortalDisputesResponse,
 } from '@octap/contracts';
+import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import {
@@ -53,6 +54,7 @@ const FILE_PROBLEM: Record<DisputeFileError['problem'], () => Error> = {
   NOT_DISPUTABLE: () =>
     conflict('NOT_DISPUTABLE', 'Only a confirmed spend or voucher claim, or a used voucher, can be disputed'),
   ALREADY_RETURNED: () => conflict('ALREADY_RETURNED', 'This was already given back'),
+  ALREADY_CREDITED: () => conflict('ALREADY_CREDITED', 'This order already earned points'),
   ALREADY_OPEN: () => conflict('ALREADY_OPEN', 'A dispute about this is already open'),
   LIMIT: () => conflict('LIMIT', 'You have 5 open disputes at this shop: wait for an answer first'),
 };
@@ -241,6 +243,7 @@ export class DisputesService {
 
   private async open(organizationId: string, disputeId: string) {
     if (!UUID.test(disputeId)) throw new NotFoundException('Dispute not found');
+    // Callers check access first, so whether a dispute exists says nothing to an outsider.
     const row = await this.repo.find(organizationId, disputeId);
     if (!row) throw new NotFoundException('Dispute not found');
     if (row.dispute.status !== 'OPEN') throw new ConflictException('This dispute is already closed');
@@ -268,6 +271,7 @@ export class DisputesService {
 
   async reject(userId: string, organizationId: string, disputeId: string, input: unknown) {
     const reason = readReason(input, DISPUTE_REJECT_REASONS);
+    await this.as('editor', userId, organizationId, async () => undefined);
     await this.open(organizationId, disputeId);
     return this.closeAs('editor', userId, organizationId, disputeId, {
       status: 'REJECTED',
@@ -282,6 +286,7 @@ export class DisputesService {
     const body = (input ?? {}) as Record<string, unknown>;
     const unknown = Object.keys(body).filter((key) => key !== 'note');
     if (unknown.length) throw new BadRequestException(`Unknown field: ${unknown.join(', ')}`);
+    await this.as('editor', userId, organizationId, async () => undefined);
     await this.open(organizationId, disputeId);
     return this.closeAs('editor', userId, organizationId, disputeId, {
       status: 'RESOLVED',
@@ -292,31 +297,52 @@ export class DisputesService {
 
   /** Reverses the disputed spend or claim (`RETURNED`, or `NOT_ME` on one): the Owner, with a reason. */
   async reverse(userId: string, organizationId: string, disputeId: string, input: unknown) {
+    await this.as('owner', userId, organizationId, async () => undefined);
     const dispute = await this.open(organizationId, disputeId);
     if (!dispute.transactionId) throw new ConflictException('This dispute is not about a spend or claim');
-    const reversed = await this.reversal.reverseFromConsole(userId, organizationId, dispute.transactionId, input);
-    return this.closeAs('owner', userId, organizationId, disputeId, {
-      status: 'RESOLVED',
-      resolution: 'REVERSED',
-      resultTransactionId: reversed.reversalTransactionId,
-    });
+    // The dispute closes in the reversal's own transaction: if someone closed it meanwhile, nothing is reversed.
+    await this.reversal.reverseFromConsole(userId, organizationId, dispute.transactionId, input, (tx, reversalId) =>
+      this.closeInFix(tx, userId, organizationId, disputeId, {
+        status: 'RESOLVED',
+        resolution: 'REVERSED',
+        resultTransactionId: reversalId,
+      }),
+    );
+    return this.view(organizationId, disputeId);
+  }
+
+  private async closeInFix(
+    tx: DrizzleDb,
+    userId: string,
+    organizationId: string,
+    disputeId: string,
+    closing: Parameters<typeof closeDispute>[3],
+  ) {
+    const closed = await closeDispute(tx, organizationId, disputeId, { ...closing, closedById: userId });
+    if (!closed) throw new ConflictException('This dispute is already closed');
   }
 
   /** Reissues the disputed used voucher (`VOUCHER_BROKEN`, or `NOT_ME` on a use): the Owner. */
   async reissue(userId: string, organizationId: string, disputeId: string, input: unknown) {
     const idempotencyKey = readIdempotencyKey(input);
+    // Access is checked in its own transaction first: the fix runs under the tenant's RLS, which can't
+    // read memberships. An Owner removed in the moment between still fixes this once (accepted gap).
+    await this.as('owner', userId, organizationId, async () => undefined);
     const dispute = await this.open(organizationId, disputeId);
     if (!dispute.voucherOwnershipId) throw new ConflictException('This dispute is not about a used voucher');
-    await this.as('owner', userId, organizationId, async () => undefined);
-    const reissued = await this.rewards.reissueVoucher(organizationId, dispute.voucherOwnershipId, {
-      idempotencyKey,
-      reason: REISSUE_REASON[dispute.kind === 'NOT_ME' ? 'NOT_ME' : 'VOUCHER_BROKEN'],
-    });
-    return this.closeAs('owner', userId, organizationId, disputeId, {
-      status: 'RESOLVED',
-      resolution: 'REISSUED',
-      resultVoucherOwnershipId: reissued.voucherOwnershipId,
-    });
+    // As with a reversal, the dispute closes in the reissue's transaction.
+    await this.rewards.reissueVoucher(
+      organizationId,
+      dispute.voucherOwnershipId,
+      { idempotencyKey, reason: REISSUE_REASON[dispute.kind === 'NOT_ME' ? 'NOT_ME' : 'VOUCHER_BROKEN'] },
+      (tx, newOwnershipId) =>
+        this.closeInFix(tx, userId, organizationId, disputeId, {
+          status: 'RESOLVED',
+          resolution: 'REISSUED',
+          resultVoucherOwnershipId: newOwnershipId,
+        }),
+    );
+    return this.view(organizationId, disputeId);
   }
 
   /**
@@ -330,10 +356,11 @@ export class DisputesService {
       throw new BadRequestException('purchaseAmount must be a whole number of ₫ above 0');
     const unknown = Object.keys(input as object).filter((key) => !['idempotencyKey', 'purchaseAmount'].includes(key));
     if (unknown.length) throw new BadRequestException(`Unknown field: ${unknown.join(', ')}`);
+    // Access first, as in reissue (same accepted gap).
+    await this.as('owner', userId, organizationId, async () => undefined);
     const dispute = await this.open(organizationId, disputeId);
     if (dispute.kind !== 'NOT_CREDITED')
       throw new ConflictException('Only a purchase that earned nothing is earned for');
-    await this.as('owner', userId, organizationId, async () => undefined);
     const earned = await this.earn.executeEarn(organizationId, {
       organizationEndUserId: dispute.organizationCustomerId,
       purchaseAmount,
@@ -342,6 +369,17 @@ export class DisputesService {
       metadata: { disputeId },
     });
     await this.repo.noteCreditSent(organizationId, disputeId, earned.transactionId);
+    // An earn of 0 points is confirmed at once, never on chain, so nothing else would close it.
+    if (earned.status === 'CONFIRMED')
+      await this.as<DisputeRow | undefined>('owner', userId, organizationId, (tx) =>
+        closeDispute(
+          tx,
+          organizationId,
+          disputeId,
+          { status: 'RESOLVED', resolution: 'CREDITED', resultTransactionId: earned.transactionId, closedById: userId },
+          { auditAlways: true },
+        ),
+      );
     return this.view(organizationId, disputeId);
   }
 }

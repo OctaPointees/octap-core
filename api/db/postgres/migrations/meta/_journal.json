@@ -771,6 +771,13 @@
       "when": 1797834837270,
       "tag": "0109_change_request_reject_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797836865610,
+      "tag": "0110_sandbox_failure_code",
+      "breakpoints": true
     }
   ]
 }

@@ -145,11 +145,6 @@ export class PosRedemptionService {
   }
 
   /**
-   * Sponsors the customer-signable redeem for an existing hold, or replays the bytes still cached
-   * for it. The on-chain `reference` is the hold's receipt reference: `posRedemptionReference` for
-   * a POS redemption, `voucherClaimReference` for a voucher claim.
-   */
-  /**
    * The business cancels a redemption still waiting for the customer's signature (role gaps): see
    * `CreditsRepository.cancelPendingRedemption`. Its sponsored bytes are forgotten after the cancel
    * commits, so no fresh copy of them is handed out; a finalize with bytes already handed out is
@@ -170,6 +165,11 @@ export class PosRedemptionService {
     };
   }
 
+  /**
+   * Sponsors the customer-signable redeem for an existing hold, or replays the bytes still cached
+   * for it. The on-chain `reference` is the hold's receipt reference: `posRedemptionReference` for
+   * a POS redemption, `voucherClaimReference` for a voucher claim.
+   */
   async sponsorReservation(
     organizationId: string,
     request: Pick<ReservePosRedemptionRequest, 'organizationEndUserId' | 'pointsAmount' | 'idempotencyKey'>,

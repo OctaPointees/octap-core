@@ -47650,6 +47650,14 @@
         "description": "One line of a shop's history, from `GET /v1/me/programs/:membershipId/activity`.",
         "type": "object",
         "properties": {
+          "transactionId": {
+            "description": "The transaction: what a dispute about this line names (`transactionId`).",
+            "type": "string"
+          },
+          "disputable": {
+            "description": "True on a confirmed spend or voucher claim nothing reversed: the member may report it as returned\nor not theirs (role gaps). False on any other line.",
+            "type": "boolean"
+          },
           "kind": {
             "$ref": "#/components/schemas/ReceiptStepKind"
           },
@@ -47988,6 +47996,14 @@
         "description": "One of the customer's vouchers, from `GET /v1/me/vouchers`.",
         "type": "object",
         "properties": {
+          "voucherOwnershipId": {
+            "description": "This copy: what a dispute about it names (`voucherOwnershipId`).",
+            "type": "string"
+          },
+          "disputable": {
+            "description": "True on a used copy with no replacement yet: the member may report it as not working or not\ntheirs (role gaps).",
+            "type": "boolean"
+          },
           "membershipId": {
             "type": "string"
           },
