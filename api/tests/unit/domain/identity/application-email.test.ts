@@ -26,7 +26,7 @@ describe('the applicant’s email once their application is decided', () => {
     expect(subject).toBe('Trà Sữa An was not approved on OctaP / Trà Sữa An chưa được OctaP duyệt');
     expect(text).toContain("did not meet OctaP's verification requirements");
     expect(text).toContain('hồ sơ chưa đáp ứng yêu cầu xác minh của OctaP');
-    expect(text).toContain('You can send a new application.');
+    expect(text).not.toMatch(/send a new application|gửi đơn mới/);
     expect(text).not.toMatch(/Reason:|Lý do:/);
   });
 

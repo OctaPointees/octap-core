@@ -37,11 +37,8 @@ export function applicationEmail(context: ApplicationEmailContext): { subject: s
       ]
     : [
         `${name} was not approved on OctaP / ${name} chưa được OctaP duyệt`,
-        [
-          `OctaP did not approve ${name}: the application did not meet OctaP's verification requirements.`,
-          'You can send a new application.',
-        ],
-        [`OctaP chưa duyệt ${name}: hồ sơ chưa đáp ứng yêu cầu xác minh của OctaP.`, 'Bạn có thể gửi đơn mới.'],
+        [`OctaP did not approve ${name}: the application did not meet OctaP's verification requirements.`],
+        [`OctaP chưa duyệt ${name}: hồ sơ chưa đáp ứng yêu cầu xác minh của OctaP.`],
       ];
   const text = [...hello, ...en, '', '—', '', ...helloVi, ...vi, '', 'OctaP'].join('\n');
   return { subject, text };
