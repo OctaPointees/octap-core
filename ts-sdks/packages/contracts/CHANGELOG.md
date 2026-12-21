@@ -2,7 +2,7 @@
 
 ## 0.9.0
 
-Additive (role gaps). Widens the `^0.8.0` ranges in sdk, verify and api to `^0.9.0`.
+Role gaps (#297) and the trace timeline (#298). Widens the `^0.8.0` ranges in sdk, verify and api to `^0.9.0`.
 
 **A trace write's timeline (#298).** `TraceWrite.timeline` (new `TraceMoment`, `TraceMomentKind`) lists
 what happened to a write and when, oldest first: `HELD` or `ACCEPTED`, `ASKED` (the customer was
