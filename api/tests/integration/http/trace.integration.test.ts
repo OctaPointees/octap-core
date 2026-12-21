@@ -58,7 +58,11 @@ describe('trace: one key followed to the chain', () => {
   async function confirmedEarn(
     organizationId: string,
     memberId: string,
-    { receiptReference, at = new Date() }: { receiptReference?: string; at?: Date } = {},
+    {
+      receiptReference,
+      at = new Date(),
+      status = 'CONFIRMED',
+    }: { receiptReference?: string; at?: Date; status?: 'CONFIRMED' | 'FAILED' } = {},
   ) {
     const [chainTx] = await ctx.db
       .insert(schema.blockchainTransactions)
@@ -75,7 +79,7 @@ describe('trace: one key followed to the chain', () => {
       transactionType: 'EARN',
       pointsAmount: 400,
       idempotencyKey: `earn-${randomUUID()}`,
-      status: 'CONFIRMED',
+      status,
       blockchainTransactionId: chainTx.id,
       receiptReference,
       createdAt: at,
@@ -271,7 +275,13 @@ describe('trace: one key followed to the chain', () => {
       expect(byId.trace.ledger).toEqual([
         {
           step: 'earn',
+          // The fixture's times are set apart from each other, so their order isn't checked here.
+          timeline: expect.arrayContaining([
+            { kind: 'ACCEPTED', at: expect.any(String) },
+            { kind: 'CONFIRMED', at: expect.any(String) },
+          ]),
           record: { status: 'CONFIRMED', digest, confirmedAt: expect.any(String) },
+          failureCode: null,
           request: null,
           requestAbsent: 'NOT_LOGGED',
           expiredRequest: null,
@@ -387,7 +397,9 @@ describe('trace: one key followed to the chain', () => {
       await ctx.db.update(schema.apiCredentials).set({ status: 'REVOKED' }).where(eq(schema.apiCredentials.id, key.id));
       expect(await absent({ type: 'CREDENTIAL', id: key.id, requestId }, old)).toEqual({
         step: 'earn',
+        timeline: expect.any(Array),
         record: expect.objectContaining({ status: 'CONFIRMED' }),
+        failureCode: null,
         request: null,
         requestAbsent: 'EXPIRED',
         expiredRequest: {
@@ -516,9 +528,11 @@ describe('trace: one key followed to the chain', () => {
     });
 
     it('lists the facts an order reference matches instead of guessing', async () => {
+      // One earn per order number: a second earn for the order is only possible once the first failed.
       const first = await confirmedEarn(orgId, alice, {
         receiptReference: 'A-1029',
         at: new Date(Date.now() - 60_000),
+        status: 'FAILED',
       });
       const second = await confirmedEarn(orgId, alice, { receiptReference: 'A-1029' });
       const body = (await trace('A-1029').expect(200)).body;

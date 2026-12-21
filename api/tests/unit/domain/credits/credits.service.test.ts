@@ -129,20 +129,20 @@ describe('CreditsService.listTransactions', () => {
           row: buildLoyaltyTransaction({ id: 'tx-1', blockchainTransactionId: 'btx-1', metadata: { a: 1 } }),
           digest: 'DIGEST-1',
           confirmedAt: new Date('2026-10-01T00:00:05Z'),
-          reversalMirror: null,
+          command: null,
         },
         {
           row: buildLoyaltyTransaction({ id: 'tx-2', transactionType: 'REDEEM' }),
           digest: null,
           confirmedAt: null,
-          reversalMirror: null,
+          command: null,
         },
         {
           // Confirmed in OctaP at once; its chain mirror is still on its way.
           row: buildLoyaltyTransaction({ id: 'tx-3', transactionType: 'REVERSAL' }),
           digest: null,
           confirmedAt: null,
-          reversalMirror: { status: 'PROCESSING', suiTxDigest: null, updatedAt: new Date('2026-10-01T00:00:06Z') },
+          command: { status: 'PROCESSING', suiTxDigest: null, updatedAt: new Date('2026-10-01T00:00:06Z') },
         },
       ],
       nextCursor: 'tx-2',
@@ -183,7 +183,12 @@ describe('CreditsService.listTransactions', () => {
     expect(result.items[1].blockchainDigest).toBeNull();
     expect(result.items[1].confirmedAt).toBeNull();
     expect(result.items[2].status).toBe('CONFIRMED');
-    expect(result.items[2].ledger).toEqual({ status: 'PENDING', digest: null, confirmedAt: null });
+    expect(result.items[2].ledger).toEqual({
+      status: 'PENDING',
+      digest: null,
+      confirmedAt: null,
+      waiting: { reason: 'SENT', since: '2026-10-01T00:00:06.000Z' },
+    });
   });
 
   it('says why a FAILED transaction failed', async () => {
@@ -191,7 +196,7 @@ describe('CreditsService.listTransactions', () => {
       row: buildLoyaltyTransaction({ id: `tx-${status}`, status, failureCode: 'BUDGET_EXHAUSTED' }),
       digest: null,
       confirmedAt: null,
-      reversalMirror: null,
+      command: null,
     });
     const repo = stub<CreditsRepository>({
       findMemberOrganizationId: async () => 'org-1',
@@ -231,7 +236,17 @@ describe('CreditsService.listTransactions', () => {
       25,
       undefined,
     );
+    // One order number, exactly as the earn sent it.
+    await svc.listOrganizationTransactions('org-1', { receiptReference: 'ORDER-1042' });
+    expect(listTransactionPageByOrganization).toHaveBeenLastCalledWith(
+      'org-1',
+      expect.objectContaining({ receiptReference: 'ORDER-1042' }),
+      25,
+      undefined,
+    );
     for (const query of [
+      { receiptReference: 'x'.repeat(201) },
+      { receiptReference: ['a', 'b'] },
       { type: 'GIFT' },
       { status: 'DONE' },
       { memberId: 'nope' },

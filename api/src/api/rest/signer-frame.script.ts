@@ -20,6 +20,8 @@ export interface SignerFrameConfig {
   /** This organization's websites, exactly as the browser reports `event.origin`. */
   allowedOrigins: string[];
   approvePath: string;
+  /** Where Cancel in the box tells Core, so what was held goes back at once. */
+  declinePath: string;
 }
 
 interface StoredKey {
@@ -62,6 +64,25 @@ export interface SignerFrameSummary {
   vouchers: Array<{ title: string; code: string | null }>;
 }
 
+/**
+ * The order a store is checking out, as it says: shown in the confirmation under the store's name,
+ * apart from what Core says, and never part of what is signed. Amounts in the currency's minor unit.
+ */
+export interface SignerFrameOrder {
+  currency: string;
+  subtotal: number;
+  total: number;
+}
+
+/** What one confirmation asks about: every transaction it signs, and the store's order if it gave one. */
+export interface SignerFrameConfirmation {
+  summaries: SignerFrameSummary[];
+  order: SignerFrameOrder | null;
+}
+
+/** At most this many transactions are confirmed with one click. */
+export const MAX_SIGN_MANY = 5;
+
 export interface SignerFrameEnv {
   self: FrameWindow;
   crypto: Crypto;
@@ -75,7 +96,7 @@ export interface SignerFrameEnv {
   /** The browser's language (`navigator.language`): the confirmation is in Vietnamese for `vi`, else English. */
   language?: string;
   /** Tests only: answers for the customer instead of the page. The page asks on `document`. */
-  confirm?: (summary: SignerFrameSummary) => Promise<boolean>;
+  confirm?: (confirmation: SignerFrameConfirmation) => Promise<boolean>;
 }
 
 /** The Confirm button answers only after this long, so a click meant for the store's page can't land on it. */
@@ -92,6 +113,8 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
   const MAX_LIFE_MS = 26 * 60 * 60 * 1000;
   // Same value as CONFIRM_DELAY_MS.
   const CONFIRM_DELAY = 600;
+  // Same value as MAX_SIGN_MANY.
+  const MAX_MANY = 5;
   // The P-256 group order: Sui accepts only the low-S form of a signature.
   const N = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
   const PREFIX = `${config.organizationId}:`;
@@ -225,10 +248,26 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
   }
 
   /**
+   * A store's order, if it sent one that reads as one: whole, non-negative amounts in a three-letter
+   * currency, the total no more than the subtotal. Anything else is left out of the confirmation.
+   */
+  const asOrder = (value: unknown): SignerFrameOrder | null => {
+    const order = value as SignerFrameOrder | null;
+    const amount = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+    if (!order || typeof order !== 'object') return null;
+    if (typeof order.currency !== 'string' || !/^[A-Z]{3}$/.test(order.currency)) return null;
+    if (!amount(order.subtotal) || !amount(order.total) || order.total > order.subtotal) return null;
+    return { currency: order.currency, subtotal: order.subtotal, total: order.total };
+  };
+
+  /**
    * Shows the customer what they are about to sign, on this frame's own page, and resolves with their
    * answer. Only a real click (or key press) counts: the store's page can't send events into the frame.
+   * One confirmation may cover several transactions (a points redemption and a voucher use at one
+   * checkout): it lists every one, and one Confirm signs them all.
    */
-  function askOnPage(doc: Document, summary: SignerFrameSummary): Question {
+  function askOnPage(doc: Document, confirmation: SignerFrameConfirmation): Question {
+    const { summaries, order } = confirmation;
     const element = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string) => {
       const node = doc.createElement(tag);
       node.className = className;
@@ -244,61 +283,110 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
           useOne: 'Dùng voucher này cho đơn hàng?',
           useMany: 'Dùng các voucher này cho đơn hàng?',
           redeem: 'Dùng điểm cho đơn hàng này?',
+          checkout: 'Xác nhận đơn hàng này?',
+          asks: 'Xác nhận với OctaP',
           at: (name: string) => `Tại ${name}`,
           voucher: 'Voucher',
           spent: 'Điểm bị trừ',
           points: (amount: number) => `${amount.toLocaleString('vi-VN')} điểm`,
+          orderHeading: 'Đơn hàng',
+          subtotal: 'Tạm tính',
+          discount: 'Giảm giá',
+          total: 'Bạn trả',
+          from: (name: string) => (name ? `Số tiền do ${name} cung cấp` : 'Số tiền do cửa hàng cung cấp'),
           note: 'Chưa có gì bị trừ cho tới khi bạn xác nhận.',
           cancel: 'Huỷ',
           confirm: 'Xác nhận',
+          confirmPay: 'Xác nhận và thanh toán',
         }
       : {
           claim: 'Get this voucher with your points?',
           useOne: 'Use this voucher on this order?',
           useMany: 'Use these vouchers on this order?',
           redeem: 'Use your points on this order?',
+          checkout: 'Confirm this order?',
+          asks: 'Confirm with OctaP',
           at: (name: string) => `At ${name}`,
           voucher: 'Voucher',
           spent: 'Points spent',
           points: (amount: number) => `${amount.toLocaleString('en-US')} ${amount === 1 ? 'point' : 'points'}`,
+          orderHeading: 'Order',
+          subtotal: 'Subtotal',
+          discount: 'Discounts',
+          total: 'You pay',
+          from: (name: string) => (name ? `Amounts from ${name}` : 'Amounts from the store'),
           note: 'Nothing is spent until you confirm.',
           cancel: 'Cancel',
           confirm: 'Confirm',
+          confirmPay: 'Confirm and pay',
         };
-    const several = summary.vouchers.length > 1;
+    const vouchers = summaries.flatMap((summary) => summary.vouchers);
+    const pointsAmount = summaries.reduce((sum, summary) => sum + summary.pointsAmount, 0);
+    const organizationName = summaries[0]?.organizationName ?? '';
+    const only = summaries.length === 1 ? summaries[0] : null;
     const title =
-      summary.kind === 'VOUCHER_CLAIM'
-        ? text.claim
-        : summary.kind === 'VOUCHER_USE'
-          ? several
-            ? text.useMany
-            : text.useOne
-          : text.redeem;
+      order || !only
+        ? text.checkout
+        : only.kind === 'VOUCHER_CLAIM'
+          ? text.claim
+          : only.kind === 'VOUCHER_USE'
+            ? vouchers.length > 1
+              ? text.useMany
+              : text.useOne
+            : text.redeem;
+    const money = (minor: number) => {
+      const format = new Intl.NumberFormat(vi ? 'vi-VN' : 'en-US', { style: 'currency', currency: order!.currency });
+      return format.format(minor / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 0));
+    };
 
     const backdrop = element('div', 'backdrop');
     const card = element('div', 'card');
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-modal', 'true');
     card.setAttribute('aria-labelledby', 'octap-confirm-title');
+    // OctaP's own band across the top: this is OctaP asking, not the store.
+    const head = element('div', 'head');
+    const mark = element('span', 'mark', '✓');
+    mark.setAttribute('aria-hidden', 'true');
+    const brand = element('p', 'brand');
+    brand.append(mark, element('span', 'brand-name', 'OctaP'));
+    head.append(brand, element('p', 'asks', text.asks));
+    const body = element('div', 'body');
     const heading = element('h1', 'title', title);
     heading.id = 'octap-confirm-title';
-    card.append(element('p', 'brand', 'OctaP'), heading);
-    if (summary.organizationName) card.append(element('p', 'shop', text.at(summary.organizationName)));
+    body.append(heading);
+    if (organizationName) body.append(element('p', 'shop', text.at(organizationName)));
+    // What Core says the transactions do.
     const rows = element('dl', 'rows');
     const row = (label: string, value: string) =>
       rows.append(element('dt', 'label', label), element('dd', 'value', value));
-    for (const voucher of summary.vouchers)
+    for (const voucher of vouchers)
       row(text.voucher, voucher.code ? `${voucher.title} (${voucher.code})` : voucher.title);
-    if (summary.pointsAmount > 0) row(text.spent, text.points(summary.pointsAmount));
-    card.append(rows, element('p', 'note', text.note));
+    if (pointsAmount > 0) row(text.spent, text.points(pointsAmount));
+    body.append(rows);
+    // What the store says the order is: apart, under the store's name.
+    if (order) {
+      const box = element('div', 'order');
+      box.append(element('p', 'order-heading', text.orderHeading));
+      const lines = element('dl', 'order-rows');
+      const line = (label: string, value: string, className = '') =>
+        lines.append(element('dt', `order-label${className}`, label), element('dd', `order-value${className}`, value));
+      line(text.subtotal, money(order.subtotal));
+      if (order.subtotal > order.total) line(text.discount, `−${money(order.subtotal - order.total)}`);
+      line(text.total, money(order.total), ' order-total');
+      box.append(lines, element('p', 'order-from', text.from(organizationName)));
+      body.append(box);
+    }
+    body.append(element('p', 'note', text.note));
     const actions = element('div', 'actions');
     const cancel = element('button', 'cancel', text.cancel);
-    const accept = element('button', 'confirm', text.confirm);
+    const accept = element('button', 'confirm', order ? text.confirmPay : text.confirm);
     cancel.type = 'button';
     accept.type = 'button';
     accept.disabled = true;
     actions.append(cancel, accept);
-    card.append(actions);
+    body.append(actions);
+    card.append(head, body);
     backdrop.append(card);
     doc.body.append(backdrop);
     cancel.focus();
@@ -330,10 +418,13 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     return { answer, close: () => close() };
   }
 
-  async function sign(publicKey: unknown, transactionBytes: unknown, origin: string, request: SignRequest) {
-    if (typeof transactionBytes !== 'string') return { error: 'invalid' };
-    const entry = await liveKey(publicKey);
-    if (!entry) return { error: 'no-key' };
+  type Failure = { error: string; message?: string };
+
+  /** Core's approval of one transaction: the digest to sign and what it does, or why not. */
+  async function approveOne(
+    transactionBytes: string,
+    origin: string,
+  ): Promise<{ signingDigest: string; summary: SignerFrameSummary } | Failure> {
     let approval: Response;
     try {
       approval = await env.fetch(config.approvePath, {
@@ -358,52 +449,34 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         message: typeof body.message === 'string' ? body.message : 'OctaP refused to sign this transaction.',
       };
     }
-    // The customer's yes, on this frame's page, to what Core says the transaction does. Without a
-    // summary to show or a page to show it on, nothing is signed.
+    // Without a summary to show the customer, nothing is signed.
     if (!isSummary(body.summary))
       return { error: 'unavailable', message: 'OctaP could not describe this transaction.' };
-    const confirm = env.confirm;
-    const ask: ((summary: SignerFrameSummary) => Question) | null = confirm
-      ? (summary) => {
-          let close: () => void = () => undefined;
-          const closed = new Promise<boolean>((resolve) => (close = () => resolve(false)));
-          return { answer: Promise.race([confirm(summary), closed]), close: () => close() };
-        }
-      : env.document
-        ? (summary) => askOnPage(env.document!, summary)
-        : null;
-    if (!ask) return { error: 'unavailable', message: "OctaP's signer cannot ask you to confirm here." };
-    const summary = body.summary;
-    const question: { cancelled: boolean; close?: () => void } = { cancelled: false };
-    questions.set(request.id, question);
-    // The SDK waits for a person from here, not for the frame: a request queued behind another
-    // confirmation must not run out of time while it waits its turn.
-    request.notify('waiting');
-    let confirmed: boolean;
-    try {
-      confirmed = await inTurn(() => {
-        if (question.cancelled) return Promise.resolve(false);
-        request.notify('show');
-        const open = ask(summary);
-        question.close = open.close;
-        return open.answer;
-      });
-    } finally {
-      questions.delete(request.id);
-    }
-    if (question.cancelled) return { error: 'cancelled', message: 'The page stopped waiting. Nothing was signed.' };
-    if (!confirmed) return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
+    return { signingDigest: body.signingDigest, summary: body.summary };
+  }
+
+  /** Tells Core the customer cancelled each transaction in the box, all at once. Never throws. */
+  function declineAll(transactions: string[]): void {
+    for (const transactionBytes of transactions)
+      env
+        .fetch(config.declinePath, {
+          method: 'POST',
+          credentials: 'omit',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ organizationId: config.organizationId, transactionBytes }),
+        })
+        .catch(() => undefined);
+  }
+
+  /** The key's signature over one digest Core gave, in Sui's serialized form. */
+  async function signDigest(entry: StoredKey, signingDigest: string): Promise<string> {
     // A deliberate departure from trust.md T-L3 point 1: the frame signs Core's `signingDigest` as
     // given, without recomputing it from the bytes or checking their sender. WebCrypto has no
     // blake2b, and this frame can't import code (it is serialized with `toString`). It is still
     // safe: Core approves only the exact bytes it built and holds for this organization, and a
     // digest of a transaction from another sender gives a signature the chain rejects.
     const signature = new Uint8Array(
-      await env.crypto.subtle.sign(
-        { name: 'ECDSA', hash: 'SHA-256' },
-        entry.privateKey,
-        fromBase64(body.signingDigest),
-      ),
+      await env.crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, entry.privateKey, fromBase64(signingDigest)),
     );
     const s = BigInt(`0x${[...signature.subarray(32)].map((b) => b.toString(16).padStart(2, '0')).join('')}`);
     if (s > N / 2n) {
@@ -414,7 +487,104 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     serialized[0] = 0x02;
     serialized.set(signature, 1);
     serialized.set(fromBase64(entry.publicKey).subarray(1), 65);
-    return { signature: toBase64(serialized) };
+    return toBase64(serialized);
+  }
+
+  /**
+   * Signs one or more transactions with one confirmation. Core approves each one first; if it refuses
+   * any, or can't describe any, the customer is asked nothing and nothing is signed. Then the
+   * customer sees all of them in one box, and their one Confirm signs every one; Cancel signs none.
+   * Each stays its own transaction: the store finalizes each, and each settles on its own.
+   */
+  async function signAll(
+    publicKey: unknown,
+    transactions: string[],
+    order: SignerFrameOrder | null,
+    origin: string,
+    request: SignRequest,
+  ): Promise<Record<string, unknown>> {
+    // Registered before Core is asked, so a cancel from the SDK (its 30 seconds ran out while the
+    // approvals were still going) is never lost: the box would otherwise open in a hidden frame nobody
+    // can answer, and every later signature would wait behind it (review of #274, of #294).
+    const question: { cancelled: boolean; close?: () => void } = { cancelled: false };
+    questions.set(request.id, question);
+    const cancelled = { error: 'cancelled', message: 'The page stopped waiting. Nothing was signed.' };
+    let confirmed: boolean;
+    let entry: StoredKey | undefined;
+    const approvals: Array<{ signingDigest: string; summary: SignerFrameSummary }> = [];
+    try {
+      entry = await liveKey(publicKey);
+      if (!entry) return { error: 'no-key' };
+      for (const transactionBytes of transactions) {
+        if (question.cancelled) return cancelled;
+        const approved = await approveOne(transactionBytes, origin);
+        if ('error' in approved) return approved;
+        approvals.push(approved);
+      }
+      if (question.cancelled) return cancelled;
+      // The customer's yes, on this frame's page, to what Core says the transactions do.
+      const confirm = env.confirm;
+      const ask: ((confirmation: SignerFrameConfirmation) => Question) | null = confirm
+        ? (confirmation) => {
+            let close: () => void = () => undefined;
+            const closed = new Promise<boolean>((resolve) => (close = () => resolve(false)));
+            return { answer: Promise.race([confirm(confirmation), closed]), close: () => close() };
+          }
+        : env.document
+          ? (confirmation) => askOnPage(env.document!, confirmation)
+          : null;
+      if (!ask) return { error: 'unavailable', message: "OctaP's signer cannot ask you to confirm here." };
+      const confirmation: SignerFrameConfirmation = { summaries: approvals.map((a) => a.summary), order };
+      // The SDK waits for a person from here, not for the frame: a request queued behind another
+      // confirmation must not run out of time while it waits its turn.
+      request.notify('waiting');
+      confirmed = await inTurn(() => {
+        if (question.cancelled) return Promise.resolve(false);
+        request.notify('show');
+        const open = ask(confirmation);
+        question.close = open.close;
+        return open.answer;
+      });
+    } finally {
+      questions.delete(request.id);
+    }
+    if (question.cancelled) return cancelled;
+    if (!confirmed) {
+      // The customer's own Cancel: what was held goes back now, not 30 minutes later. Sent, not
+      // awaited: the page learns of the Cancel at once, and an unreachable Core changes nothing (the
+      // hold still goes back by itself).
+      declineAll(transactions);
+      return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
+    }
+    const signatures: string[] = [];
+    for (const approval of approvals) signatures.push(await signDigest(entry!, approval.signingDigest));
+    return { signatures };
+  }
+
+  async function sign(publicKey: unknown, transactionBytes: unknown, origin: string, request: SignRequest) {
+    if (typeof transactionBytes !== 'string') return { error: 'invalid' };
+    const result = await signAll(publicKey, [transactionBytes], null, origin, request);
+    if (!Array.isArray(result.signatures)) return result;
+    return { signature: result.signatures[0] };
+  }
+
+  /** Several transactions, one confirmation: a checkout that spends points and uses a voucher at once. */
+  async function signMany(
+    publicKey: unknown,
+    transactionBytes: unknown,
+    order: unknown,
+    origin: string,
+    request: SignRequest,
+  ) {
+    if (
+      !Array.isArray(transactionBytes) ||
+      transactionBytes.length < 1 ||
+      transactionBytes.length > MAX_MANY ||
+      !transactionBytes.every((bytes) => typeof bytes === 'string') ||
+      new Set(transactionBytes).size !== transactionBytes.length
+    )
+      return { error: 'invalid' };
+    return signAll(publicKey, transactionBytes as string[], asOrder(order), origin, request);
   }
 
   async function forget(publicKey: unknown) {
@@ -445,6 +615,8 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
         return activate(data.publicKey, data.expiresAt);
       case 'sign':
         return sign(data.publicKey, data.transactionBytes, origin, request);
+      case 'signMany':
+        return signMany(data.publicKey, data.transactionBytes, data.order, origin, request);
       case 'cancel':
         return cancel(data.target);
       case 'forget':

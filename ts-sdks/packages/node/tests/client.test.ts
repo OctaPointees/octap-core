@@ -461,6 +461,17 @@ describe('merchant route coverage and cancellation', () => {
       body: { digest: 'digest', signature: 'customer-signature' },
     });
   });
+  it('cancels a pending redemption by its path id, and a voucher use by its key', async () => {
+    const { fetchFn, last } = recordingFetch();
+    const client = new OctaPointClient({ fetchFn });
+    await client.cancelRedemption('tx/path');
+    expect(last()).toMatchObject({ url: 'https://api.octap.biz/v1/credits/redeem/tx%2Fpath/cancel', method: 'POST' });
+    await client.cancelVoucherUse({ idempotencyKey: 'use-1' });
+    expect(last()).toMatchObject({
+      url: 'https://api.octap.biz/v1/rewards/vouchers/use/cancel',
+      body: { idempotencyKey: 'use-1' },
+    });
+  });
   it('passes program ID, tenant and cancellation to both balance overloads', async () => {
     const signal = new AbortController().signal;
     const { fetchFn, last } = recordingFetch(() => ({}));

@@ -1,6 +1,7 @@
+import type { CancelledBy } from './identity.js';
 import type { EvidencePeriodStatus } from './evidence.js';
 import type { LedgerRecord } from './ledger.js';
-import type { LoyaltyTxStatus, LoyaltyTxType } from './loyalty.js';
+import type { LoyaltyTxStatus, LoyaltyTxType, TransactionFailureCode } from './loyalty.js';
 import type { VoucherOwnershipStatus } from './rewards.js';
 import type { WebhookDeliveryStatus } from './webhooks.js';
 
@@ -116,10 +117,46 @@ export interface TraceSealedIn {
  */
 export type TraceSealedAbsent = 'NOT_CONFIRMED' | 'NOT_SEALED_YET' | 'NOT_IN_LEDGER';
 
+/**
+ * One moment in a write's life, oldest first (`TraceWrite.timeline`):
+ * - `HELD`: a customer-signed write was accepted; its points (or the voucher) are held for it.
+ * - `ACCEPTED`: a write OctaP sends itself (an earn, a grant, a reversal…) was accepted.
+ * - `ASKED`: OctaP's confirmation box asked Core to approve it, to show it to the customer (with
+ *   several at once, all are approved just before the box opens).
+ * - `SIGNED`: the customer confirmed it, and it was sent.
+ * - `SENT`: OctaP sent a write of its own.
+ * - `CONFIRMED`: the chain confirmed it.
+ * - `RELEASED`: the customer never confirmed it; what was held went back.
+ * - `CANCELLED`: it was cancelled before the customer confirmed; what was held went back.
+ * - `FAILED`: it ended without landing (refused, or out of budget).
+ * Only what OctaP recorded is listed: a write from before these were kept has fewer moments.
+ */
+export type TraceMomentKind =
+  'HELD' | 'ACCEPTED' | 'ASKED' | 'SIGNED' | 'SENT' | 'CONFIRMED' | 'RELEASED' | 'CANCELLED' | 'FAILED';
+
+export interface TraceMoment {
+  kind: TraceMomentKind;
+  at: string;
+  /** On `CANCELLED`: who cancelled it, when OctaP knows. */
+  by?: CancelledBy;
+}
+
 export interface TraceWrite {
   step: TraceStep;
-  /** Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued). */
+  /** What happened to it and when, oldest first. Where it stands now is `record`. */
+  timeline: TraceMoment[];
+  /**
+   * Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet
+   * queued). A `PENDING` one says what it waits for (`record.waiting`): the customer, its turn, the
+   * chain, or budget.
+   */
   record: LedgerRecord | null;
+  /**
+   * Why a failed points write failed (an earn, a redemption, a paid claim): `NOT_SIGNED` when the
+   * customer never confirmed and the hold ran out, `REJECTED`, `BUDGET_EXHAUSTED` or `CANCELLED`.
+   * Null otherwise, and on one that failed before reasons were kept.
+   */
+  failureCode: TransactionFailureCode | null;
   request: TraceRequest | null;
   /** Set exactly when `request` is null. */
   requestAbsent: TraceRequestAbsent | null;

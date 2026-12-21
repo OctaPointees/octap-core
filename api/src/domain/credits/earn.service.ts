@@ -6,6 +6,7 @@ import { requireProgramConfig } from '../programs/program-config.js';
 import { pointsForPurchaseAmount, type EarnPointsRequest, type EarnPointsResponse } from '@octap/contracts';
 import { IssuanceBudgetService } from './issuance-budget.service.js';
 import { mapMemberEligibilityError } from './member-eligibility-error.js';
+import { mapOrderAlreadyEarned } from './order-earn-error.js';
 import { BASE_MULTIPLIER_BPS, campaignBoost, combinedMultiplierBps } from './campaign-boost.js';
 import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import { MembershipRepository, type LevelBoost } from '#infra/db/repositories/membership.repository.js';
@@ -165,7 +166,7 @@ export class EarnService {
       })
       .catch((error: unknown) => {
         if (error instanceof OperationPayloadConflictError) throw new ConflictException(error.message);
-        throw mapMemberEligibilityError(error);
+        throw mapMemberEligibilityError(mapOrderAlreadyEarned(error));
       });
 
     if (isNew && transaction.status === 'AWAITING_BUDGET') await this.awaitingBudget?.startedWaiting(organizationId);
@@ -208,7 +209,7 @@ export class EarnService {
       })
       .catch((error: unknown) => {
         if (error instanceof OperationPayloadConflictError) throw new ConflictException(error.message);
-        throw mapMemberEligibilityError(error);
+        throw mapMemberEligibilityError(mapOrderAlreadyEarned(error));
       });
   }
 

@@ -8,10 +8,11 @@ import type {
   LoyaltyTransactionPage,
   LoyaltyTxStatus,
   LoyaltyTxType,
+  TransactionNow,
 } from '@octap/contracts';
 import type { loyaltyTransactions } from '#infra/db/schema/credits.schema.js';
-import { parseTransactionRange } from './transaction-range.js';
-import { ledgerRecordOfTransaction } from './ledger-record.js';
+import { parseReceiptReference, parseTransactionRange } from './transaction-range.js';
+import { ledgerRecordOfTransaction, type CommandProgress } from './ledger-record.js';
 import { UUID_PATTERN } from '#infra/db/repositories/console-access.js';
 
 /** An earn the chain hasn't confirmed: on its way, or waiting for budget. */
@@ -109,7 +110,18 @@ export class CreditsService {
   ): Promise<LoyaltyTransactionPage> {
     const unknown = Object.keys(query).filter(
       (key) =>
-        !['limit', 'cursor', 'type', 'status', 'memberId', 'campaignId', 'credentialId', 'from', 'to'].includes(key),
+        ![
+          'limit',
+          'cursor',
+          'type',
+          'status',
+          'memberId',
+          'campaignId',
+          'credentialId',
+          'receiptReference',
+          'from',
+          'to',
+        ].includes(key),
     );
     if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
@@ -133,6 +145,7 @@ export class CreditsService {
       (typeof query.credentialId !== 'string' || !UUID_PATTERN.test(query.credentialId))
     )
       throw new BadRequestException('credentialId must be a UUID');
+    const receiptReference = parseReceiptReference(query.receiptReference);
     const range = parseTransactionRange(query);
     const page = await this.creditsRepo.listTransactionPageByOrganization(
       organizationId,
@@ -142,6 +155,7 @@ export class CreditsService {
         memberId: query.memberId as string | undefined,
         campaignId: query.campaignId as string | undefined,
         credentialId: query.credentialId as string | undefined,
+        receiptReference,
         ...range,
       },
       limit,
@@ -169,19 +183,63 @@ export class CreditsService {
 const TX_TYPES: LoyaltyTxType[] = ['EARN', 'REDEEM', 'REVERSAL', 'TRANSFER', 'EXPIRY', 'ADJUSTMENT'];
 const TX_STATUSES: LoyaltyTxStatus[] = ['PENDING', 'AWAITING_BUDGET', 'CONFIRMED', 'FAILED', 'REVERSED'];
 
+/** How a transaction stands now, for the request log and the audit log (`TransactionNow`). */
+export function transactionNowOf(item: Parameters<typeof toPageItem>[0]): TransactionNow {
+  const dto = toPageItem(item);
+  return {
+    transactionId: dto.id,
+    transactionType: dto.transactionType,
+    status: dto.status,
+    failureCode: dto.failureCode,
+    waiting: dto.ledger?.waiting ?? null,
+  };
+}
+
+/**
+ * How the organization's transactions among `ids` stand now, by id. Read after the page it goes
+ * with, so a row that changed in between shows its newer state.
+ */
+export async function transactionsNow(
+  repo: CreditsRepository,
+  organizationId: string,
+  ids: (string | null)[],
+): Promise<Map<string, TransactionNow>> {
+  const unique = [...new Set(ids.filter((id): id is string => !!id && UUID_PATTERN.test(id)))];
+  const rows = await repo.findTransactionsWithLedger(organizationId, unique);
+  return new Map(rows.map((row) => [row.row.id, transactionNowOf(row)]));
+}
+
 function toPageItem(item: {
   row: typeof loyaltyTransactions.$inferSelect;
   digest: string | null;
   confirmedAt: Date | null;
-  reversalMirror: { status: string | null; suiTxDigest: string | null; updatedAt: Date | null } | null;
+  /** Its command: a reversal's chain mirror, or the command a pending earn or redemption waits in. */
+  command: {
+    status: string | null;
+    suiTxDigest: string | null;
+    updatedAt: Date | null;
+    confirmedAt?: Date | null;
+    commandType?: string | null;
+    createdAt?: Date | null;
+  } | null;
 }): LoyaltyTransactionDto {
-  const mirror = item.reversalMirror;
+  const found = item.command;
+  const command: CommandProgress | null =
+    found?.status && found.updatedAt
+      ? {
+          status: found.status,
+          suiTxDigest: found.suiTxDigest,
+          updatedAt: found.updatedAt,
+          confirmedAt: found.confirmedAt ?? null,
+          commandType: found.commandType ?? null,
+          createdAt: found.createdAt ?? null,
+        }
+      : null;
   const ledger = ledgerRecordOfTransaction(
     item.row,
     item.digest ? { digest: item.digest, confirmedAt: item.confirmedAt } : null,
-    mirror?.status && mirror.updatedAt
-      ? { status: mirror.status, suiTxDigest: mirror.suiTxDigest, updatedAt: mirror.updatedAt }
-      : null,
+    item.row.transactionType === 'REVERSAL' ? command : null,
+    command,
   );
   return { ...toTransactionDto(item.row, item.digest), confirmedAt: item.confirmedAt?.toISOString() ?? null, ledger };
 }

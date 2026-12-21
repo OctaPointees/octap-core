@@ -74,6 +74,16 @@ export class PlatformObservabilityController {
     return this.analytics.summaryForOrganization(req.consoleIdentity.user.id, organizationId, query);
   }
 
+  /**
+   * The platform's own audit log: what System Admins did to the platform itself (license plans),
+   * newest first. `actorId` reads one admin's.
+   */
+  @Get('audit-log')
+  @Header('Cache-Control', 'no-store')
+  platformAuditLog(@Req() req: ConsoleRequest, @Query() query: AuditLogQueryDto): Promise<AuditLogPage> {
+    return this.auditLog.listPlatformLog(req.consoleIdentity.user.id, query);
+  }
+
   /** Any organization's audit log, newest first. Recorded in it as `platform.audit_log.read`. */
   @Get('organizations/:organizationId/audit-log')
   @Header('Cache-Control', 'no-store')

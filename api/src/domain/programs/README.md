@@ -80,3 +80,5 @@ manual reset still applies.
 Reasons it rejects: no `programs` row, a row still `PROVISIONING`, a row missing on-chain ids, or
 a row provisioned before OCT-41's shards (migration `0005` backfilled those with no shards — they
 need re-provisioning). To onboard any organization, its Owner requests `PROVISION_PROGRAM`.
+
+Members read the same rules on the member portal (role gaps, Hiếu 2026-12-21): `GET /v1/me/programs` carries each shop's `rules`, the ones in force and the upcoming changes with their `effectiveAt`, so the portal shows "From <date>, …" for a change that gives members less while it waits out the notice period.

@@ -217,6 +217,7 @@ function installBrowser() {
         organizationId: src.searchParams.get('organizationId')!,
         allowedOrigins: [SHOP],
         approvePath: '/v1/identity/signer/approve',
+        declinePath: '/v1/identity/signer/decline',
       },
       {
         self: {
@@ -226,7 +227,8 @@ function installBrowser() {
         crypto: globalThis.crypto,
         now: () => Date.now(),
         store: keys,
-        confirm: async (summary) => {
+        confirm: async ({ summaries, order }) => {
+          const summary = summaries.length === 1 && !order ? summaries[0] : { summaries, order };
           // The frame asked its parent to show it first: let that message land, then look.
           await new Promise((resolve) => setTimeout(resolve, 0));
           browser.confirmations.push({
@@ -1285,6 +1287,89 @@ describe('signAndFinalizeVoucherUse', () => {
     await expect(errorFrom(auth.signAndFinalizeVoucherUse({ digest: null }))).resolves.toMatchObject({
       code: 'invalid-claim',
     });
+  });
+});
+
+describe('signTransactions', () => {
+  let browser: ReturnType<typeof installBrowser>;
+  const ORDER = { currency: 'VND', subtotal: 898000, total: 708200 };
+
+  beforeEach(() => {
+    browser = installBrowser();
+    installSessionStorage();
+  });
+
+  it('asks once for every transaction and the order, and returns a zkLogin signature for each, in order', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    const all = [await transactionBytes(), await transactionBytes()];
+
+    const signatures = await auth.signTransactions(all, { order: ORDER });
+
+    expect(browser.confirmations).toEqual([
+      expect.objectContaining({ summary: { summaries: [SUMMARY, SUMMARY], order: ORDER } }),
+    ]);
+    expect(browser.approvals.map((approval) => approval.transactionBytes)).toEqual(all);
+    expect(signatures).toHaveLength(2);
+    for (const [i, bytes] of all.entries()) {
+      const parsed = parseZkLoginSignature(fromBase64(signatures[i]!).slice(1));
+      const publicKey = await verifyTransactionSignature(fromBase64(bytes), toBase64(parsed.userSignature));
+      expect(publicKey.toSuiPublicKey()).toBe(browser.last.url.searchParams.get('ephemeralPublicKey'));
+    }
+    expect(browser.frames[0]!.element.style.display).toBe('none');
+  });
+
+  it('signs none when the customer cancels', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    browser.customerConfirms = false;
+    await expect(
+      errorFrom(auth.signTransactions([await transactionBytes(), await transactionBytes()])),
+    ).resolves.toMatchObject({ code: 'signing-declined' });
+  });
+
+  it('refuses none, too many, or the same transaction twice, before asking OctaP', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    const bytes = await transactionBytes();
+    for (const list of [[], [bytes, bytes], Array.from({ length: 6 }, (_, i) => `${bytes}${i}`)])
+      await expect(errorFrom(auth.signTransactions(list))).resolves.toMatchObject({ code: 'invalid-claim' });
+    expect(browser.approvals).toEqual([]);
+  });
+
+  it('answers sandbox reservations without OctaP, and refuses sandbox mixed with live', async () => {
+    const placeholder = (digest: string) =>
+      toBase64(new TextEncoder().encode(JSON.stringify({ sandbox: true, digest })));
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    await expect(auth.signTransactions([placeholder('sandbox_aa')])).resolves.toEqual(['sandbox']);
+    await expect(
+      errorFrom(auth.signTransactions([placeholder('sandbox_aa'), await transactionBytes()])),
+    ).resolves.toMatchObject({ code: 'invalid-claim' });
+    expect(browser.approvals).toEqual([]);
+  });
+
+  it('refuses a transaction for another account', async () => {
+    const auth = authWith(fakeCore());
+    await signIn(auth, browser);
+    const other = await transactionBytes(Ed25519Keypair.generate().getPublicKey().toSuiAddress());
+    await expect(errorFrom(auth.signTransactions([await transactionBytes(), other]))).resolves.toMatchObject({
+      code: 'wrong-account',
+    });
+    expect(browser.approvals).toEqual([]);
+  });
+
+  it('finalizes a voucher use it signed through the voucher route', async () => {
+    const core = fakeCore();
+    const auth = authWith(core);
+    await signIn(auth, browser);
+    const [signature] = await auth.signTransactions([await transactionBytes()]);
+
+    await auth.finalizeVoucherUse({ digest: 'DIGEST', transactionBytes: 'AAAA' }, signature!);
+
+    const finalize = core.calls.at(-1)!;
+    expect(finalize.path).toBe('/v1/rewards/vouchers/use/finalize');
+    expect(finalize.body).toEqual({ digest: 'DIGEST', signature });
   });
 });
 

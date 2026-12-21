@@ -43,10 +43,24 @@ const ID = '[^/]+';
 
 export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
   {
+    // An Owner or a Business Developer (role gaps, Hiếu 2026-12-21): each confirms with a code.
     name: 'blocking or unblocking a member',
     method: 'PATCH',
     path: new RegExp(`^members/${ID}$`),
     when: (body) => 'status' in body,
+  },
+  {
+    // Role gaps (Hiếu 2026-12-21): the Owner alone, from a member's transactions.
+    name: 'reversing a transaction',
+    method: 'POST',
+    path: new RegExp(`^transactions/${ID}/reverse$`),
+    ownerOnly: true,
+  },
+  {
+    // Role gaps (Hiếu 2026-12-21): a fix that gives a member something, from their dispute: the Owner alone.
+    name: "fixing a member's dispute",
+    method: 'POST',
+    path: new RegExp(`^disputes/${ID}/(reverse|reissue|credit)$`),
     ownerOnly: true,
   },
   {

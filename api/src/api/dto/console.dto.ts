@@ -1,4 +1,6 @@
 import type {
+  BlockApiCredentialRequest,
+  UnblockApiCredentialRequest,
   EmailCodeCheck,
   VoucherPlanPreviewRequest,
   ChangeOrganizationSlugInput,
@@ -34,6 +36,7 @@ import type {
   OrganizationReinstateInput,
   OrganizationSuspendInput,
   ReviewDecisionInput,
+  ChangeRequestRejectInput,
   ActivateVoucherBatchRequest,
   CreateCampaignRequest,
   UpdateCampaignRequest,
@@ -83,6 +86,7 @@ export type EmailCodeCheckBodyDto = Wire<EmailCodeCheck>;
 export type ConsoleVoucherBodyDto = Wire<ConsoleVoucherInput>;
 export type ConsoleVoucherPatchBodyDto = Wire<ConsoleVoucherPatch>;
 export type ReviewDecisionBodyDto = Wire<ReviewDecisionInput>;
+export type ChangeRequestRejectBodyDto = Wire<ChangeRequestRejectInput>;
 export type OrganizationSuspendBodyDto = Wire<OrganizationSuspendInput>;
 export type OrganizationReinstateBodyDto = Wire<OrganizationReinstateInput>;
 export type GovernanceProposalBodyDto = Wire<GovernanceProposal>;
@@ -116,6 +120,8 @@ export type RequestLogTailQueryDto = Wire<RequestLogTailQuery>;
 export type RequestLogTimeseriesQueryDto = Wire<RequestLogTimeseriesQuery>;
 export type TraceQueryDto = Wire<TraceQuery>;
 export type AuditLogQueryDto = Wire<AuditLogQuery>;
+export type BlockApiCredentialBodyDto = Wire<BlockApiCredentialRequest>;
+export type UnblockApiCredentialBodyDto = Wire<UnblockApiCredentialRequest>;
 export type McpConnectionListQueryDto = Wire<McpConnectionListQuery>;
 export type McpToolCallQueryDto = Wire<McpToolCallQuery>;
 export type McpToolCallSummaryQueryDto = Wire<McpToolCallSummaryQuery>;

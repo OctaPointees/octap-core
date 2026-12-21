@@ -1,3 +1,4 @@
+import type { ReversalReason } from './reasons.js';
 import type { LedgerRecord } from './ledger.js';
 import type { MarketingChannel } from './identity.js';
 import type { ReceiptChain, ReceiptStepKind, ReceiptVoucherStatus } from './receipts.js';
@@ -78,6 +79,30 @@ export interface MemberPortalProgram {
    * read it and "Double-check this balance" without asking OctaP. Only ever this customer's own.
    */
   chain: ReceiptChain;
+  /**
+   * The shop's rules in force and the changes it announced (role gaps, Hiếu 2026-12-21): show each
+   * upcoming one as "From <effectiveAt>, …". A change that gives members less waits out the notice
+   * period, so only those are ever upcoming. Null when the shop has no live program.
+   */
+  rules?: MemberPortalProgramRules | null;
+}
+
+/** One set of a shop's rules, as its members read them. */
+export interface MemberPortalRules {
+  /** % back in basis points of the purchase value. */
+  earnBps: number;
+  /** Whole ₫ off one point is worth. */
+  pointValueVnd: number;
+  /** Months until points expire; null when they never do or the program counts in days. */
+  expiryMonths: number | null;
+  /** Only for a program set up in days. Both null: points never expire. */
+  expiryDays: number | null;
+}
+
+export interface MemberPortalProgramRules {
+  current: MemberPortalRules;
+  /** Announced changes, soonest first, each with the whole rules it leads to. */
+  upcoming: Array<MemberPortalRules & { effectiveAt: string }>;
 }
 
 export interface MemberPortalProgramsResponse {
@@ -86,6 +111,13 @@ export interface MemberPortalProgramsResponse {
 
 /** One line of a shop's history, from `GET /v1/me/programs/:membershipId/activity`. */
 export interface MemberPortalActivity {
+  /** The transaction: what a dispute about this line names (`transactionId`). */
+  transactionId?: string;
+  /**
+   * True on a confirmed spend or voucher claim nothing reversed: the member may report it as returned
+   * or not theirs (role gaps). False on any other line.
+   */
+  disputable?: boolean;
   kind: ReceiptStepKind;
   points: number | null;
   at: string;
@@ -95,6 +127,11 @@ export interface MemberPortalActivity {
   orderReference: string | null;
   /** The level that added bonus points to this purchase. */
   levelBonus: { levelName: string; points: number } | null;
+  /**
+   * Why the shop reversed it, on a reversal made from its console with a reason the member is told
+   * (`REVERSAL_REASONS_SHOWN`); null otherwise, and on any other line.
+   */
+  reversalReason?: ReversalReason | null;
   ledger: LedgerRecord | null;
   /**
    * Present, and true, on points earned that wait for the shop to top up its points budget: they
@@ -113,6 +150,13 @@ export interface MemberPortalActivityResponse {
 
 /** One of the customer's vouchers, from `GET /v1/me/vouchers`. */
 export interface MemberPortalVoucher {
+  /** This copy: what a dispute about it names (`voucherOwnershipId`). */
+  voucherOwnershipId?: string;
+  /**
+   * True on a used copy with no replacement yet: the member may report it as not working or not
+   * theirs (role gaps).
+   */
+  disputable?: boolean;
   membershipId: string;
   shopName: string;
   title: string;

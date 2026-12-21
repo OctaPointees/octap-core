@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   customType,
   index,
   integer,
@@ -314,10 +315,19 @@ export const apiCredentials = pgTable(
     environment: apiCredentialEnvironmentEnum('environment').default('LIVE').notNull(),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
+    /**
+     * Set while a System Admin has blocked the key (role gaps, 2026-12-21): the API key guard refuses it
+     * (403 `API_KEY_BLOCKED`) until it is unblocked. With the reason from `API_KEY_BLOCK_REASONS` and an
+     * internal note; the platform audit log keeps who did it.
+     */
+    blockedAt: timestamp('blocked_at', { withTimezone: true }),
+    blockReasonCode: text('block_reason_code'),
+    blockNote: text('block_note'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    check('api_credentials_block', sql`(${t.blockedAt} is null) = (${t.blockReasonCode} is null)`),
     pgPolicy('tenant_can_manage_api_credentials', {
       for: 'all',
       to: authenticatedRole,

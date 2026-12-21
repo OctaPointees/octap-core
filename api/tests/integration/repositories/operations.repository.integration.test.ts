@@ -143,6 +143,24 @@ describe('OperationsRepository', () => {
     ]);
   });
 
+  it('markSubmittedFromChain records when the digest was first known, and keeps an earlier time', async () => {
+    const earlier = new Date('2026-12-21T09:00:00Z');
+    const fresh = await insertOperation({ idempotencyKey: 'chain-first', status: 'PENDING' });
+    const recorded = await insertOperation({
+      idempotencyKey: 'sent-first',
+      status: 'PROCESSING',
+      digestRecordedAt: earlier,
+    });
+    for (const row of [fresh, recorded])
+      await repo.markSubmittedFromChain({
+        tenantId: orgId,
+        idempotencyKey: row.idempotencyKey,
+        suiTxDigest: 'D-CHAIN',
+      });
+    expect((await statusOf(fresh.id)).digestRecordedAt).toBeInstanceOf(Date);
+    expect((await statusOf(recorded.id)).digestRecordedAt).toEqual(earlier);
+  });
+
   it('markSubmittedFromChain is scoped to the tenant', async () => {
     const other = await seedOrganization(db);
     const row = await insertOperation({ idempotencyKey: 'k', status: 'UNKNOWN' });
@@ -174,6 +192,20 @@ describe('OperationsRepository', () => {
     expect((await statusOf(otherType.id)).status).toBe('PROCESSING');
     expect((await statusOf(pending.id)).status).toBe('PENDING');
   });
+
+  it('recoverStaleProcessing never flips a command the running worker is still carrying', async () => {
+    const carried = await insertOperation({ idempotencyKey: 'carried', status: 'PROCESSING' });
+    const left = await insertOperation({ idempotencyKey: 'left', status: 'PROCESSING' });
+    await db
+      .update(schema.operations)
+      .set({ updatedAt: sql`now() - interval '10 minutes'` })
+      .where(sql`${schema.operations.id} in (${carried.id}, ${left.id})`);
+
+    const recovered = await repo.recoverStaleProcessing(['CREDIT_EARN_CHAIN_SUBMIT'], 5 * 60 * 1000, [carried.id]);
+
+    expect(recovered.map((o) => o.id)).toEqual([left.id]);
+    expect((await statusOf(carried.id)).status).toBe('PROCESSING');
+  });
 });
 
 describe('OperationsRepository outcome reconciliation (OCT-52, live)', () => {
@@ -184,12 +216,21 @@ describe('OperationsRepository outcome reconciliation (OCT-52, live)', () => {
     abandonedAfterMs: 30 * 60 * 1000,
   };
 
-  it('recordSubmitDigest stores digest + expiration on an unsettled row and never touches a settled one', async () => {
+  it('recordSubmitDigest stores digest + expiration only on the worker’s PROCESSING claim, never a swept or settled one', async () => {
     const open = await insertOperation({ idempotencyKey: 'open', status: 'PROCESSING' });
     const settled = await insertOperation({ idempotencyKey: 'settled', status: 'SUBMITTED', suiTxDigest: 'LANDED' });
 
+    const swept = await insertOperation({ idempotencyKey: 'swept', status: 'UNKNOWN' });
+    // Says whether it was recorded: only on the worker's own claim, never a swept or settled one.
+    expect(await repo.recordSubmitDigest(open.id, 'D-PRE', 1262n)).toBe(true);
+    expect(await repo.recordSubmitDigest(settled.id, 'D-OTHER', 1262n)).toBe(false);
+    expect(await repo.recordSubmitDigest(swept.id, 'D-LATE', 1262n)).toBe(false);
+    expect(await statusOf(swept.id)).toMatchObject({ status: 'UNKNOWN', suiTxDigest: null });
+    // The time it was first recorded, for the trace's timeline: kept on a retry of the same row.
+    const recordedAt = (await statusOf(open.id)).digestRecordedAt;
+    expect(recordedAt).toBeInstanceOf(Date);
     await repo.recordSubmitDigest(open.id, 'D-PRE', 1262n);
-    await repo.recordSubmitDigest(settled.id, 'D-OTHER', 1262n);
+    expect((await statusOf(open.id)).digestRecordedAt).toEqual(recordedAt);
 
     expect(await statusOf(open.id)).toMatchObject({
       status: 'PROCESSING',

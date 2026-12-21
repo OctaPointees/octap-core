@@ -47,6 +47,9 @@ const SUBJECT_OF: SubjectOf = {
   }),
   // The member's balance or vouchers changed; the activity itself has no console screen yet.
   'activity.unrecognised': (data) => ({ kind: 'member', id: data.organizationEndUserId }),
+  // Role gaps: the disputes inbox is per member until it has a screen of its own per dispute.
+  'member.dispute.opened': (data) => ({ kind: 'member', id: data.organizationEndUserId }),
+  'member.dispute.resolved': (data) => ({ kind: 'member', id: data.organizationEndUserId }),
   'credits.reversed': (data) => ({
     kind: 'loyaltyTransaction',
     id: data.reversalTransactionId,

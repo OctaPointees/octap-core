@@ -57,3 +57,17 @@ filters: `from`/`to` (ISO 8601, default the last 24 hours, at most 30 days), `cr
 | `GET …/request-logs/errors` | Failed calls grouped by endpoint, status and error code, most frequent first, with first/last seen and the latest request id. |
 
 Persistence is `infra/db/repositories/request-logs.repository.ts`.
+
+## A System Admin's block on one API key (role gaps, 2026-12-21)
+
+`GET /v1/platform/organizations/:organizationId/api-credentials` lists an organization's active keys
+with their block (the read is recorded as `platform.api_keys.read`). `POST …/:credentialId/block`
+takes `{ reasonCode, note? }` from `API_KEY_BLOCK_REASONS` (`OTHER` needs the note); `…/unblock`
+takes an optional note. A blocked key is refused by the API key guard with 403 `API_KEY_BLOCKED`
+until it is unblocked. The organization can still revoke it, never unblock it.
+
+Each change is recorded in the platform audit log with the whole reason and note, and in the
+organization's audit log (`api_key.blocked` / `api_key.unblocked`) with the reason only when it can
+act on it (`API_KEY_BLOCK_REASONS_SHOWN`: a leaked key). The console shows the same. The active
+Owners are emailed in the change's transaction: what to do for a leaked key, one plain sentence
+otherwise.

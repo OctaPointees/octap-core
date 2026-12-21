@@ -5,10 +5,13 @@ import {
   VoucherClaimNotReversibleError,
   type CreditsRepository,
 } from '#infra/db/repositories/credits.repository.js';
+import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { stub } from '../../../helpers/stub.js';
 import { buildLoyaltyTransaction } from '../../../helpers/fixtures.js';
 
 const confirmedEarn = buildLoyaltyTransaction;
+/** The API key path never reads the console's Owner check. */
+const service = (repo: CreditsRepository) => new ReversalService(repo, stub<ConsoleOrganizationsRepository>({}));
 const reverse = (overrides: Partial<{ transactionId: string; idempotencyKey: string; reason: string }> = {}) => ({
   transactionId: 'tx-earn-1',
   idempotencyKey: 'reverse-1',
@@ -37,7 +40,7 @@ describe('ReversalService', () => {
       recordReversalTransaction,
     });
 
-    const result = await new ReversalService(repo).reverseTransaction('org-1', reverse());
+    const result = await service(repo).reverseTransaction('org-1', reverse());
 
     expect(result).toEqual({
       reversalTransactionId: 'tx-reversal-1',
@@ -67,7 +70,7 @@ describe('ReversalService', () => {
       }),
     });
 
-    const result = await new ReversalService(repo).reverseTransaction('org-1', reverse());
+    const result = await service(repo).reverseTransaction('org-1', reverse());
 
     expect(result.newBalance).toBe(80);
   });
@@ -86,7 +89,7 @@ describe('ReversalService', () => {
         };
       },
     });
-    await new ReversalService(repo).reverseTransaction('org-1', reverse(), undefined, { onlyUnused: true });
+    await service(repo).reverseTransaction('org-1', reverse(), undefined, { onlyUnused: true });
 
     const now = Date.parse('2026-12-14T00:00:00Z');
     const generous = {
@@ -119,7 +122,7 @@ describe('ReversalService', () => {
       getOrCreateCreditOwnership: async () => ({ confirmedBalance: 30 }),
     });
 
-    const result = await new ReversalService(repo).reverseTransaction('org-1', reverse());
+    const result = await service(repo).reverseTransaction('org-1', reverse());
 
     expect(result).toMatchObject({
       reversalTransactionId: 'tx-reversal-1',
@@ -137,7 +140,7 @@ describe('ReversalService', () => {
       },
     });
 
-    await expect(new ReversalService(repo).reverseTransaction('org-1', reverse())).rejects.toMatchObject({
+    await expect(service(repo).reverseTransaction('org-1', reverse())).rejects.toMatchObject({
       name: 'ConflictException',
       message: expect.stringMatching(/already spent/),
     });
@@ -148,7 +151,7 @@ describe('ReversalService', () => {
       findTransactionByIdempotency: async () => confirmedEarn({ transactionType: 'EARN' }),
     });
 
-    await expect(new ReversalService(repo).reverseTransaction('org-1', reverse())).rejects.toMatchObject({
+    await expect(service(repo).reverseTransaction('org-1', reverse())).rejects.toMatchObject({
       name: 'ConflictException',
       message: expect.stringMatching(/already used for a different operation/),
     });
@@ -160,9 +163,9 @@ describe('ReversalService', () => {
       findTransactionByIdForOrganization: async () => confirmedEarn({ status: 'REVERSED' }),
     });
 
-    await expect(
-      new ReversalService(repo).reverseTransaction('org-1', reverse({ idempotencyKey: 'reverse-2' })),
-    ).rejects.toThrow(/already been reversed/);
+    await expect(service(repo).reverseTransaction('org-1', reverse({ idempotencyKey: 'reverse-2' }))).rejects.toThrow(
+      /already been reversed/,
+    );
   });
 
   it('rejects reversing a PENDING transaction with its current status in the message', async () => {
@@ -171,7 +174,7 @@ describe('ReversalService', () => {
       findTransactionByIdForOrganization: async () => confirmedEarn({ status: 'PENDING' }),
     });
 
-    await expect(new ReversalService(repo).reverseTransaction('org-1', reverse())).rejects.toThrow(
+    await expect(service(repo).reverseTransaction('org-1', reverse())).rejects.toThrow(
       /Only a CONFIRMED transaction can be reversed \(current status: PENDING\)/,
     );
   });
@@ -182,9 +185,9 @@ describe('ReversalService', () => {
       findTransactionByIdForOrganization: async (orgId: string) => (orgId === 'org-1' ? confirmedEarn() : undefined),
     });
 
-    await expect(
-      new ReversalService(repo).reverseTransaction('org-2', reverse({ idempotencyKey: 'reverse-3' })),
-    ).rejects.toThrow(/was not found/);
+    await expect(service(repo).reverseTransaction('org-2', reverse({ idempotencyKey: 'reverse-3' }))).rejects.toThrow(
+      /was not found/,
+    );
   });
 
   it.each(['REVERSAL', 'EXPIRY'] as const)('a %s transaction cannot itself be reversed', async (transactionType) => {
@@ -194,7 +197,7 @@ describe('ReversalService', () => {
     });
 
     await expect(
-      new ReversalService(repo).reverseTransaction('org-1', reverse({ transactionId: 'tx-reversal-1' })),
+      service(repo).reverseTransaction('org-1', reverse({ transactionId: 'tx-reversal-1' })),
     ).rejects.toThrow(/cannot be reversed/);
   });
 
@@ -204,7 +207,7 @@ describe('ReversalService', () => {
       findTransactionByIdForOrganization: () => expect.fail('reason is validated before the lookup'),
     });
 
-    await expect(new ReversalService(repo).reverseTransaction('org-1', reverse({ reason: '  ' }))).rejects.toThrow(
+    await expect(service(repo).reverseTransaction('org-1', reverse({ reason: '  ' }))).rejects.toThrow(
       /reason is required/,
     );
   });
@@ -221,7 +224,7 @@ describe('ReversalService', () => {
     });
 
     await expect(
-      new ReversalService(repo).reverseTransaction('org-1', reverse({ idempotencyKey: 'reverse-6' })),
+      service(repo).reverseTransaction('org-1', reverse({ idempotencyKey: 'reverse-6' })),
     ).rejects.toMatchObject({
       name: 'ConflictException',
       message: expect.stringMatching(/unique constraint/),
@@ -237,7 +240,7 @@ describe('ReversalService', () => {
       },
     });
 
-    await expect(new ReversalService(repo).reverseTransaction('org-1', reverse())).rejects.toMatchObject({
+    await expect(service(repo).reverseTransaction('org-1', reverse())).rejects.toMatchObject({
       name: 'ConflictException',
       message:
         'This voucher claim cannot be reversed: Redeemed coupon refunds are disabled (coupon status: REDEEMED). Check the coupon refund terms or issue separate compensation.',
@@ -253,8 +256,6 @@ describe('ReversalService', () => {
       },
     });
 
-    await expect(new ReversalService(repo).reverseTransaction('org-1', reverse())).rejects.toThrow(
-      'Failed to reverse transaction',
-    );
+    await expect(service(repo).reverseTransaction('org-1', reverse())).rejects.toThrow('Failed to reverse transaction');
   });
 });

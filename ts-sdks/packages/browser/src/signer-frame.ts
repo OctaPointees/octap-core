@@ -175,7 +175,7 @@ export class SignerFrame {
         settle();
         // Tell the frame too, or its question stays open where nobody can answer it and every later
         // signature waits behind it (review of #274). Fire and forget: nothing waits for an answer.
-        if (type === 'sign')
+        if (type === 'sign' || type === 'signMany')
           frame.postMessage({ octapSigner: 1, id: this.nextId++, type: 'cancel', target: id }, this.url.origin);
         // Asked and left unanswered is the customer's silence, not an outage.
         reject(asked ? timedOut() : unavailable());

@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
+import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
+import { toBase64 } from '@mysten/sui/utils';
+import { Transaction, TransactionDataBuilder } from '@mysten/sui/transactions';
+import { Redis } from 'ioredis';
 import { ChainSubmitProcessor } from '#domain/credits/chain-submit.processor.js';
 import { CheckpointIndexerProcessor } from '#domain/indexer/checkpoint-indexer.processor.js';
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
@@ -357,6 +361,113 @@ describe('POS redemption: reserve -> customer signs -> finalize', () => {
 
     expect(res.body.message).toBe('ENotBeneficiary');
     expect(await balance()).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0 });
+  });
+
+  const cancel = (transactionId: string) => ctx.http().post(`/v1/credits/redeem/${transactionId}/cancel`).set(auth);
+
+  it('cancels a hold the customer has not signed: points free at once, CANCELLED event, and the bytes no longer finalize', async () => {
+    const reserved = (await reserve(30).expect(201)).body;
+    const cancelled = (await cancel(reserved.transactionId).expect(200)).body;
+    expect(cancelled).toEqual({
+      transactionId: reserved.transactionId,
+      idempotencyKey: 'pos-1',
+      status: 'FAILED',
+      failureCode: 'CANCELLED',
+    });
+    expect(await balance()).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0 });
+    const events = await ctx.db
+      .select()
+      .from(schema.organizationEvents)
+      .where(eq(schema.organizationEvents.type, 'credits.redemption.failed'));
+    expect(events.map((event) => event.payload)).toEqual([
+      expect.objectContaining({ transactionId: reserved.transactionId, failureCode: 'CANCELLED', pointsAmount: 30 }),
+    ]);
+    // Cancelling again answers the same; the handed-out bytes are refused before anything is sent.
+    expect((await cancel(reserved.transactionId).expect(200)).body.failureCode).toBe('CANCELLED');
+    await ctx
+      .http()
+      .post('/v1/credits/redeem/finalize')
+      .send({ digest: 'SPONSORED-DIGEST', signature: 'customer-sig' })
+      .expect(404);
+    expect(await balance()).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0, lifetimeRedeemed: 0 });
+  });
+
+  /**
+   * The bytes the frame holds, as Core cached them under their real digest: the mocked sponsor hands
+   * out a made-up digest, which the signer (it computes the digest from the bytes) would never match.
+   */
+  async function frameBytes(idempotencyKey: string) {
+    const redis = ctx.app.get<Redis>(REDIS_CLIENT);
+    const tx = new Transaction();
+    tx.setSender(`0x${'1'.repeat(64)}`);
+    tx.setGasOwner(`0x${'5'.repeat(64)}`);
+    tx.setGasPrice(1000);
+    tx.setGasBudget(10_000_000);
+    tx.setGasPayment([{ objectId: `0x${'9'.repeat(64)}`, version: '1', digest: '11111111111111111111111111111111' }]);
+    tx.moveCall({ target: `0x${'a'.repeat(64)}::credit_account::redeem`, arguments: [tx.pure.string(idempotencyKey)] });
+    const bytes = await tx.build();
+    const cached = JSON.parse((await redis.get('pos-redeem:reserve:SPONSORED-DIGEST'))!) as Record<string, unknown>;
+    const transactionBytes = toBase64(bytes);
+    const digest = TransactionDataBuilder.getDigestFromBytes(bytes);
+    // Moved, not copied: as in real use, the hold's bytes sit under their digest, which the cancel forgets.
+    await redis.del('pos-redeem:reserve:SPONSORED-DIGEST');
+    await redis.set(`pos-redeem:reserve:${digest}`, JSON.stringify({ ...cached, transactionBytes }), 'EX', 600);
+    await redis.set(`pos-redeem:idem:${orgId}:${idempotencyKey}`, digest, 'EX', 600);
+    return transactionBytes;
+  }
+  const decline = (transactionBytes: string, organizationId = orgId) =>
+    ctx.http().post('/v1/identity/signer/decline').send({ organizationId, transactionBytes });
+
+  it("gives the points back at once when the customer presses Cancel in OctaP's box", async () => {
+    const reserved = (await reserve(30).expect(201)).body;
+    const transactionBytes = await frameBytes('pos-1');
+    expect((await decline(transactionBytes).expect(200)).body).toEqual({ status: 'CANCELLED' });
+    expect(await balance()).toMatchObject({ confirmedBalance: 100, pendingRedemption: 0 });
+    const [event] = await ctx.db
+      .select()
+      .from(schema.organizationEvents)
+      .where(eq(schema.organizationEvents.type, 'credits.redemption.failed'));
+    expect(event.payload).toMatchObject({
+      transactionId: reserved.transactionId,
+      failureCode: 'CANCELLED',
+      cancelledBy: 'CUSTOMER',
+    });
+    // The bytes are forgotten with the hold: neither the box nor a second Cancel finds them again.
+    await decline(transactionBytes).expect(404);
+  });
+
+  it('refuses a Cancel for bytes Core did not prepare for this organization, and one already signed', async () => {
+    await reserve(30, 'pos-signed').expect(201);
+    const transactionBytes = await frameBytes('pos-signed');
+    await decline(transactionBytes, '00000000-0000-4000-8000-000000000000').expect(404);
+    await ctx.db
+      .update(schema.operations)
+      .set({ suiTxDigest: 'SPONSORED-DIGEST' })
+      .where(eq(schema.operations.idempotencyKey, 'pos-signed'));
+    await decline(transactionBytes).expect(409);
+    expect(await balance()).toMatchObject({ pendingRedemption: 30 });
+  });
+
+  it('refuses to cancel once the customer signed or it settled, and an unknown one', async () => {
+    const signed = (await reserve(30, 'pos-signed').expect(201)).body;
+    // The customer's finalize recorded its digest first: the cancel loses.
+    await ctx.db
+      .update(schema.operations)
+      .set({ suiTxDigest: 'SPONSORED-DIGEST' })
+      .where(eq(schema.operations.idempotencyKey, 'pos-signed'));
+    await cancel(signed.transactionId).expect(409);
+    expect(await balance()).toMatchObject({ pendingRedemption: 30 });
+    await ctx.db
+      .update(schema.operations)
+      .set({ suiTxDigest: null })
+      .where(eq(schema.operations.idempotencyKey, 'pos-signed'));
+    await ctx
+      .http()
+      .post('/v1/credits/redeem/finalize')
+      .send({ digest: 'SPONSORED-DIGEST', signature: 'customer-sig' })
+      .expect(201);
+    await cancel(signed.transactionId).expect(409);
+    await cancel('00000000-0000-0000-0000-000000000000').expect(404);
   });
 
   it('refuses holds beyond the available balance and incomplete bodies', async () => {

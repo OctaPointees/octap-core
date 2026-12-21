@@ -53,7 +53,7 @@ function processor(
       }
     : rest;
   return new ChainSubmitProcessor(
-    stub<OperationsRepository>({ recordSubmitDigest: async () => {}, ...operationsRepo }),
+    stub<OperationsRepository>({ recordSubmitDigest: async () => true, ...operationsRepo }),
     stub<CreditsRepository>(creditsRepo),
     stub<SuiClientService>({ issuerAddress: () => '0xissuer', ...sui }),
     programsRepo,
@@ -423,8 +423,10 @@ describe('ChainSubmitProcessor digest-first submit (OCT-52)', () => {
 
     await processor(
       {
-        recordSubmitDigest: async (id: string, digest: string, epoch: bigint) =>
-          order.push(`record:${id}:${digest}:${epoch}`),
+        recordSubmitDigest: async (id: string, digest: string, epoch: bigint) => {
+          order.push(`record:${id}:${digest}:${epoch}`);
+          return true;
+        },
         markUnknown,
         markFailed: () => expect.fail('an outcome-unknown execute is not FAILED'),
       },
@@ -446,6 +448,26 @@ describe('ChainSubmitProcessor digest-first submit (OCT-52)', () => {
 
     expect(order).toEqual(['sign', 'record:op-1:DIGEST-PRE:42', 'execute']);
     expect(markUnknown).toHaveBeenCalledWith('op-1', 'earn outcome unknown: connection reset', undefined);
+  });
+
+  it('never sends a command settled while it was signed (a recovery sweep, then the reconciler)', async () => {
+    const execute = vi.fn();
+    await processor(
+      {
+        // The digest can't be recorded: the command is no longer PENDING, PROCESSING or UNKNOWN.
+        recordSubmitDigest: async () => false,
+        markFailed: () => expect.fail('the books already say what happened'),
+        markUnknown: () => expect.fail('nothing was sent'),
+        markSubmitted: () => expect.fail('nothing was sent'),
+      },
+      {
+        getCreditOwnershipByEndUserId: existingAccount,
+        failEarnOnChain: () => expect.fail('its hold was settled with it'),
+      },
+      { signEarn: async () => ({ digest: 'DIGEST-LATE', expirationEpoch: 42n }), execute },
+    ).process(buildOperation());
+
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it('a build/sign error is definitive: nothing recorded, nothing sent, hold released', async () => {
@@ -476,7 +498,7 @@ describe('ChainSubmitProcessor digest-first submit (OCT-52)', () => {
     const markFailed = vi.fn(async () => {});
     const holdEarnForBudget = vi.fn(async () => ({ held: true, firstWaiting: true }));
     await processor(
-      { recordSubmitDigest: async () => {}, markFailed },
+      { recordSubmitDigest: async () => true, markFailed },
       {
         getCreditOwnershipByEndUserId: async () => ({ id: 'ownership-1', suiCreditAccountId: '0xacc1' }),
         failEarnOnChain,
@@ -499,7 +521,7 @@ describe('ChainSubmitProcessor digest-first submit (OCT-52)', () => {
   it('reports an exhausted budget when the aborted earn no longer waits to be held', async () => {
     const failEarnOnChain = vi.fn(async () => {});
     await processor(
-      { recordSubmitDigest: async () => {}, markFailed: async () => {} },
+      { recordSubmitDigest: async () => true, markFailed: async () => {} },
       {
         getCreditOwnershipByEndUserId: async () => ({ id: 'ownership-1', suiCreditAccountId: '0xacc1' }),
         failEarnOnChain,
@@ -537,7 +559,7 @@ describe('ChainSubmitProcessor reversal mirroring (OCT-50)', () => {
 
   function reversalProcessor(sui: Record<string, unknown>, ops: Record<string, unknown> = {}, credits = {}) {
     const operationsRepo = {
-      recordSubmitDigest: vi.fn(async () => {}),
+      recordSubmitDigest: vi.fn(async () => true),
       markSubmitted: vi.fn(async () => {}),
       markFailed: vi.fn(async () => {}),
       markUnknown: vi.fn(async () => true),
@@ -571,6 +593,7 @@ describe('ChainSubmitProcessor reversal mirroring (OCT-50)', () => {
       {
         recordSubmitDigest: vi.fn(async () => {
           calls.push('record');
+          return true;
         }),
       },
     );
@@ -727,7 +750,7 @@ describe('ChainSubmitProcessor re-provisioned organization recovery (OCT-244)', 
       openAccount: vi.fn(async () => reopenedAccount()),
     });
     const setSuiCreditAccountId = vi.fn(async () => {});
-    const recordSubmitDigest = vi.fn(async () => {});
+    const recordSubmitDigest = vi.fn(async () => true);
     const confirmEarnOnChain = vi.fn(async () => ({ id: 'btx-1' }));
     const markSubmitted = vi.fn(async () => {});
 
@@ -773,7 +796,7 @@ describe('ChainSubmitProcessor re-provisioned organization recovery (OCT-244)', 
       },
     );
     const signedFor: string[] = [];
-    const recordSubmitDigest = vi.fn(async () => {});
+    const recordSubmitDigest = vi.fn(async () => true);
     const setSuiCreditAccountId = vi.fn(async () => {});
     const markSubmitted = vi.fn(async () => {});
 
@@ -1023,7 +1046,7 @@ describe('ChainSubmitProcessor re-provisioned organization recovery (OCT-244)', 
       creditAccountProgramId: async () => OLD_PROGRAM,
       openAccount: async () => reopenedAccount(),
     });
-    const recordSubmitDigest = vi.fn(async () => {});
+    const recordSubmitDigest = vi.fn(async () => true);
     const markUnknown = vi.fn(async () => true);
 
     await processor(
@@ -1057,7 +1080,7 @@ describe('ChainSubmitProcessor voucher commands', () => {
 
   function ops() {
     return {
-      recordSubmitDigest: vi.fn(async () => {}),
+      recordSubmitDigest: vi.fn(async () => true),
       markSubmitted: vi.fn(async () => {}),
       markFailed: vi.fn(async () => {}),
       markUnknown: vi.fn(async () => true),
@@ -1085,6 +1108,18 @@ describe('ChainSubmitProcessor voucher commands', () => {
     expect(operations.recordSubmitDigest).toHaveBeenCalledWith('op-p', 'DIGEST-V', 7n);
     expect(markVoucherPublished).toHaveBeenCalledWith('v-1', '0xterms');
     expect(operations.markSubmitted).toHaveBeenCalled();
+  });
+
+  it('never sends a voucher command settled while it was signed', async () => {
+    const operations = { ...ops(), recordSubmitDigest: vi.fn(async () => false) };
+    const execute = vi.fn();
+    await processor(operations, {}, { signPublishVoucherTerms: async () => signed, execute }, PROGRAMS_REPO, {
+      findVoucherById: async () => voucher,
+      markVoucherPublished: () => expect.fail('not sent'),
+    }).process(publishOp);
+    expect(execute).not.toHaveBeenCalled();
+    expect(operations.markFailed).not.toHaveBeenCalled();
+    expect(operations.markSubmitted).not.toHaveBeenCalled();
   });
 
   it('a failure before sending is definitive', async () => {

@@ -381,3 +381,5 @@ chain work can settle/reconcile to avoid stranding holds or contradicting chain 
 
 Worker suspension is not cancellation of on-chain transactions. No live database or chain
 state was modified by the tests; apply migrations as part of deployment before these routes.
+
+Rejecting a change request (role gaps, Hiếu 2026-12-21): `POST /v1/platform/change-requests/:id/reject` takes `{ reasonCode, note }` from `CHANGE_REQUEST_REJECT_REASONS` (`OTHER` needs the note). The Owner reads the reason's words and the note in `reviewReason`, with `reviewReasonCode`, so they know what to fix; for `SUSPECTED_FRAUD` they read one plain sentence and no code or note. OctaP keeps both in `review_reason_code` and `review_note`. `{ reason }` alone still works as before. Organization applications are decided in the verification flow, not here.

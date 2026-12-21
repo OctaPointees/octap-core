@@ -621,6 +621,14 @@ describe('organization onboarding: phone, limits and eKYC', () => {
         verificationStatus: 'VERIFIED',
         representativeName: 'NGUYỄN VĂN AN',
       });
+      // Its notifications say it was verified, with nothing to open yet: no Owner before approval.
+      const verified = (
+        (await ctx.http().get('/v1/console/me/notifications').set('Authorization', bearer('applicant')).expect(200))
+          .body as {
+          items: { kind: string; organizationId: string; organizationSlug: string | null; reason: string | null }[];
+        }
+      ).items.find((item) => item.kind === 'ORGANIZATION_VERIFIED' && item.organizationId === second.organizationId);
+      expect(verified).toMatchObject({ organizationSlug: null });
       expect((await apply(household('third', '079200009999')).expect(409)).body.message).toMatch(/your own CCCD/);
       // A company: verified by its certificate, which must name them; no new eKYC.
       const company = (
@@ -1064,6 +1072,14 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       expect(smtp.sent[0].text).toContain('https://business.example');
       // The photos stay after the decision, until their 30 days are up.
       expect(await ctx.db.select().from(schema.organizationVerificationEvidence)).toHaveLength(1);
+      // The approval is in the applicant's notifications, and opens the organization they now own.
+      const approved = (
+        (await ctx.http().get('/v1/console/me/notifications').set('Authorization', bearer('applicant')).expect(200))
+          .body as {
+          items: { kind: string; organizationId: string; organizationSlug: string | null; reason: string | null }[];
+        }
+      ).items.find((item) => item.kind === 'APPLICATION_APPROVED');
+      expect(approved).toMatchObject({ organizationId: orgId, organizationSlug: expect.any(String) });
 
       // A verified organization takes no more.
       await submit(orgId, ch.body.token).expect(409);
@@ -2654,6 +2670,20 @@ describe('organization onboarding: phone, limits and eKYC', () => {
       const [details] = await ctx.db.select().from(schema.organizationIdentityDetails);
       expect(details).toMatchObject({ organizationId: orgId, nationalIdLast4: '7777' });
       await decide(orgId, 'reject', 'again').expect(409);
+
+      // The Owner's notifications follow it: papers sent, sent back with the reason, then verified.
+      const feed = (
+        (await ctx.http().get('/v1/console/me/notifications').set('Authorization', bearer('applicant')).expect(200))
+          .body as {
+          items: { kind: string; organizationId: string; organizationSlug: string | null; reason: string | null }[];
+        }
+      ).items;
+      expect(feed.map((item) => item.kind)).toEqual(
+        expect.arrayContaining(['AUTHORIZATION_SENT', 'DOCUMENTS_RETURNED', 'ORGANIZATION_VERIFIED']),
+      );
+      expect(feed.find((item) => item.kind === 'DOCUMENTS_RETURNED')?.reason).toBe('The letter is not signed');
+      // A member's organization opens from its notifications.
+      expect(feed.every((item) => item.organizationSlug)).toBe(true);
     });
 
     it('reviews a new organization’s papers with its application, in Requests: one item, one decision', async () => {

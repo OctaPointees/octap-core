@@ -5,6 +5,7 @@ import {
   DEFAULT_VOUCHER_REFUND_POLICY,
   VOUCHER_MIN_USE_WINDOW_MS,
   voucherUseDeadline,
+  type CancelledBy,
   type ClaimVoucherResponse,
   type CreateVoucherRequest,
   type VoucherApprovalSnapshot,
@@ -36,7 +37,11 @@ import { classifyEndCopies, endRefusal } from './voucher-end.js';
 import { deadlineBeforeClosing } from './organization-closures.repository.js';
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
+  CANCELLED_BY,
+  cancelledByOf,
+  HoldCancelError,
   VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
+  insufficientPoints,
   releaseAbandonedPosHolds,
   expireDueBuckets,
   returnVoucherUnit,
@@ -874,6 +879,8 @@ export class RewardsRepository {
     usedOwnershipId: string,
     idempotencyKey: string,
     reason: string,
+    /** Runs in the reissue's transaction once the new copy exists (role gaps: a dispute closes with it). */
+    inTransaction?: (tx: DrizzleDb, newOwnershipId: string) => Promise<void>,
   ): Promise<ClaimVoucherResponse> {
     return withTenant(this.db, organizationId, async (tx) => {
       await lockIdempotencyKey(tx, organizationId, idempotencyKey);
@@ -940,6 +947,7 @@ export class RewardsRepository {
         targetId: ownership.id,
         changes: { reissuedFromOwnershipId: used.id, voucherId: voucher.id },
       });
+      await inTransaction?.(tx, ownership.id);
       return this.queueClaimCommand(tx, operation.id, ownership, 0);
     });
   }
@@ -1072,7 +1080,8 @@ export class RewardsRepository {
     )
       throw invalid('Member balance exceeds supported point precision');
     const available = balance ? Number(balance.confirmedBalance) - Number(balance.pendingRedemption) : 0;
-    if (!balance || available < pointsCost) throw invalid('Insufficient points');
+    if (!balance || available < pointsCost)
+      throw invalid(insufficientPoints(pointsCost, Math.max(available, 0), Number(balance?.pendingRedemption ?? 0)));
     if (!balance.suiCreditAccountId) throw invalid('Member has no on-chain CreditAccount yet');
     // The ownership lock can wait on another balance writer. Recheck expiry after waiting.
     if (expiresTooSoon(voucher)) throw invalid('Voucher expires too soon to be issued');
@@ -1484,6 +1493,46 @@ export class RewardsRepository {
       (tx) => this.releaseUse(tx, params),
       () => false,
     );
+  }
+
+  /**
+   * The business cancels a prepared voucher use the customer hasn't signed (role gaps, Hiếu
+   * 2026-12-21): its vouchers are free at once, as when an unsigned use is abandoned. Taken only while
+   * the command is PENDING with no recorded digest, under its row lock, so a finalize after it is
+   * refused before anything is sent (`recordSubmitDigestForCommand` needs it open). Returns the
+   * command, or throws `HoldCancelError`.
+   */
+  async cancelVoucherUse(params: { organizationId: string; idempotencyKey: string; by?: CancelledBy }) {
+    return withTenant(this.db, params.organizationId, async (tx) => {
+      const [command] = await tx
+        .select()
+        .from(operations)
+        .where(
+          and(
+            eq(operations.tenantId, params.organizationId),
+            eq(operations.idempotencyKey, params.idempotencyKey),
+            eq(operations.commandType, VOUCHER_USE_COMMAND_TYPE),
+          ),
+        )
+        .for('update');
+      if (!command) throw new HoldCancelError('NOT_FOUND');
+      // Cancelled already, by either side: the same answer.
+      if (command.status === 'FAILED' && cancelledByOf(command.errorMessage))
+        return { operation: command, replayed: true };
+      if (command.suiTxDigest && command.status !== 'FAILED') throw new HoldCancelError('SIGNED');
+      if (command.status !== 'PENDING') throw new HoldCancelError('SETTLED', command.status);
+      await this.releaseUse(tx, {
+        operationId: command.id,
+        voucherOwnershipIds: voucherUseOwnershipIds(command.payload),
+        onlyIfUnsubmitted: true,
+      });
+      const [cancelled] = await tx
+        .update(operations)
+        .set({ status: 'FAILED', errorMessage: CANCELLED_BY[params.by ?? 'BUSINESS'], updatedAt: new Date() })
+        .where(eq(operations.id, command.id))
+        .returning();
+      return { operation: cancelled, replayed: false };
+    });
   }
 
   private async releaseUse(

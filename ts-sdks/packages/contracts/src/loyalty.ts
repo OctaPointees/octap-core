@@ -1,4 +1,5 @@
-import type { LedgerRecord } from './ledger.js';
+import type { ReasonInput, ReversalReason } from './reasons.js';
+import type { LedgerRecord, LedgerWaiting } from './ledger.js';
 import type { EarnFailureCode, RedemptionFailureCode } from './webhooks.js';
 
 /**
@@ -9,6 +10,21 @@ import type { EarnFailureCode, RedemptionFailureCode } from './webhooks.js';
  * - `NOT_SIGNED`: the customer never signed a redemption or voucher claim, and its hold ran out.
  */
 export type TransactionFailureCode = EarnFailureCode | RedemptionFailureCode;
+
+/**
+ * A points transaction as it stands now, read live next to the request or the audit row that made
+ * it, so a still-pending redemption says it waits for the customer there too. The audit row itself
+ * never changes; Trace (searched by `transactionId`) has the full story.
+ */
+export interface TransactionNow {
+  transactionId: string;
+  transactionType: LoyaltyTxType;
+  status: LoyaltyTxStatus;
+  /** Set when `status` is `FAILED` and the reason was kept. */
+  failureCode: TransactionFailureCode | null;
+  /** What it waits for while its chain write is pending (`LedgerRecord.waiting`). */
+  waiting: LedgerWaiting | null;
+}
 
 /** Draft boundary types from the knowledge base; wire schemas remain to be designed. */
 export type Points = string; // Decimal u64 string; validation is not implemented.
@@ -37,6 +53,12 @@ export interface EarnPointsRequest {
   /** Purchase amount in the program currency minor unit; the chain applies earn_bps. */
   purchaseAmount: number;
   idempotencyKey: string;
+  /**
+   * The store's order number. One earn per order number: an earn with another key for an order that
+   * already earned (pending, confirmed or reversed) is a 409 `ORDER_ALREADY_EARNED` naming that
+   * transaction (`transactionId`). Only a FAILED earn frees it. The same `idempotencyKey` still
+   * replays the first earn.
+   */
   receiptReference?: string;
   metadata?: Record<string, unknown>;
   /**
@@ -159,7 +181,37 @@ export interface ReverseTransactionRequest {
   reason: string;
 }
 
+/**
+ * `POST /v1/console/organizations/{organizationId}/transactions/{transactionId}/reverse`: an Owner
+ * reverses one transaction from the console, by the same rules as `POST /v1/credits/transactions/{id}/reverse`
+ * (a whole earn or redemption, once). A reason from `REVERSAL_REASONS` (`OTHER` needs the note) and a
+ * code from the Owner's sign-in email (`EMAIL_CODE_REQUIRED`). The member is told the reason only when
+ * it is one of `REVERSAL_REASONS_SHOWN`; the note stays the business's.
+ */
+export interface ConsoleReverseTransactionRequest extends ReasonInput<ReversalReason> {
+  /** Any unique string, so a retry reverses once. */
+  idempotencyKey: string;
+}
+
+/**
+ * `POST /v1/credits/redeem/{transactionId}/cancel`: a redemption still waiting for the customer's
+ * signature (a checkout redemption or a paid voucher claim) ends now instead of after 30 minutes: its
+ * points are spendable again, a paid claim's voucher goes back to the stock, and
+ * `credits.redemption.failed` fires with `failureCode: "CANCELLED"`. Once the customer has signed,
+ * it is a 409: reverse it after it settles instead. Cancelling again answers the same.
+ */
+export interface CancelRedemptionResponse {
+  /** Present, and true, only on a sandbox cancel. */
+  isSandbox?: true;
+  transactionId: string;
+  idempotencyKey: string;
+  status: 'FAILED';
+  failureCode: 'CANCELLED';
+}
+
 export interface ReverseTransactionResponse {
+  /** Present, and true, only on a sandbox reversal (role gaps). */
+  isSandbox?: true;
   reversalTransactionId: string;
   reversedTransactionId: string;
   organizationEndUserId: string;
@@ -340,7 +392,7 @@ export type UpdateBudgetAlertsRequest = BudgetAlertSettings;
 /**
  * `GET /v1/credits/transactions` and `GET /v1/console/organizations/{organizationId}/transactions`:
  * the organization's points history, newest first. `limit` 1–100 (default 25), `cursor` from the
- * last page's `nextCursor`; `type`, `status`, `memberId`, `campaignId`, `credentialId` and the
+ * last page's `nextCursor`; `type`, `status`, `memberId`, `campaignId`, `credentialId`, `receiptReference` and the
  * `from`/`to` window narrow it. The console's sandbox history (`GET …/sandbox/transactions`) takes the same.
  */
 export interface OrganizationTransactionQuery {
@@ -357,6 +409,8 @@ export interface OrganizationTransactionQuery {
    * log, so a revoked key still has its history. Another organization's key matches nothing.
    */
   credentialId?: string;
+  /** Only the transactions of this order number: `receiptReference` exactly as the earn sent it. */
+  receiptReference?: string;
   /** Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z. */
   from?: string;
   /** Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z. */

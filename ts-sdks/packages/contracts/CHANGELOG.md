@@ -27,6 +27,67 @@ The applicant may change a waiting application until its eKYC passes
 `OrganizationApplication.editable` in their own list) or withdraw it
 (`POST /v1/console/organization-requests/:id/withdraw`, `OrganizationApplicationWithdrawn`).
 
+## 0.9.0
+
+Role gaps (#297), the trace timeline (#298) and the customer's Cancel (#299). Widens the `^0.8.0` ranges in sdk, verify and api to `^0.9.0`.
+
+**A trace write's timeline (#298).** `TraceWrite.timeline` (new `TraceMoment`, `TraceMomentKind`) lists
+what happened to a write and when, oldest first: `HELD` or `ACCEPTED`, `ASKED` (OctaP's box asked to
+show it to the customer), `SIGNED` or `SENT`, then `CONFIRMED`, `RELEASED`, `CANCELLED` or
+`FAILED`. A write from before these times were kept lists fewer moments. Breaking for code that
+builds a `TraceWrite` (a new required field); additive for readers.
+
+**The customer's Cancel (#299).** Cancel in OctaP's confirmation box now gives back what was held
+at once (`POST /v1/identity/signer/decline`, new `SignerDecline`), as a `CANCELLED` redemption.
+New `CancelledBy` (`BUSINESS` | `CUSTOMER`): `CreditsRedemptionFailedEventData.cancelledBy` and
+`TraceMoment.by` (both optional) say who cancelled it. Additive.
+
+### Added
+
+- `RedemptionFailureCode` gains `CANCELLED` (additive webhook value: the business cancelled the
+  redemption before the customer signed). Handle unknown values if you switch over it exhaustively.
+- `CancelRedemptionResponse`, `CancelVoucherUseRequest`, `CancelVoucherUseResponse`.
+- `ReasonInput`, `REVERSAL_REASONS` / `REVERSAL_REASONS_SHOWN`, `API_KEY_BLOCK_REASONS` /
+  `API_KEY_BLOCK_REASONS_SHOWN`, `ConsoleReverseTransactionRequest`.
+- `PlatformApiCredential`, `BlockApiCredentialRequest`, `UnblockApiCredentialRequest`; `ConsoleCredential.blocked`.
+- `MemberPortalActivity.reversalReason` (optional).
+- `CHANGE_REQUEST_REJECT_REASONS` / `CHANGE_REQUEST_REJECT_REASONS_SHOWN`, `ChangeRequestRejectInput`, and `ConsoleChangeRequest.reviewReasonCode` (optional): a System Admin rejects a change request with a reason from a list and a note; `reason` alone is still accepted.
+- Disputes: `DISPUTE_KINDS`, `DisputeStatus`, `DisputeResolution`, `DISPUTE_REJECT_REASONS` / `DISPUTE_REJECT_REASONS_SHOWN`, `MEMBER_DISPUTE_OPEN_LIMIT`, `MemberPortalDisputeRequest`, `MemberPortalDispute(s)`, `ConsoleDispute(s)` and the console request types.
+- `MemberPortalActivity.transactionId` / `disputable` and `MemberPortalVoucher.voucherOwnershipId` / `disputable` (optional): what a member's dispute names, and whether the line can be disputed. `DISPUTE_FILE_CONFLICTS`: the 409 `code`s of filing one.
+- Webhooks `member.dispute.opened` and `member.dispute.resolved` (additive event types): a member filed a dispute, and it was closed. Handle unknown types if you switch over `WebhookEventType` exhaustively.
+- `MemberPortalProgram.rules` (optional), `MemberPortalRules`, `MemberPortalProgramRules`: a shop's rules in force and the changes it announced, each with `effectiveAt`.
+- `isSandbox` (optional) on `ClaimVoucherResponse`, `PrepareVoucherUsesResponse`, `RedeemVouchersResponse`,
+  `VoucherOwnershipDto`, `ReverseTransactionResponse`; `ConsoleSandboxReset.vouchersCleared`.
+- `OrganizationTransactionQuery.receiptReference`.
+
+### Changed
+
+- Wording only (#296): `LedgerWaiting`'s `CUSTOMER` doc: an unconfirmed checkout redemption is now
+  released by OctaP within about a minute of `releasableFrom`, like a paid claim or a voucher use,
+  not only on the member's next visit. No type changed.
+
+## 0.8.0
+
+**Why a transaction is still pending.** A pending ledger record can say what it waits for:
+`LedgerRecord.waiting` (new optional `LedgerWaiting`) is `CUSTOMER` (with `confirmBy` and
+`releasableFrom`), `QUEUED`, `SENT`, `CHECKING` or `BUDGET` (with `until`). The console's
+transactions, Trace and members' vouchers fill it; public receipts don't.
+
+**Breaking for code that builds these (additive for readers):** `TraceWrite.failureCode`,
+`RequestLogDetail.transactions` and `AuditLogEntry.transactionNow` are new required fields. The last
+two use the new `TransactionNow`: a points transaction as it stands now, next to the request or the
+audit row that made it.
+
+**Card check before the liveness step (#289).** New `VerificationCardCheck` (`readable`, `issues`):
+the answer of `POST .../verification/card-check`, which reads the CCCD photos alone so photos that
+would send the attempt to review are taken again first. The liveness challenge's doc now says
+`turn_left`, `turn_right` and `smile` follow `neutral` in a random order; `eyes_closed` is no longer
+asked.
+
+**Program set-up needs no review (#286), wording only.** The governance and onboarding docs now say
+the Owner's set-up is created `APPROVED` once `confirmation` holds the organization's slug, and that
+one set-up runs at a time. No type changed.
+
 ## 0.7.0
 
 Many breaking changes at once, across several weeks of PRs — read every **Breaking** note below

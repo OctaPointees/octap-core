@@ -14,7 +14,7 @@ import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { webhookDeliveries } from '../schema/webhooks.schema.js';
 import { MCP_TOOL_CALL_ACTION } from './audit.repository.js';
 import { teamLabel } from './team-label.js';
-import { reversalMirrorKey } from './credits.repository.js';
+import { commandOfTransaction, commandProgressColumns, reversalMirrorKey } from './credits.repository.js';
 import { VOUCHER_USE_COMMAND_TYPE } from './rewards.repository.js';
 import type { CommandProgressRow } from './ledger-records.repository.js';
 
@@ -30,10 +30,16 @@ export interface TraceTransactionRow {
   status: (typeof loyaltyTransactions.$inferSelect)['status'];
   receiptReference: string | null;
   createdAt: Date;
+  /** When it last changed: for a FAILED one, when it ended. */
+  updatedAt: Date;
   digest: string | null;
   confirmedAt: Date | null;
+  /** Why it FAILED, when it did. */
+  failureCode: (typeof loyaltyTransactions.$inferSelect)['failureCode'];
   /** A reversal's chain mirror. */
   mirror: CommandProgressRow | null;
+  /** Its command: a reversal's mirror, or the command a pending earn or redemption waits in. */
+  command: CommandProgressRow | null;
 }
 
 export interface TraceVoucherCopyRow {
@@ -296,15 +302,18 @@ export class TraceRepository {
           status: loyaltyTransactions.status,
           receiptReference: loyaltyTransactions.receiptReference,
           createdAt: loyaltyTransactions.createdAt,
+          updatedAt: loyaltyTransactions.updatedAt,
           digest: blockchainTransactions.digest,
           confirmedAt: blockchainTransactions.confirmedAt,
+          failureCode: loyaltyTransactions.failureCode,
+          command: commandProgressColumns,
         })
         .from(loyaltyTransactions)
         .leftJoin(blockchainTransactions, eq(blockchainTransactions.id, loyaltyTransactions.blockchainTransactionId))
+        .leftJoin(operations, commandOfTransaction)
         .where(and(eq(loyaltyTransactions.organizationId, organizationId), eq(loyaltyTransactions.id, id)));
       if (!row) return null;
-      const mirror = row.transactionType === 'REVERSAL' ? await mirrorOf(tx, organizationId, row.id) : null;
-      return { ...row, mirror };
+      return { ...row, mirror: row.transactionType === 'REVERSAL' ? row.command : null };
     });
   }
 
@@ -577,19 +586,6 @@ function copiesOfCommand(payload: unknown): string[] {
     ? fields.voucherOwnershipIds.filter((id): id is string => typeof id === 'string')
     : [];
   return [...one, ...many];
-}
-
-async function mirrorOf(tx: DrizzleDb, organizationId: string, reversalId: string) {
-  const [mirror] = await tx
-    .select({
-      status: operations.status,
-      suiTxDigest: operations.suiTxDigest,
-      updatedAt: operations.updatedAt,
-      confirmedAt: operations.confirmedAt,
-    })
-    .from(operations)
-    .where(and(eq(operations.tenantId, organizationId), eq(operations.idempotencyKey, reversalMirrorKey(reversalId))));
-  return mirror ?? null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

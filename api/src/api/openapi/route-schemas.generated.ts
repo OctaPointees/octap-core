@@ -38,6 +38,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "ApiKeyBlockReason": {
+    "enum": [
+      "KEY_EXPOSED",
+      "OTHER",
+      "TERMS_VIOLATION",
+      "UNUSUAL_TRAFFIC"
+    ],
+    "type": "string"
+  },
   "AssistantPageName": {
     "description": "The console pages a question can be asked beside.",
     "enum": [
@@ -978,9 +987,46 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "blocked": {
+        "description": "Set while OctaP has blocked the key: every call with it is a 403 `API_KEY_BLOCKED` until OctaP\nunblocks it. `reasonCode` only when the organization can act on it (`API_KEY_BLOCK_REASONS_SHOWN`),\nnull otherwise. Revoking it still works.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "reasonCode": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "KEY_EXPOSED",
+                      "OTHER",
+                      "TERMS_VIOLATION",
+                      "UNUSUAL_TRAFFIC"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "reasonCode"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
+      "blocked",
       "createdAt",
       "environment",
       "id",
@@ -2106,6 +2152,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {},
+      "reviewReasonCode": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewNote": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "reviewedAt": {
         "anyOf": [
           {
@@ -2126,6 +2184,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reason",
       "requestType",
       "requestedById",
+      "reviewNote",
+      "reviewReasonCode",
       "reviewedAt",
       "reviewedById",
       "status",
@@ -2259,6 +2319,136 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "requestedAt",
       "state"
     ]
+  },
+  "ConsoleDisputesController_credit_Body": {
+    "type": "object",
+    "properties": {
+      "purchaseAmount": {
+        "description": "Whole ₫ above 0.",
+        "type": "number"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "purchaseAmount"
+    ]
+  },
+  "ConsoleDisputesController_credit_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
+  "ConsoleDisputesController_list_Query": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "description": "`OPEN`, or `CLOSED` (resolved and rejected); omitted: all.",
+        "enum": [
+          "CLOSED",
+          "OPEN"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleDisputesController_list_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/disputes`: newest first, at most 200.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConsoleDispute"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "ConsoleDisputesController_reissue_Body": {
+    "type": "object",
+    "properties": {
+      "idempotencyKey": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey"
+    ]
+  },
+  "ConsoleDisputesController_reissue_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
+  "ConsoleDisputesController_reject_Body": {
+    "type": "object",
+    "properties": {
+      "reasonCode": {
+        "enum": [
+          "AGAINST_TERMS",
+          "ALREADY_CREDITED",
+          "ORDER_NOT_FOUND",
+          "OTHER",
+          "SUSPECTED_FRAUD"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "description": "At most 500 characters; required with `OTHER`. The member never reads it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reasonCode"
+    ]
+  },
+  "ConsoleDisputesController_reject_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
+  "ConsoleDisputesController_resolve_Body": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "description": "What was done outside OctaP; at most 500 characters.",
+        "type": "string"
+      }
+    }
+  },
+  "ConsoleDisputesController_resolve_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
+  },
+  "ConsoleDisputesController_reverse_Body": {
+    "type": "object",
+    "properties": {
+      "idempotencyKey": {
+        "type": "string"
+      },
+      "reasonCode": {
+        "enum": [
+          "CUSTOMER_RETURN",
+          "ORDER_CANCELLED",
+          "OTHER",
+          "WRONG_ORDER"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "reasonCode"
+    ]
+  },
+  "ConsoleDisputesController_reverse_Response": {
+    "$ref": "#/components/schemas/ConsoleDispute",
+    "description": "One dispute in the console's inbox."
   },
   "ConsoleEmailCodeController_sendEmailCode_Response": {
     "description": "`POST /v1/console/organizations/:id/verification-code`: where the code went, masked.",
@@ -4127,6 +4317,69 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "ConsoleLedgerController_reverse_Body": {
+    "description": "An Owner reverses a transaction from the console: why, from `REVERSAL_REASONS`, and a note (`OTHER` needs it).",
+    "type": "object",
+    "properties": {
+      "idempotencyKey": {
+        "description": "Any unique string, so a retry reverses once.",
+        "type": "string"
+      },
+      "reasonCode": {
+        "enum": [
+          "CUSTOMER_RETURN",
+          "ORDER_CANCELLED",
+          "OTHER",
+          "WRONG_ORDER"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "description": "At most 500 characters. The member never reads it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "reasonCode"
+    ]
+  },
+  "ConsoleLedgerController_reverse_Response": {
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on a sandbox reversal (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
+      "reversalTransactionId": {
+        "type": "string"
+      },
+      "reversedTransactionId": {
+        "type": "string"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "pointsAmount": {
+        "type": "number"
+      },
+      "newBalance": {
+        "type": "number"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "newBalance",
+      "organizationEndUserId",
+      "pointsAmount",
+      "reversalTransactionId",
+      "reversedTransactionId"
+    ]
+  },
   "ConsoleLedgerController_transaction_Response": {
     "$ref": "#/components/schemas/LoyaltyTransactionDto"
   },
@@ -4170,6 +4423,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "credentialId": {
         "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
+        "type": "string"
+      },
+      "receiptReference": {
+        "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
         "type": "string"
       },
       "from": {
@@ -8138,6 +8395,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "errorBody": {},
+      "transactions": {
+        "description": "The points transactions this call made, as they stand now (a reserved redemption still waiting\nfor the customer says so). Empty when it made none. Open one in Trace by its id.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TransactionNow"
+        }
+      },
       "requestId": {
         "description": "The correlation id (`X-Request-Id` on the response): quote it to OctaP support.",
         "type": "string"
@@ -8203,6 +8467,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "requestId",
       "route",
       "statusCode",
+      "transactions",
       "userAgent"
     ]
   },
@@ -8910,6 +9175,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "ConsoleRewardsController_give_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -9023,6 +9293,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title": {
         "type": "string"
       },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "DRAFT",
+          "PAUSED"
+        ],
+        "type": "string"
+      },
       "description": {
         "type": "string"
       },
@@ -9083,14 +9361,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
-      },
-      "status": {
-        "enum": [
-          "ACTIVE",
-          "DRAFT",
-          "PAUSED"
-        ],
-        "type": "string"
       },
       "expectedUpdatedAt": {
         "type": "string"
@@ -9331,7 +9601,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleSandboxController_reset_Response": {
-    "description": "`DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance and transaction, gone.",
+    "description": "`DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance, transaction and voucher copy, gone.",
     "type": "object",
     "properties": {
       "isSandbox": {
@@ -9343,12 +9613,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "transactionsCleared": {
         "type": "number"
+      },
+      "vouchersCleared": {
+        "description": "Sandbox voucher copies cleared (role gaps).",
+        "type": "number"
       }
     },
     "required": [
       "balancesCleared",
       "isSandbox",
-      "transactionsCleared"
+      "transactionsCleared",
+      "vouchersCleared"
     ]
   },
   "ConsoleSandboxController_transactions_Query": {
@@ -9387,6 +9662,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "credentialId": {
         "description": "One sandbox key's earns and redemptions.",
+        "type": "string"
+      },
+      "receiptReference": {
+        "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
         "type": "string"
       },
       "from": {
@@ -10518,6 +10797,37 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "url"
     ]
   },
+  "CreditsController_cancelRedemption_Response": {
+    "description": "`POST /v1/credits/redeem/{transactionId}/cancel`: a redemption still waiting for the customer's\nsignature (a checkout redemption or a paid voucher claim) ends now instead of after 30 minutes: its\npoints are spendable again, a paid claim's voucher goes back to the stock, and\n`credits.redemption.failed` fires with `failureCode: \"CANCELLED\"`. Once the customer has signed,\nit is a 409: reverse it after it settles instead. Cancelling again answers the same.",
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on a sandbox cancel.",
+        "const": true,
+        "type": "boolean"
+      },
+      "transactionId": {
+        "type": "string"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "const": "FAILED"
+      },
+      "failureCode": {
+        "type": "string",
+        "const": "CANCELLED"
+      }
+    },
+    "required": [
+      "failureCode",
+      "idempotencyKey",
+      "status",
+      "transactionId"
+    ]
+  },
   "CreditsController_earn_Body": {
     "type": "object",
     "properties": {
@@ -10531,6 +10841,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "receiptReference": {
+        "description": "The store's order number. One earn per order number: an earn with another key for an order that\nalready earned (pending, confirmed or reversed) is a 409 `ORDER_ALREADY_EARNED` naming that\ntransaction (`transactionId`). Only a FAILED earn frees it. The same `idempotencyKey` still\nreplays the first earn.",
         "type": "string"
       },
       "metadata": {
@@ -10855,6 +11166,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
         "type": "string"
       },
+      "receiptReference": {
+        "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
+        "type": "string"
+      },
       "from": {
         "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
         "type": "string"
@@ -11175,6 +11490,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "CreditsController_reverseTransaction_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on a sandbox reversal (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "reversalTransactionId": {
         "type": "string"
       },
@@ -11322,6 +11642,23 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "memberId",
       "suiAddress"
     ]
+  },
+  "DisputeKind": {
+    "enum": [
+      "NOT_CREDITED",
+      "NOT_ME",
+      "RETURNED",
+      "VOUCHER_BROKEN"
+    ],
+    "type": "string"
+  },
+  "DisputeStatus": {
+    "enum": [
+      "OPEN",
+      "REJECTED",
+      "RESOLVED"
+    ],
+    "type": "string"
   },
   "EventsController_list_Query": {
     "type": "object",
@@ -12183,6 +12520,67 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "items",
       "nextCursor"
+    ]
+  },
+  "MemberPortalController_fileDispute_Body": {
+    "description": "`POST /v1/me/programs/{membershipId}/disputes`. Fields by `kind`; see `MemberPortalDisputeRequest`.",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "enum": [
+          "NOT_CREDITED",
+          "NOT_ME",
+          "RETURNED",
+          "VOUCHER_BROKEN"
+        ],
+        "type": "string"
+      },
+      "transactionId": {
+        "description": "`RETURNED`, or `NOT_ME` on a spend or claim.",
+        "type": "string"
+      },
+      "voucherOwnershipId": {
+        "description": "`VOUCHER_BROKEN`, or `NOT_ME` on a voucher use.",
+        "type": "string"
+      },
+      "orderReference": {
+        "description": "`NOT_CREDITED`: the order number, 1–100 characters.",
+        "type": "string"
+      },
+      "purchasedOn": {
+        "description": "`NOT_CREDITED`: `YYYY-MM-DD`, not in the future.",
+        "type": "string"
+      },
+      "purchaseAmount": {
+        "description": "`NOT_CREDITED`: whole ₫ above 0.",
+        "type": "number"
+      },
+      "note": {
+        "description": "At most 500 characters.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "MemberPortalController_fileDispute_Response": {
+    "$ref": "#/components/schemas/MemberPortalDispute",
+    "description": "One dispute as its member sees it."
+  },
+  "MemberPortalController_listDisputes_Response": {
+    "description": "`GET /v1/me/programs/{membershipId}/disputes`: newest first.",
+    "type": "object",
+    "properties": {
+      "disputes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberPortalDispute"
+        }
+      }
+    },
+    "required": [
+      "disputes"
     ]
   },
   "MemberPortalController_profile_Response": {
@@ -13178,6 +13576,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "license.upgraded",
       "license.usage_threshold",
       "member.created",
+      "member.dispute.opened",
+      "member.dispute.resolved",
       "membership.level.changed",
       "membership.settings.changed",
       "organization.change_request.decided",
@@ -13650,6 +14050,44 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title"
     ]
   },
+  "PlatformApiCredentialsController_block_Body": {
+    "type": "object",
+    "properties": {
+      "reasonCode": {
+        "$ref": "#/components/schemas/ReasonInput_C"
+      },
+      "note": {
+        "description": "Up to `REASON_NOTE_MAX_LENGTH` characters; required with `OTHER`. Never shown to the other party.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reasonCode"
+    ]
+  },
+  "PlatformApiCredentialsController_block_Response": {
+    "$ref": "#/components/schemas/PlatformApiCredential",
+    "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too)."
+  },
+  "PlatformApiCredentialsController_list_Response": {
+    "type": "array",
+    "items": {
+      "$ref": "#/components/schemas/PlatformApiCredential"
+    }
+  },
+  "PlatformApiCredentialsController_unblock_Body": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "description": "Internal, up to `REASON_NOTE_MAX_LENGTH` characters.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformApiCredentialsController_unblock_Response": {
+    "$ref": "#/components/schemas/PlatformApiCredential",
+    "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too)."
+  },
   "PlatformChangeRequestsController_approve_Body": {
     "type": "object",
     "properties": {
@@ -13825,6 +14263,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                     "string"
                   ]
                 },
+                "reviewReasonCode": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "reviewNote": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
                 "reviewedAt": {
                   "anyOf": [
                     {
@@ -13855,6 +14305,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "requestType",
                 "requestedById",
                 "requesterEmail",
+                "reviewNote",
+                "reviewReasonCode",
                 "reviewedAt",
                 "reviewedById",
                 "reviewerEmail",
@@ -14056,6 +14508,18 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "string"
       },
       "payload": {},
+      "reviewReasonCode": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reviewNote": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
       "reviewedAt": {
         "anyOf": [
           {
@@ -14076,6 +14540,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "reason",
       "requestType",
       "requestedById",
+      "reviewNote",
+      "reviewReasonCode",
       "reviewedAt",
       "reviewedById",
       "status",
@@ -14121,14 +14587,25 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "PlatformChangeRequestsController_reject_Body": {
     "type": "object",
     "properties": {
+      "reasonCode": {
+        "enum": [
+          "AGAINST_RULES",
+          "DOCUMENTS_MISMATCH",
+          "INCOMPLETE",
+          "OTHER",
+          "SUSPECTED_FRAUD"
+        ],
+        "type": "string"
+      },
+      "note": {
+        "description": "Up to 500 characters; the Owner reads it unless the reason is internal.",
+        "type": "string"
+      },
       "reason": {
-        "description": "1–1000 characters.",
+        "description": "The older free-text reason, 1–1000 characters, when no `reasonCode` is sent.",
         "type": "string"
       }
-    },
-    "required": [
-      "reason"
-    ]
+    }
   },
   "PlatformChangeRequestsController_reject_Response": {
     "type": "object",
@@ -14891,6 +15368,262 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "total"
     ]
   },
+  "PlatformMembersController_detail_Response": {
+    "type": "object",
+    "properties": {
+      "balance": {
+        "$ref": "#/components/schemas/CreditBalanceSnapshot"
+      },
+      "id": {
+        "type": "string"
+      },
+      "endUserId": {
+        "type": "string"
+      },
+      "displayName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "email": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneNumber": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneVerifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "dateOfBirth": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gender": {
+        "anyOf": [
+          {
+            "enum": [
+              "FEMALE",
+              "MALE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "occupation": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "monthlyIncome": {
+        "anyOf": [
+          {
+            "enum": [
+              "FROM_10M_TO_20M",
+              "FROM_20M_TO_50M",
+              "FROM_5M_TO_10M",
+              "OVER_50M",
+              "UNDER_5M"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maritalStatus": {
+        "anyOf": [
+          {
+            "enum": [
+              "DIVORCED",
+              "MARRIED",
+              "SINGLE",
+              "WIDOWED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "marketingConsent": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sms": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zalo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "sms",
+          "zalo"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "metadata": {},
+      "joinedAt": {
+        "type": "string"
+      },
+      "level": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "address",
+      "balance",
+      "dateOfBirth",
+      "displayName",
+      "email",
+      "endUserId",
+      "gender",
+      "id",
+      "joinedAt",
+      "level",
+      "maritalStatus",
+      "marketingConsent",
+      "metadata",
+      "monthlyIncome",
+      "occupation",
+      "phoneNumber",
+      "phoneVerifiedAt",
+      "status"
+    ]
+  },
+  "PlatformMembersController_list_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "BLOCKED"
+        ],
+        "type": "string"
+      },
+      "levelId": {
+        "description": "Only customers with this membership level. Empty while the organization's levels are off.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformMembersController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberProfile"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "PlatformMembersController_transactions_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "description": "Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z.",
+        "type": "string"
+      },
+      "to": {
+        "description": "Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformMembersController_transactions_Response": {
+    "description": "A page of a member's history, newest first. Pass `nextCursor` back as `cursor` for the next page.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LoyaltyTransactionDto"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
   "PlatformNotificationsController_list_Query": {
     "type": "object",
     "properties": {
@@ -15212,6 +15945,66 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "from",
       "to",
       "vouchers"
+    ]
+  },
+  "PlatformObservabilityController_platformAuditLog_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "actorType": {
+        "description": "`MEMBER`: a customer acting on their own membership, from the member portal (its id is the membership's).",
+        "enum": [
+          "CREDENTIAL",
+          "MEMBER",
+          "SYSTEM",
+          "USER"
+        ],
+        "type": "string"
+      },
+      "actorId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      },
+      "targetType": {
+        "type": "string"
+      },
+      "targetId": {
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_platformAuditLog_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AuditLogEntry"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
     ]
   },
   "PlatformObservabilityController_platformSummary_Query": {
@@ -18015,6 +18808,15 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "voucher"
     ]
   },
+  "ReasonInput_C": {
+    "enum": [
+      "KEY_EXPOSED",
+      "OTHER",
+      "TERMS_VIOLATION",
+      "UNUSUAL_TRAFFIC"
+    ],
+    "type": "string"
+  },
   "ReceiptStepKind": {
     "enum": [
       "POINTS_ADJUSTED",
@@ -18072,6 +18874,39 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "RewardsController_cancelVoucherUse_Body": {
+    "description": "`POST /v1/rewards/vouchers/use/cancel`: a prepared use the customer hasn't signed ends now; its\nvouchers can be used again at once. Named by the key it was prepared under. Once the customer has\nsigned it is a 409. Cancelling again answers the same.",
+    "type": "object",
+    "properties": {
+      "idempotencyKey": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "idempotencyKey"
+    ]
+  },
+  "RewardsController_cancelVoucherUse_Response": {
+    "type": "object",
+    "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on a sandbox cancel.",
+        "const": true,
+        "type": "boolean"
+      },
+      "idempotencyKey": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "const": "CANCELLED"
+      }
+    },
+    "required": [
+      "idempotencyKey",
+      "status"
+    ]
+  },
   "RewardsController_claimVoucher_Body": {
     "type": "object",
     "properties": {
@@ -18090,6 +18925,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_claimVoucher_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -18284,6 +19124,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_getClaim_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -18509,6 +19354,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_grantVoucher_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -18673,6 +19523,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_reissueVoucher_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -18757,6 +19612,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title": {
         "type": "string"
       },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "DRAFT",
+          "PAUSED"
+        ],
+        "type": "string"
+      },
       "description": {
         "type": "string"
       },
@@ -18817,14 +19680,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
-      },
-      "status": {
-        "enum": [
-          "ACTIVE",
-          "DRAFT",
-          "PAUSED"
-        ],
-        "type": "string"
       }
     }
   },
@@ -18868,6 +19723,26 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "signingDigest",
       "summary"
+    ]
+  },
+  "SignerController_decline_Body": {
+    "type": "object",
+    "properties": {
+      "organizationId": {},
+      "transactionBytes": {}
+    }
+  },
+  "SignerController_decline_Response": {
+    "description": "`POST /v1/identity/signer/decline`: the customer pressed Cancel in OctaP's box. What was held for\nthe transaction (points, or the vouchers of a use) is given back at once. Answered only for bytes\nCore prepared for this organization that still wait for the customer; anything else, including a\nsecond decline once the hold was given back, is a 404. Recorded as cancelled by the customer\n(`CancelledBy` `CUSTOMER`): it means through this route, which the store's page could also call.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "const": "CANCELLED"
+      }
+    },
+    "required": [
+      "status"
     ]
   },
   "SignerController_page_Query": {
@@ -18919,6 +19794,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "serial",
       "transactionId",
       "voucherCopyId"
+    ],
+    "type": "string"
+  },
+  "TraceMomentKind": {
+    "description": "One moment in a write's life, oldest first (`TraceWrite.timeline`):\n- `HELD`: a customer-signed write was accepted; its points (or the voucher) are held for it.\n- `ACCEPTED`: a write OctaP sends itself (an earn, a grant, a reversal…) was accepted.\n- `ASKED`: OctaP's confirmation box asked Core to approve it, to show it to the customer (with\n  several at once, all are approved just before the box opens).\n- `SIGNED`: the customer confirmed it, and it was sent.\n- `SENT`: OctaP sent a write of its own.\n- `CONFIRMED`: the chain confirmed it.\n- `RELEASED`: the customer never confirmed it; what was held went back.\n- `CANCELLED`: it was cancelled before the customer confirmed; what was held went back.\n- `FAILED`: it ended without landing (refused, or out of budget).\nOnly what OctaP recorded is listed: a write from before these were kept has fewer moments.",
+    "enum": [
+      "ACCEPTED",
+      "ASKED",
+      "CANCELLED",
+      "CONFIRMED",
+      "FAILED",
+      "HELD",
+      "RELEASED",
+      "SENT",
+      "SIGNED"
     ],
     "type": "string"
   },
@@ -20368,6 +21258,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "type": "null"
           }
         ]
+      },
+      "transactionNow": {
+        "description": "When the target is a points transaction (`loyalty_transaction`): how it stands now, read live\n(the row above is what was recorded then and never changes). Null for any other target, or\none no longer found.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TransactionNow"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -20377,7 +21278,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "id",
       "occurredAt",
       "requestId",
-      "target"
+      "target",
+      "transactionNow"
     ]
   },
   "CampaignDto": {
@@ -20502,9 +21404,46 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "blocked": {
+        "description": "Set while OctaP has blocked the key: every call with it is a 403 `API_KEY_BLOCKED` until OctaP\nunblocks it. `reasonCode` only when the organization can act on it (`API_KEY_BLOCK_REASONS_SHOWN`),\nnull otherwise. Revoking it still works.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "reasonCode": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "KEY_EXPOSED",
+                      "OTHER",
+                      "TERMS_VIOLATION",
+                      "UNUSUAL_TRAFFIC"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "reasonCode"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
+      "blocked",
       "createdAt",
       "environment",
       "id",
@@ -20661,6 +21600,274 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "reason",
       "serialCode",
+      "voucherOwnershipId"
+    ]
+  },
+  "ConsoleDispute": {
+    "description": "One dispute in the console's inbox.",
+    "type": "object",
+    "properties": {
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "memberName": {
+        "description": "The member's name, when they gave one.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "rejectReason": {
+        "description": "The reject reason and its note, whatever it is.",
+        "anyOf": [
+          {
+            "enum": [
+              "AGAINST_TERMS",
+              "ALREADY_CREDITED",
+              "ORDER_NOT_FOUND",
+              "OTHER",
+              "SUSPECTED_FRAUD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "rejectNote": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolveNote": {
+        "description": "The resolve note, for `HANDLED`.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resultTransactionId": {
+        "description": "The transaction or copy that fixed it: the reversal, the earn or the new voucher.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resultVoucherOwnershipId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "closedBy": {
+        "description": "Who closed it in the console; null while open or when the store's earn closed it.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolution": {
+        "anyOf": [
+          {
+            "enum": [
+              "CREDITED",
+              "HANDLED",
+              "REISSUED",
+              "REVERSED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/DisputeKind"
+      },
+      "status": {
+        "$ref": "#/components/schemas/DisputeStatus"
+      },
+      "transactionId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "voucherOwnershipId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "purchasedOn": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "purchaseAmount": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "note": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "closedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "closedAt",
+      "closedBy",
+      "createdAt",
+      "id",
+      "kind",
+      "memberName",
+      "note",
+      "orderReference",
+      "organizationEndUserId",
+      "purchaseAmount",
+      "purchasedOn",
+      "rejectNote",
+      "rejectReason",
+      "resolution",
+      "resolveNote",
+      "resultTransactionId",
+      "resultVoucherOwnershipId",
+      "status",
+      "transactionId",
+      "voucherOwnershipId"
+    ]
+  },
+  "MemberPortalDispute": {
+    "description": "One dispute as its member sees it.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/DisputeKind"
+      },
+      "status": {
+        "$ref": "#/components/schemas/DisputeStatus"
+      },
+      "transactionId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "voucherOwnershipId": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "orderReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "purchasedOn": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "purchaseAmount": {
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "note": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "resolution": {
+        "anyOf": [
+          {
+            "enum": [
+              "CREDITED",
+              "HANDLED",
+              "REISSUED",
+              "REVERSED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "rejectReason": {
+        "description": "Only a reason in `DISPUTE_REJECT_REASONS_SHOWN`; otherwise null, even when rejected.",
+        "anyOf": [
+          {
+            "enum": [
+              "AGAINST_TERMS",
+              "ALREADY_CREDITED",
+              "ORDER_NOT_FOUND",
+              "OTHER",
+              "SUSPECTED_FRAUD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "closedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "closedAt",
+      "createdAt",
+      "id",
+      "kind",
+      "note",
+      "orderReference",
+      "purchaseAmount",
+      "purchasedOn",
+      "rejectReason",
+      "resolution",
+      "status",
+      "transactionId",
       "voucherOwnershipId"
     ]
   },
@@ -21625,6 +22832,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "reviewReasonCode": {
+        "description": "The System Admin's reject reason from `CHANGE_REQUEST_REJECT_REASONS_SHOWN` (role gaps); null when\nnone was picked or it is internal. `reviewReason` then holds the words to show.",
+        "anyOf": [
+          {
+            "enum": [
+              "AGAINST_RULES",
+              "DOCUMENTS_MISMATCH",
+              "INCOMPLETE",
+              "OTHER",
+              "SUSPECTED_FRAUD"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "reviewedAt": {
         "type": [
           "null",
@@ -22040,6 +23265,109 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": [
           "null",
           "string"
+        ]
+      },
+      "waiting": {
+        "description": "What a `PENDING` write waits for, so a reader can tell why without the logs. Null when it is not\n`PENDING`, or OctaP can't say (a write recorded before its command was kept). Left out by the\nviews that don't read it.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "CUSTOMER"
+              },
+              "since": {
+                "type": "string"
+              },
+              "confirmBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "releasableFrom": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "confirmBy",
+              "reason",
+              "releasableFrom",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "QUEUED"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "SENT"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "CHECKING"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "BUDGET"
+              },
+              "since": {
+                "type": "string"
+              },
+              "until": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since",
+              "until"
+            ]
+          },
+          {
+            "type": "null"
+          }
         ]
       }
     },
@@ -23247,6 +24575,148 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "version"
     ]
   },
+  "TransactionNow": {
+    "description": "A points transaction as it stands now, read live next to the request or the audit row that made\nit, so a still-pending redemption says it waits for the customer there too. The audit row itself\nnever changes; Trace (searched by `transactionId`) has the full story.",
+    "type": "object",
+    "properties": {
+      "transactionId": {
+        "type": "string"
+      },
+      "transactionType": {
+        "$ref": "#/components/schemas/LoyaltyTxType"
+      },
+      "status": {
+        "$ref": "#/components/schemas/LoyaltyTxStatus"
+      },
+      "failureCode": {
+        "description": "Set when `status` is `FAILED` and the reason was kept.",
+        "anyOf": [
+          {
+            "enum": [
+              "BUDGET_EXHAUSTED",
+              "CANCELLED",
+              "NOT_SIGNED",
+              "REJECTED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "waiting": {
+        "description": "What it waits for while its chain write is pending (`LedgerRecord.waiting`).",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "CUSTOMER"
+              },
+              "since": {
+                "type": "string"
+              },
+              "confirmBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "releasableFrom": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "confirmBy",
+              "reason",
+              "releasableFrom",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "QUEUED"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "SENT"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "CHECKING"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "BUDGET"
+              },
+              "since": {
+                "type": "string"
+              },
+              "until": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since",
+              "until"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "failureCode",
+      "status",
+      "transactionId",
+      "transactionType",
+      "waiting"
+    ]
+  },
   "McpConnection": {
     "description": "One MCP host signed in as the current user (OCT-305): `GET /v1/console/mcp/connections`. Never the\ntoken or its hash. Connections from before OCT-305 aren't listed until they expire (within an hour).",
     "type": "object",
@@ -23358,12 +24828,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "label"
         ]
       },
-      "expiresAt": {
-        "description": "ISO 8601. The host has to sign in again after this.",
-        "type": "string"
-      },
       "id": {
         "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
+        "type": "string"
+      },
+      "expiresAt": {
+        "description": "ISO 8601. The host has to sign in again after this.",
         "type": "string"
       },
       "clientName": {
@@ -23618,6 +25088,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "description": "One line of a shop's history, from `GET /v1/me/programs/:membershipId/activity`.",
     "type": "object",
     "properties": {
+      "transactionId": {
+        "description": "The transaction: what a dispute about this line names (`transactionId`).",
+        "type": "string"
+      },
+      "disputable": {
+        "description": "True on a confirmed spend or voucher claim nothing reversed: the member may report it as returned\nor not theirs (role gaps). False on any other line.",
+        "type": "boolean"
+      },
       "kind": {
         "$ref": "#/components/schemas/ReceiptStepKind"
       },
@@ -23661,6 +25139,23 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
               "levelName",
               "points"
             ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reversalReason": {
+        "description": "Why the shop reversed it, on a reversal made from its console with a reason the member is told\n(`REVERSAL_REASONS_SHOWN`); null otherwise, and on any other line.",
+        "anyOf": [
+          {
+            "enum": [
+              "CUSTOMER_RETURN",
+              "ORDER_CANCELLED",
+              "OTHER",
+              "WRONG_ORDER"
+            ],
+            "type": "string"
           },
           {
             "type": "null"
@@ -23790,6 +25285,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "chain": {
         "$ref": "#/components/schemas/ReceiptChain",
         "description": "Where this customer's points at this shop sit in the public record, so their own browser can\nread it and \"Double-check this balance\" without asking OctaP. Only ever this customer's own."
+      },
+      "rules": {
+        "description": "The shop's rules in force and the changes it announced (role gaps, Hiếu 2026-12-21): show each\nupcoming one as \"From <effectiveAt>, …\". A change that gives members less waits out the notice\nperiod, so only those are ever upcoming. Null when the shop has no live program.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemberPortalProgramRules"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -23804,6 +25310,74 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "pointsOnTheWay",
       "sharesPhone",
       "shop"
+    ]
+  },
+  "MemberPortalProgramRules": {
+    "type": "object",
+    "properties": {
+      "current": {
+        "$ref": "#/components/schemas/MemberPortalRules"
+      },
+      "upcoming": {
+        "description": "Announced changes, soonest first, each with the whole rules it leads to.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/MemberPortalRules"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "effectiveAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "effectiveAt"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "current",
+      "upcoming"
+    ]
+  },
+  "MemberPortalRules": {
+    "description": "One set of a shop's rules, as its members read them.",
+    "type": "object",
+    "properties": {
+      "earnBps": {
+        "description": "% back in basis points of the purchase value.",
+        "type": "number"
+      },
+      "pointValueVnd": {
+        "description": "Whole ₫ off one point is worth.",
+        "type": "number"
+      },
+      "expiryMonths": {
+        "description": "Months until points expire; null when they never do or the program counts in days.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "expiryDays": {
+        "description": "Only for a program set up in days. Both null: points never expire.",
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "earnBps",
+      "expiryDays",
+      "expiryMonths",
+      "pointValueVnd"
     ]
   },
   "MemberPortalShop": {
@@ -23860,6 +25434,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "description": "One of the customer's vouchers, from `GET /v1/me/vouchers`.",
     "type": "object",
     "properties": {
+      "voucherOwnershipId": {
+        "description": "This copy: what a dispute about it names (`voucherOwnershipId`).",
+        "type": "string"
+      },
+      "disputable": {
+        "description": "True on a used copy with no replacement yet: the member may report it as not working or not\ntheirs (role gaps).",
+        "type": "boolean"
+      },
       "membershipId": {
         "type": "string"
       },
@@ -25640,6 +27222,75 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "status"
     ]
   },
+  "PlatformApiCredential": {
+    "description": "`GET /v1/platform/organizations/{organizationId}/api-credentials`: an organization's API keys as a\nSystem Admin sees them, with OctaP's block and its full reason (internal ones and the note too).",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "keyPrefix": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      },
+      "environment": {
+        "$ref": "#/components/schemas/ApiCredentialEnvironment"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "lastUsedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "blocked": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "reasonCode": {
+                "$ref": "#/components/schemas/ApiKeyBlockReason"
+              },
+              "note": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "note",
+              "reasonCode"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "blocked",
+      "createdAt",
+      "environment",
+      "id",
+      "keyPrefix",
+      "lastUsedAt",
+      "name",
+      "status"
+    ]
+  },
   "PlatformOrganizationAnalytics": {
     "description": "One organization's figures in the window. An organization with no activity shows zeros.",
     "type": "object",
@@ -25995,6 +27646,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "errorBody": {},
+      "transactions": {
+        "description": "The points transactions this call made, as they stand now (a reserved redemption still waiting\nfor the customer says so). Empty when it made none. Open one in Trace by its id.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TransactionNow"
+        }
+      },
       "requestId": {
         "description": "The correlation id (`X-Request-Id` on the response): quote it to OctaP support.",
         "type": "string"
@@ -26060,6 +27718,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "requestId",
       "route",
       "statusCode",
+      "transactions",
       "userAgent"
     ]
   },
@@ -26271,6 +27930,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "vouchers": {
         "description": "Every voucher of the use, in `serialCode` order.",
         "type": "array",
@@ -26338,6 +28002,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "description": "What `POST /v1/rewards/vouchers/use` answers to `serialCodes`.",
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "vouchers": {
         "description": "Every voucher of the use, in `serialCode` order.",
         "type": "array",
@@ -26410,6 +28079,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "The customer-signed transaction that marked it used, shared by every voucher of the use.",
         "type": "string"
       },
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "vouchers": {
         "description": "Every voucher of the use, in `serialCode` order.",
         "type": "array",
@@ -26440,6 +28114,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "description": "What finalize answers for a use of several vouchers.",
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "vouchers": {
         "description": "Every voucher of the use, in `serialCode` order.",
         "type": "array",
@@ -27494,6 +29173,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "VoucherOwnershipDto": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -27904,6 +29588,29 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "requestId"
     ]
   },
+  "TraceMoment": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "$ref": "#/components/schemas/TraceMomentKind"
+      },
+      "at": {
+        "type": "string"
+      },
+      "by": {
+        "description": "On `CANCELLED`: who cancelled it, when OctaP knows.",
+        "enum": [
+          "BUSINESS",
+          "CUSTOMER"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "at",
+      "kind"
+    ]
+  },
   "TraceRequest": {
     "description": "The API call behind a write, from the request log.",
     "type": "object",
@@ -28123,11 +29830,35 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "step": {
         "$ref": "#/components/schemas/TraceStep"
       },
+      "timeline": {
+        "description": "What happened to it and when, oldest first. Where it stands now is `record`.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TraceMoment"
+        }
+      },
       "record": {
-        "description": "Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued).",
+        "description": "Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet\nqueued). A `PENDING` one says what it waits for (`record.waiting`): the customer, its turn, the\nchain, or budget.",
         "anyOf": [
           {
             "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "failureCode": {
+        "description": "Why a failed points write failed (an earn, a redemption, a paid claim): `NOT_SIGNED` when the\ncustomer never confirmed and the hold ran out, `REJECTED`, `BUDGET_EXHAUSTED` or `CANCELLED`.\nNull otherwise, and on one that failed before reasons were kept.",
+        "anyOf": [
+          {
+            "enum": [
+              "BUDGET_EXHAUSTED",
+              "CANCELLED",
+              "NOT_SIGNED",
+              "REJECTED"
+            ],
+            "type": "string"
           },
           {
             "type": "null"
@@ -28226,12 +29957,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "actor",
       "expiredRequest",
+      "failureCode",
       "record",
       "request",
       "requestAbsent",
       "sealedAbsent",
       "sealedIn",
       "step",
+      "timeline",
       "via"
     ]
   },

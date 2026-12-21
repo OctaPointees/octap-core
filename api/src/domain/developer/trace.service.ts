@@ -12,14 +12,17 @@ import {
   type TraceResult,
   type TraceSealedAbsent,
   type TraceSealedIn,
+  type TraceMoment,
   type TraceStep,
   type TraceSubject,
   type TraceWrite,
+  type TransactionFailureCode,
 } from '@octap/contracts';
 import { formatOf } from '#domain/audit/evidence-builder.service.js';
 import {
   ledgerRecordOfCommand,
   ledgerRecordOfTransaction,
+  timelineOf,
   type CommandProgress,
 } from '#domain/credits/ledger-record.js';
 import {
@@ -67,6 +70,8 @@ interface SealAt {
 interface Step {
   step: TraceStep;
   record: LedgerRecord | null;
+  failureCode: TransactionFailureCode | null;
+  timeline: TraceMoment[];
   audit: TraceAuditRow | undefined;
   sealAt: SealAt | null;
 }
@@ -153,9 +158,17 @@ export class TraceService {
         row,
         row.digest ? { digest: row.digest, confirmedAt: row.confirmedAt } : null,
         row.mirror,
+        row.command,
       );
       const steps: Step[] = [
-        { step: stepOfType(row.transactionType), record, audit: audits[0], sealAt: sealAtOf(row) },
+        {
+          step: stepOfType(row.transactionType),
+          record,
+          failureCode: failureOf(row),
+          timeline: timelineOf({ transaction: row, command: row.command, record }),
+          audit: audits[0],
+          sealAt: sealAtOf(row),
+        },
       ];
       return {
         subject,
@@ -188,36 +201,54 @@ export class TraceService {
 
     const chain = (row: { digest: string | null; confirmedAt: Date | null }) =>
       row.digest ? { digest: row.digest, confirmedAt: row.confirmedAt } : null;
+    const claimRecord = ledger?.claim
+      ? ledgerRecordOfTransaction(ledger.claim, chain(ledger.claim), null, ledger.claim.command)
+      : null;
+    const grantRecord = ledger?.grant ? ledgerRecordOfCommand(ledger.grant) : null;
     const steps: Step[] = [
       copy.claimTransactionId
         ? {
             step: 'claim',
-            record: ledger?.claim ? ledgerRecordOfTransaction(ledger.claim, chain(ledger.claim), null) : null,
+            record: claimRecord,
+            failureCode: ledger?.claim ? failureOf(ledger.claim) : null,
+            timeline: ledger?.claim
+              ? timelineOf({ transaction: ledger.claim, command: ledger.claim.command, record: claimRecord })
+              : [],
             audit: issued,
             sealAt: ledger?.claim ? sealAtOf(ledger.claim) : null,
           }
         : {
             step: 'grant',
-            record: ledger?.grant ? ledgerRecordOfCommand(ledger.grant) : null,
+            record: grantRecord,
+            failureCode: null,
+            timeline: ledger?.grant ? timelineOf({ command: ledger.grant, record: grantRecord }) : [],
             audit: issued,
             sealAt: ledger?.grant ? commandSealAt(ledger.grant) : null,
           },
     ];
     // The latest use asked for: an earlier attempt may have been replaced.
-    if (ledger?.use)
+    if (ledger?.use) {
+      const useRecord = ledgerRecordOfCommand(ledger.use);
       steps.push({
         step: 'use',
-        record: ledgerRecordOfCommand(ledger.use),
+        record: useRecord,
+        failureCode: null,
+        timeline: timelineOf({ command: ledger.use, record: useRecord }),
         audit: onCopy([USE_ACCEPTED]).at(-1),
         sealAt: commandSealAt(ledger.use),
       });
-    if (ledger?.refund)
+    }
+    if (ledger?.refund) {
+      const refundRecord = ledgerRecordOfTransaction(ledger.refund, chain(ledger.refund), ledger.refund.mirror);
       steps.push({
         step: 'refund',
-        record: ledgerRecordOfTransaction(ledger.refund, chain(ledger.refund), ledger.refund.mirror),
+        record: refundRecord,
+        failureCode: null,
+        timeline: timelineOf({ transaction: ledger.refund, command: ledger.refund.mirror, record: refundRecord }),
         audit: onTransaction(copy.refundTransactionId),
         sealAt: sealAtOf(ledger.refund),
       });
+    }
     return {
       subject: { type: 'voucherCopy', id: copy.id, voucherId: copy.voucherId },
       transaction: null,
@@ -361,7 +392,7 @@ interface People {
 }
 
 function write(
-  { step, record, audit }: Step,
+  { step, record, failureCode, timeline, audit }: Step,
   calls: Map<string, TraceCallRow>,
   credentials: Map<string, TraceCredentialRow>,
   people: People,
@@ -369,12 +400,12 @@ function write(
 ): CalledWrite {
   const call = callOf(audit, calls);
   const nobody = { actor: null, via: null };
-  if (call) return { step, record, request: toRequest(call), requestAbsent: null, expiredRequest: null, ...nobody };
+  const at = { step, timeline, record, failureCode };
+  if (call) return { ...at, request: toRequest(call), requestAbsent: null, expiredRequest: null, ...nobody };
   if (expired(audit, calls, now)) {
     const key = audit!.actorId ? credentials.get(audit!.actorId) : undefined;
     return {
-      step,
-      record,
+      ...at,
       request: null,
       requestAbsent: 'EXPIRED',
       expiredRequest: key
@@ -391,12 +422,12 @@ function write(
   if (audit?.actorType === 'USER' && audit.actorId) {
     const user = { id: audit.actorId, label: people.users.get(audit.actorId) ?? null };
     const mcp = audit.requestId ? people.mcpCalls.get(audit.requestId) : undefined;
-    const base = { step, record, request: null, expiredRequest: null };
+    const base = { ...at, request: null, expiredRequest: null };
     return mcp
       ? { ...base, requestAbsent: 'MCP', actor: null, via: { clientName: mcp.clientName, tool: mcp.tool, user } }
       : { ...base, requestAbsent: 'CONSOLE', actor: user, via: null };
   }
-  return { step, record, request: null, requestAbsent: whyNoCall(audit), expiredRequest: null, ...nobody };
+  return { ...at, request: null, requestAbsent: whyNoCall(audit), expiredRequest: null, ...nobody };
 }
 
 /** Why a write that isn't a key's expired call has none to show. */
@@ -418,6 +449,11 @@ function toRequest(call: TraceCallRow): TraceRequest {
     credential: { id: call.credentialId, name: call.credentialName, keyPrefix: call.credentialKeyPrefix },
     createdAt: call.createdAt.toISOString(),
   };
+}
+
+/** Why a failed transaction failed; null for any other. */
+function failureOf(row: { status: string; failureCode: TransactionFailureCode | null }): TransactionFailureCode | null {
+  return row.status === 'FAILED' ? row.failureCode : null;
 }
 
 function stepOfType(type: TraceTransactionRow['transactionType']): TraceStep {

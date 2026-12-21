@@ -38,6 +38,12 @@ export const operations = pgTable(
      * never moved after (`updatedAt` is: a retry or a touch moves it). The time sealed evidence
      * files a voucher command under (OCT-77). */
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    /** When OctaP's confirmation box first asked Core to approve its bytes, to show the customer.
+     * App time, like `updatedAt`, so the trace's timeline orders it with the other times. Customer-signed commands only; the trace's timeline reads it. */
+    customerAskedAt: timestamp('customer_asked_at', { withTimezone: true }),
+    /** When its digest was first recorded: the customer confirmed (a customer-signed command) or the
+     * worker sent it. Set once, never moved, in app time; the trace's timeline reads it. */
+    digestRecordedAt: timestamp('digest_recorded_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

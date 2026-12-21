@@ -5,7 +5,7 @@ import { withTenant } from '../rls.js';
 import { blockchainTransactions, creditOwnerships, loyaltyTransactions } from '../schema/credits.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
-import { reversalMirrorKey } from './credits.repository.js';
+import { commandOfTransaction, commandProgressColumns, reversalMirrorKey } from './credits.repository.js';
 import {
   VOUCHER_GRANT_COMMAND_TYPE,
   VOUCHER_PUBLISH_COMMAND_TYPE,
@@ -19,6 +19,12 @@ export interface CommandProgressRow {
   updatedAt: Date;
   /** Set once, when it became SUBMITTED. */
   confirmedAt?: Date | null;
+  commandType?: string | null;
+  createdAt?: Date | null;
+  /** When the customer was shown it, and when its digest was recorded (the trace's timeline). */
+  customerAskedAt?: Date | null;
+  digestRecordedAt?: Date | null;
+  errorMessage?: string | null;
 }
 
 /** A loyalty transaction with the chain transaction that confirmed it, if any. */
@@ -27,6 +33,12 @@ export interface ChainLinkedTransactionRow {
   status: (typeof loyaltyTransactions.$inferSelect)['status'];
   digest: string | null;
   confirmedAt: Date | null;
+  createdAt: Date;
+  /** When it last changed: for a FAILED one, when it ended. */
+  updatedAt?: Date;
+  failureCode: (typeof loyaltyTransactions.$inferSelect)['failureCode'];
+  /** The command it was accepted with: what it waits for while PENDING. */
+  command: CommandProgressRow | null;
 }
 
 export interface VoucherTermsLedgerRow {
@@ -52,12 +64,7 @@ export interface VoucherOwnershipLedgerRow {
   refund: (ChainLinkedTransactionRow & { mirror: CommandProgressRow | null }) | null;
 }
 
-const progress = {
-  status: operations.status,
-  suiTxDigest: operations.suiTxDigest,
-  updatedAt: operations.updatedAt,
-  confirmedAt: operations.confirmedAt,
-};
+const progress = commandProgressColumns;
 
 /**
  * The chain writes behind vouchers and members' vouchers, for the console's evidence views
@@ -188,9 +195,14 @@ async function chainLinkedTransaction(
       status: loyaltyTransactions.status,
       digest: blockchainTransactions.digest,
       confirmedAt: blockchainTransactions.confirmedAt,
+      createdAt: loyaltyTransactions.createdAt,
+      updatedAt: loyaltyTransactions.updatedAt,
+      failureCode: loyaltyTransactions.failureCode,
+      command: commandProgressColumns,
     })
     .from(loyaltyTransactions)
     .leftJoin(blockchainTransactions, eq(blockchainTransactions.id, loyaltyTransactions.blockchainTransactionId))
+    .leftJoin(operations, commandOfTransaction)
     .where(where)
     .limit(1);
   return row ?? null;

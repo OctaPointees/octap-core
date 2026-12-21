@@ -460,6 +460,71 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     ).toEqual(['A-1029', 'ORDER-aOne']);
   });
 
+  it('shows each shop’s rules in force and the change it announced, with its date', async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const effectiveAt = new Date(Date.now() + 14 * DAY);
+    // The shop's set-up wrote its own first version: these replace it.
+    await ctx.db.delete(schema.programRuleChanges).where(eq(schema.programRuleChanges.organizationId, w.shopOne.id));
+    await ctx.db.insert(schema.programRuleChanges).values([
+      {
+        organizationId: w.shopOne.id,
+        version: 1,
+        change: 'SET_UP',
+        earnBps: 500,
+        pointValueVnd: 100,
+        expiryMs: 12 * 30 * DAY,
+        noticeDays: 14,
+        favourable: true,
+        effectiveAt: new Date(Date.now() - 30 * DAY),
+        announcedAt: new Date(Date.now() - 30 * DAY),
+        status: 'APPLIED',
+      },
+      {
+        organizationId: w.shopOne.id,
+        version: 2,
+        change: 'POINT_VALUE',
+        pointValueVnd: 80,
+        favourable: false,
+        effectiveAt,
+        status: 'SCHEDULED',
+      },
+    ] as (typeof schema.programRuleChanges.$inferInsert)[]);
+
+    const { programs } = (await me('/programs').expect(200)).body;
+    const one = programs.find((program: { membershipId: string }) => program.membershipId === w.memberships.aOne);
+    expect(one.rules).toEqual({
+      current: expect.objectContaining({ earnBps: 500, pointValueVnd: 100 }),
+      upcoming: [expect.objectContaining({ earnBps: 500, pointValueVnd: 80, effectiveAt: effectiveAt.toISOString() })],
+    });
+    // The other shop shows its own rules, with nothing announced.
+    const two = programs.find((program: { membershipId: string }) => program.membershipId === w.memberships.aTwo);
+    expect(two.rules).toMatchObject({ current: expect.any(Object), upcoming: [] });
+  });
+
+  it('tells the member why the shop reversed a purchase, only for a reason they may read, never the note', async () => {
+    const reversal = (metadata: Record<string, unknown> | null) =>
+      insertLoyaltyTransaction(ctx.db, {
+        organizationId: w.shopOne.id,
+        organizationCustomerId: w.memberships.aOne,
+        transactionType: 'REVERSAL',
+        status: 'CONFIRMED',
+        pointsAmount: 10,
+        idempotencyKey: `reversal-${randomUUID()}`,
+        metadata,
+      } as typeof schema.loyaltyTransactions.$inferInsert);
+    await reversal({ reversedTransactionType: 'EARN', reasonCode: 'CUSTOMER_RETURN', note: 'size too small' });
+    await reversal({ reversedTransactionType: 'EARN', reasonCode: 'OTHER', note: 'asked by the manager' });
+    await reversal({ reversedTransactionType: 'EARN' });
+
+    const { items } = (await me(`/programs/${w.memberships.aOne}/activity`).expect(200)).body;
+    const reasons = items
+      .filter((item: { reversalReason?: string | null }) => item.reversalReason !== null)
+      .map((item: { reversalReason: string }) => item.reversalReason);
+    expect(reasons).toEqual(['CUSTOMER_RETURN']);
+    const text = JSON.stringify(items);
+    for (const leaked of ['size too small', 'asked by the manager', 'OTHER']) expect(text).not.toContain(leaked);
+  });
+
   it("links a shop's real website: never a local one, nor one another shop also lists", async () => {
     const setOrigins = (id: string, signInOrigins: string[]) =>
       ctx.db.update(schema.organizations).set({ signInOrigins }).where(eq(schema.organizations.id, id));

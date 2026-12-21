@@ -347,7 +347,7 @@ describe('audit log: who did what, durable, Owner-readable (OCT-333)', () => {
     await readLog('owner', { from: '2026-11-01T00:00:00Z' }).expect(200);
   });
 
-  it('shows a Business Developer only the integration entries, and refuses other targets (OCT-433)', async () => {
+  it('shows a Business Developer every entry, read-only, as the Owner (role gaps; OCT-433 showed only the integration)', async () => {
     const { memberId } = await seedMember(ctx.db, orgId);
     await ctx.http().post(consolePath('/api-credentials')).set(as('owner')).send({ name: 'till' }).expect(201);
     await ctx
@@ -367,12 +367,13 @@ describe('audit log: who did what, durable, Owner-readable (OCT-333)', () => {
     expect(owner).toEqual(expect.arrayContaining(['api_key.issued', 'webhook_endpoint.registered']));
     expect(owner.some((action: string) => action.startsWith('member.'))).toBe(true);
 
-    const developer = (await readLog('developer').expect(200)).body.items as { target: { type: string } }[];
-    expect(developer.map((item) => item.target.type).sort()).toEqual(['api_key', 'webhook_endpoint']);
-    // A filter that matches only hidden rows reads as empty, not as the rows.
-    expect((await readLog('developer', { action: 'member.' }).expect(200)).body.items).toEqual([]);
+    const developer = (await readLog('developer').expect(200)).body.items.map(
+      (item: { action: string }) => item.action,
+    );
+    expect(developer).toEqual(owner);
+    expect((await readLog('developer', { action: 'member.' }).expect(200)).body.items).toHaveLength(1);
     expect((await readLog('developer', { targetType: 'api_key' }).expect(200)).body.items).toHaveLength(1);
-    await readLog('developer', { targetType: 'member' }).expect(403);
+    expect((await readLog('developer', { targetType: 'member' }).expect(200)).body.items).toHaveLength(1);
   });
 
   it('shows a Business Developer no staff email in an actor label (OCT-433)', async () => {

@@ -9,7 +9,13 @@ import type {
   MemberPortalProgram,
   MemberPortalProgramsResponse,
   MemberPortalVouchersResponse,
+  ReversalReason,
+  MemberPortalProgramRules,
+  MemberPortalRules,
+  ProgramRulesVersion,
 } from '@octap/contracts';
+import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
+import { REVERSAL_REASONS_SHOWN } from '@octap/contracts';
 import { CreditsService } from '#domain/credits/credits.service.js';
 import { ledgerNetwork, transactionStep, voucherStatusOf } from '#domain/receipts/public-receipts.service.js';
 import { isLocalOrigin } from '#domain/identity/sign-in-origins.js';
@@ -35,7 +41,32 @@ export class MemberPortalService {
   constructor(
     private readonly repo: MemberPortalRepository,
     private readonly credits: CreditsService,
+    private readonly programRules: ProgramsRepository,
   ) {}
+
+  /** Each shop's rules as its members read them: in force, and the changes announced (role gaps). */
+  private async rulesByOrganization(organizationIds: string[]): Promise<Map<string, MemberPortalProgramRules>> {
+    const entries = await Promise.all(
+      organizationIds.map(async (organizationId) => {
+        const rules = await this.programRules.rulesOf(organizationId);
+        if (!rules) return null;
+        const pick = (version: ProgramRulesVersion): MemberPortalRules => ({
+          earnBps: version.earnBps,
+          pointValueVnd: version.pointValueVnd,
+          expiryMonths: version.expiryMonths,
+          expiryDays: version.expiryDays,
+        });
+        return [
+          organizationId,
+          {
+            current: pick(rules.current),
+            upcoming: rules.upcoming.map((version) => ({ ...pick(version), effectiveAt: version.effectiveAt })),
+          },
+        ] as const;
+      }),
+    );
+    return new Map(entries.filter((entry) => entry !== null));
+  }
 
   async profile(endUserId: string): Promise<MemberPortalProfile> {
     const user = (await this.repo.activeCustomer(endUserId))!;
@@ -50,9 +81,10 @@ export class MemberPortalService {
   async programs(endUserId: string, nowMs = Date.now()): Promise<MemberPortalProgramsResponse> {
     const memberships = await this.repo.memberships(endUserId);
     const ids = memberships.map((membership) => membership.membershipId);
-    const [lastActivity, expiring] = await Promise.all([
+    const [lastActivity, expiring, rules] = await Promise.all([
       this.repo.lastActivity(ids),
       this.repo.expiring(ids, nowMs, nowMs + EXPIRING_SOON_DAYS * DAY_MS),
+      this.rulesByOrganization([...new Set(memberships.map((membership) => membership.organizationId))]),
     ]);
     const network = ledgerNetwork();
     const shared = await this.repo.sharedOrigins(
@@ -88,6 +120,7 @@ export class MemberPortalService {
         marketing: marketingOf(membership),
         lastActivityAt: (lastActivity.get(membership.membershipId) ?? membership.joinedAt).toISOString(),
         chain: { network, creditAccountId: membership.creditAccountId },
+        rules: rules.get(membership.organizationId) ?? null,
       };
     });
     programs.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
@@ -116,6 +149,8 @@ export class MemberPortalService {
         const step = transactionStep(item, detail?.reversedType ?? null, detail?.unrecognised ?? null);
         const bonus = detail?.levelName && detail.levelBonusPoints > 0;
         return {
+          transactionId: item.id,
+          disputable: item.transactionType === 'REDEEM' && item.status === 'CONFIRMED',
           kind: step.kind,
           points: step.points,
           at: step.at,
@@ -124,6 +159,7 @@ export class MemberPortalService {
           // spend's or a voucher claim's chain reference) or the staff's own note (a reversal's reason).
           orderReference: item.transactionType === 'EARN' ? (item.receiptReference ?? null) : null,
           levelBonus: bonus ? { levelName: detail.levelName!, points: detail.levelBonusPoints } : null,
+          reversalReason: item.transactionType === 'REVERSAL' ? shownReversalReason(detail?.reasonCode ?? null) : null,
           ledger: step.ledger,
           ...(item.status === 'AWAITING_BUDGET' ? { awaitingBudget: true as const } : {}),
           receiptPath: links ? `/r/t/${signReceiptToken(item.id)}` : null,
@@ -137,6 +173,8 @@ export class MemberPortalService {
     const rows = await this.repo.vouchers(endUserId);
     return {
       vouchers: rows.map((row) => ({
+        voucherOwnershipId: row.id,
+        disputable: row.status === 'REDEEMED' && !row.replaced,
         membershipId: row.membershipId,
         shopName: row.shopName,
         title: row.title,
@@ -204,4 +242,9 @@ function marketingOf(membership: {
     zalo: membership.marketingZalo,
     channels: marketingChannelsOf(membership.signInProfileFields as SignInProfileField[]),
   };
+}
+
+/** A reversal's reason the member is told (`REVERSAL_REASONS_SHOWN`), or null: `OTHER` and the note stay the shop's. */
+function shownReversalReason(code: string | null): ReversalReason | null {
+  return (REVERSAL_REASONS_SHOWN as readonly string[]).includes(code ?? '') ? (code as ReversalReason) : null;
 }

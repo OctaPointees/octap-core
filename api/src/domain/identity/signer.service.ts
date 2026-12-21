@@ -9,6 +9,7 @@ import { reserveKey } from '#domain/credits/pos-redemption.service.js';
 import { useKey } from '#domain/rewards/voucher-use.service.js';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
+import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
 import { isLocalOrigin } from './sign-in-origins.js';
 import { waitingKey } from './signer-waiting.js';
 
@@ -22,7 +23,16 @@ interface PendingSignature {
   voucherId?: string;
   /** A voucher use. */
   voucherOwnershipIds?: string[];
+  /** The command's key, kept with the bytes by the reserve or the use. */
+  idempotencyKey?: string;
+  /** The hold's transaction (a POS redemption or a voucher claim). */
+  loyaltyTransactionId?: string;
 }
+
+/** What the customer declined: the hold to give back, as the cancel that gives it back takes it. */
+export type DeclinedHold =
+  | { kind: 'REDEMPTION'; organizationId: string; transactionId: string }
+  | { kind: 'VOUCHER_USE'; organizationId: string; idempotencyKey: string };
 
 /**
  * A claim or use whose vouchers Core can't name in full is not signed: the customer confirms only
@@ -65,6 +75,7 @@ export class SignerService {
   constructor(
     private readonly repo: IdentityRepository,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly operations: OperationsRepository,
   ) {}
 
   /**
@@ -89,6 +100,48 @@ export class SignerService {
   ): Promise<SignerApproval> {
     if (typeof organizationId !== 'string' || !UUID.test(organizationId))
       throw new BadRequestException('organizationId must be an organization id');
+    const { bytes, digest, pending, reserved } = await this.prepared(organizationId, transactionBytes);
+    if (!pending) {
+      const customer = await this.countsAgainstStore(organizationId, bytes, origin);
+      if (customer) await this.countRefusal(organizationId, customer, now);
+      this.logger.warn({ organizationId, digest, origin, counted: !!customer }, 'signing frame refused a transaction');
+      throw new ForbiddenException('OctaP did not prepare this transaction for this store.');
+    }
+    const signingDigest = blake2b(messageWithIntent('TransactionData', bytes), { dkLen: 32 });
+    const summary = await this.summarize(organizationId, pending, reserved);
+    await this.markAsked(organizationId, pending.idempotencyKey);
+    return { signingDigest: Buffer.from(signingDigest).toString('base64'), summary };
+  }
+
+  /**
+   * The customer pressed Cancel in OctaP's box: the hold to give back for these bytes, or null when
+   * Core prepared nothing like them for this organization (a 404 for the caller, counted nowhere: a
+   * made-up transaction says nothing about the store). The same proof as `approve`: only Core, the
+   * store's page and the customer's frame hold the bytes, and the store can cancel already.
+   */
+  async declined(organizationId: unknown, transactionBytes: unknown): Promise<DeclinedHold | null> {
+    const { pending, reserved } = await this.prepared(organizationId, transactionBytes);
+    if (!pending) return null;
+    const organization = organizationId as string;
+    if (reserved)
+      return typeof pending.loyaltyTransactionId === 'string'
+        ? { kind: 'REDEMPTION', organizationId: organization, transactionId: pending.loyaltyTransactionId }
+        : null;
+    return typeof pending.idempotencyKey === 'string'
+      ? { kind: 'VOUCHER_USE', organizationId: organization, idempotencyKey: pending.idempotencyKey }
+      : null;
+  }
+
+  /**
+   * What Core prepared for these exact bytes and this organization (a POS redemption or voucher claim
+   * under `reserveKey`, a voucher use under `useKey`), or `pending: null` when nothing matches.
+   */
+  private async prepared(
+    organizationId: unknown,
+    transactionBytes: unknown,
+  ): Promise<{ bytes: Buffer; digest: string; pending: PendingSignature | null; reserved: boolean }> {
+    if (typeof organizationId !== 'string' || !UUID.test(organizationId))
+      throw new BadRequestException('organizationId must be an organization id');
     if (
       typeof transactionBytes !== 'string' ||
       transactionBytes.length > MAX_TRANSACTION_CHARS ||
@@ -97,22 +150,30 @@ export class SignerService {
       throw new BadRequestException('transactionBytes must be base64 transaction bytes');
     const bytes = Buffer.from(transactionBytes, 'base64');
     const digest = TransactionDataBuilder.getDigestFromBytes(bytes);
-    const reserved = await this.redis.get(reserveKey(digest));
-    const raw = reserved ?? (await this.redis.get(useKey(digest)));
+    const reservedRaw = await this.redis.get(reserveKey(digest));
+    const raw = reservedRaw ?? (await this.redis.get(useKey(digest)));
     const pending = raw ? (JSON.parse(raw) as PendingSignature) : null;
-    const approved =
+    const matches =
       pending?.organizationId === organizationId &&
       typeof pending.transactionBytes === 'string' &&
       Buffer.from(pending.transactionBytes, 'base64').equals(bytes);
-    if (!approved) {
-      const customer = await this.countsAgainstStore(organizationId, bytes, origin);
-      if (customer) await this.countRefusal(organizationId, customer, now);
-      this.logger.warn({ organizationId, digest, origin, counted: !!customer }, 'signing frame refused a transaction');
-      throw new ForbiddenException('OctaP did not prepare this transaction for this store.');
+    return { bytes, digest, pending: matches ? pending : null, reserved: reservedRaw !== null };
+  }
+
+  /**
+   * The customer is about to see the box: the trace's timeline says when they were asked. A record
+   * only, so a failure to write it never stops the customer from confirming.
+   */
+  private async markAsked(organizationId: string, idempotencyKey: string | undefined): Promise<void> {
+    if (typeof idempotencyKey !== 'string') return;
+    try {
+      await this.operations.markCustomerAsked(organizationId, idempotencyKey);
+    } catch (err: unknown) {
+      this.logger.warn(
+        { organizationId, err: err instanceof Error ? err.message : String(err) },
+        'could not record when the customer was asked',
+      );
     }
-    const signingDigest = blake2b(messageWithIntent('TransactionData', bytes), { dkLen: 32 });
-    const summary = await this.summarize(organizationId, pending, reserved !== null);
-    return { signingDigest: Buffer.from(signingDigest).toString('base64'), summary };
   }
 
   /**

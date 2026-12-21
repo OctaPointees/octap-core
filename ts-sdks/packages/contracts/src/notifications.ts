@@ -112,6 +112,9 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   'membership.level.changed': null,
   'membership.settings.changed': null,
   'member.created': null,
+  // The Owner or a Business Developer answers it in the console's disputes inbox.
+  'member.dispute.opened': { console: { audience: 'MEMBER', severity: always('ACTION') } },
+  'member.dispute.resolved': null,
   // The customer sees it at the till or in the claim; a hold that ran out is routine.
   'credits.redemption.failed': null,
   'budget.low': { console: { audience: 'OWNER', severity: always('WARNING') } },

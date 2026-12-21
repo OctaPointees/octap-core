@@ -32,9 +32,12 @@ const earn: TraceTransactionRow = {
   status: 'CONFIRMED',
   receiptReference: 'A-1029',
   createdAt: AT,
+  updatedAt: AT,
   digest: 'D1',
   confirmedAt: AT,
+  failureCode: null,
   mirror: null,
+  command: null,
 };
 
 const copyRow = (overrides: Partial<TraceVoucherCopyRow> = {}): TraceVoucherCopyRow => ({
@@ -278,7 +281,39 @@ describe('TraceService', () => {
       status: 'PENDING',
       digest: null,
       confirmedAt: null,
+      // No command found: OctaP can't say what it waits for.
+      waiting: null,
     });
+    // A reserved redemption the customer hasn't confirmed says so, and until when.
+    const reservedAt = new Date('2026-12-20T11:36:57Z');
+    const unconfirmed = await reason([], {
+      transactionType: 'REDEEM',
+      status: 'PENDING',
+      digest: null,
+      confirmedAt: null,
+      command: {
+        status: 'PENDING',
+        suiTxDigest: null,
+        updatedAt: reservedAt,
+        createdAt: reservedAt,
+        commandType: 'CREDIT_POS_REDEEM_RESERVE',
+      },
+    });
+    expect(unconfirmed.ledger[0].record?.waiting).toEqual({
+      reason: 'CUSTOMER',
+      since: reservedAt.toISOString(),
+      confirmBy: '2026-12-20T11:46:57.000Z',
+      releasableFrom: '2026-12-20T12:06:57.000Z',
+    });
+    // Once its hold ran out, it says why it failed.
+    const released = await reason([], {
+      transactionType: 'REDEEM',
+      status: 'FAILED',
+      failureCode: 'NOT_SIGNED',
+      digest: null,
+      confirmedAt: null,
+    });
+    expect(released.ledger[0]).toMatchObject({ record: { status: 'FAILED' }, failureCode: 'NOT_SIGNED' });
     const reversal = await reason([], {
       transactionType: 'REVERSAL',
       digest: null,
@@ -356,7 +391,9 @@ describe('TraceService', () => {
     expect(credentials).toHaveBeenCalledWith(ORG, ['key-1']);
     expect(result.trace.ledger[0]).toEqual({
       step: 'earn',
+      timeline: [expect.objectContaining({ kind: 'ACCEPTED' }), { kind: 'CONFIRMED', at: AT.toISOString() }],
       record: { status: 'CONFIRMED', digest: 'D1', confirmedAt: AT.toISOString() },
+      failureCode: null,
       request: null,
       requestAbsent: 'EXPIRED',
       expiredRequest: {
@@ -574,7 +611,15 @@ describe('TraceService', () => {
     expect(await grant([onCopy('voucher.grant.accepted')])).toEqual([
       {
         step: 'grant',
-        record: { status: 'PENDING', digest: null, confirmedAt: null },
+        // The fixture's command keeps no times.
+        timeline: [],
+        record: {
+          status: 'PENDING',
+          digest: null,
+          confirmedAt: null,
+          waiting: { reason: 'QUEUED', since: AT.toISOString() },
+        },
+        failureCode: null,
         request: expect.objectContaining({ requestId: REQ, path: '/v1/rewards/vouchers/v-1/grant' }),
         requestAbsent: null,
         expiredRequest: null,
@@ -605,7 +650,9 @@ describe('TraceService', () => {
     expect(claimed.trace.ledger).toEqual([
       {
         step: 'claim',
+        timeline: [],
         record: null,
+        failureCode: null,
         request: null,
         requestAbsent: 'PORTAL',
         expiredRequest: null,

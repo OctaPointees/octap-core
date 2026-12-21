@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.10.0
+
+Needs `@octap/contracts` 0.9.0 or later.
+
+### Added
+
+- `cancelRedemption(transactionId)`: cancels a redemption (a checkout redemption or a paid voucher claim)
+  still waiting for the customer's signature. Its points are spendable again at once, a paid claim's
+  voucher goes back to the stock, and `credits.redemption.failed` fires with `failureCode: "CANCELLED"`.
+  A 409 once the customer has signed. Left alone, an unsigned hold is still released after 30 minutes.
+- `cancelVoucherUse({ idempotencyKey })`: cancels a prepared voucher use the customer hasn't signed.
+- `listOrganizationTransactions` takes `receiptReference`: the transactions of one order number.
+- A sandbox key now reverses transactions, claims vouchers and uses them, on the sandbox ledger.
+- `earnPoints` answers 409 `ORDER_ALREADY_EARNED` for an order number that already earned under another key.
+
 ## 0.9.0
 
 Needs `@octap/contracts` 0.7.0 or later.

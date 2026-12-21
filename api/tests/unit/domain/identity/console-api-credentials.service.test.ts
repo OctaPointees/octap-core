@@ -70,6 +70,8 @@ describe('ConsoleApiCredentialsService', () => {
       status: 'ACTIVE',
       createdAt: '2026-11-11T00:00:00.000Z',
       lastUsedAt: null,
+      // Not blocked: a new key never is.
+      blocked: null,
       rawKey: 'octap_live_raw',
     });
     await service.issue('user', 'org', { name: 'writer', scope: 'write' });

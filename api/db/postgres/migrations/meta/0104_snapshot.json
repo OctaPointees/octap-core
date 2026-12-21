@@ -1,5 +1,5 @@
 {
-  "id": "e9fcbace-d898-45c5-a465-118d67ac9c01",
+  "id": "ebc9563f-8253-45e3-89e8-d24e8923fdb3",
   "prevId": "7098d03d-1516-450c-ba19-ce18e0fe8020",
   "version": "7",
   "dialect": "postgresql",
@@ -556,12 +556,6 @@
         "organization_limit": {
           "name": "organization_limit",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "account_notifications_read_at": {
-          "name": "account_notifications_read_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -2936,6 +2930,28 @@
           ],
           "isUnique": false,
           "where": "\"loyalty_transactions\".\"receipt_reference\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "loyalty_tx_org_order_earn_idx": {
+          "name": "loyalty_tx_org_order_earn_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "receipt_reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"loyalty_transactions\".\"transaction_type\" = 'EARN' and \"loyalty_transactions\".\"status\" <> 'FAILED' and \"loyalty_transactions\".\"receipt_reference\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -7224,6 +7240,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sandbox_loyalty_tx_org_order_earn_idx": {
+          "name": "sandbox_loyalty_tx_org_order_earn_idx",
+          "columns": [
+            {
+              "expression": "organization_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "receipt_reference",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"sandbox_loyalty_transactions\".\"transaction_type\" = 'EARN' and \"sandbox_loyalty_transactions\".\"status\" <> 'FAILED' and \"sandbox_loyalty_transactions\".\"receipt_reference\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
