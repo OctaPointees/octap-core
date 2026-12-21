@@ -248,7 +248,7 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgA));
       await get(`/v1/console/organizations/${orgA}/members`, 'owner').expect(403);
       expect((await platform('')).body.items).toHaveLength(1);
-      expect(await auditRows(orgA, 'platform.members.read')).toHaveLength(4);
+      expect(await auditRows(orgA, 'platform.members.read')).toHaveLength(5);
     });
 
     it('answers an unknown organization or member with 404 and a bad query with 400, recording nothing', async () => {
