@@ -1,3 +1,4 @@
+import type { CampaignImageDto } from './campaigns.js';
 import type { LedgerRecord } from './ledger.js';
 import type { MarketingChannel } from './identity.js';
 import type { ReceiptChain, ReceiptStepKind, ReceiptVoucherStatus } from './receipts.js';
@@ -82,6 +83,27 @@ export interface MemberPortalProgram {
 
 export interface MemberPortalProgramsResponse {
   programs: MemberPortalProgram[];
+}
+
+/**
+ * A promotion the shop is running now, from `GET /v1/me/programs/:membershipId/campaigns`: ACTIVE and
+ * within its dates. What a customer may see of it, never who made or approved it.
+ */
+export interface MemberPortalCampaign {
+  id: string;
+  name: string;
+  description: string | null;
+  startsAt: string;
+  endsAt: string;
+  /** The extra points on a purchase it boosts, 20000 for 2x; `null` for one that only groups vouchers. */
+  multiplierBps: number | null;
+  coverImage: CampaignImageDto | null;
+  images: CampaignImageDto[];
+}
+
+export interface MemberPortalCampaignsResponse {
+  /** Ending soonest first. */
+  campaigns: MemberPortalCampaign[];
 }
 
 /** One line of a shop's history, from `GET /v1/me/programs/:membershipId/activity`. */

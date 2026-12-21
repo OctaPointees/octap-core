@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { CampaignImageStore } from '#infra/clients/campaign-images/campaign-image-store.js';
 import { ConsoleCampaignsService } from '#domain/rewards/campaigns.service.js';
 import type { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
 import type { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
@@ -39,10 +40,11 @@ function service(codeOpen: boolean, approved = true) {
   return {
     campaigns: new ConsoleCampaignsService(
       organizations,
-      { update } as unknown as CampaignsRepository,
+      { update, listImages: async () => [] } as unknown as CampaignsRepository,
       {} as RewardsRepository,
       {} as ProgramsRepository,
       { isOpen } as unknown as ConsoleEmailCodeService,
+      {} as CampaignImageStore,
     ),
     isOpen,
     update,

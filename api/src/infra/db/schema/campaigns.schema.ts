@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgEnum,
@@ -74,6 +75,49 @@ export const campaigns = pgTable(
       .on(t.organizationId)
       .where(sql`${t.autoApply} and ${t.status} = 'ACTIVE'`),
     pgPolicy('tenant_manage_campaigns', {
+      for: 'all',
+      to: authenticatedRole,
+      using: sql`${t.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`,
+    }),
+  ],
+);
+
+/** A campaign's cover (one at most) or one of its detail pictures. */
+export const campaignImageKindEnum = pgEnum('campaign_image_kind', ['COVER', 'DETAIL']);
+
+/**
+ * CAMPAIGN_IMAGES: a campaign's pictures, a cover and up to `CAMPAIGN_MAX_DETAIL_IMAGES` details. The
+ * bytes live in the campaign-images bucket (`CampaignImageStore`) under `campaignImageKey`; this row
+ * says which ones are the campaign's, so a deleted row's object is never served again from the API.
+ */
+export const campaignImages = pgTable(
+  'campaign_images',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    campaignId: uuid('campaign_id').notNull(),
+    kind: campaignImageKindEnum('kind').notNull(),
+    /** Details in the order they were added; 0 for the cover. */
+    position: integer('position').notNull(),
+    contentType: text('content_type').notNull(),
+    byteSize: integer('byte_size').notNull(),
+    createdByUserId: uuid('created_by_user_id').references(() => systemUsers.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'campaign_images_campaign_fk',
+      columns: [t.organizationId, t.campaignId],
+      foreignColumns: [campaigns.organizationId, campaigns.id],
+    }).onDelete('cascade'),
+    index('campaign_images_campaign_idx').on(t.campaignId, t.kind, t.position),
+    uniqueIndex('campaign_images_one_cover_idx')
+      .on(t.campaignId)
+      .where(sql`${t.kind} = 'COVER'`),
+    check('campaign_images_size', sql`${t.byteSize} > 0`),
+    pgPolicy('tenant_manage_campaign_images', {
       for: 'all',
       to: authenticatedRole,
       using: sql`${t.organizationId}::text = coalesce(current_setting('app.current_tenant_id', true), (current_setting('request.jwt.claims', true)::jsonb ->> 'tenant_id'))`,

@@ -146,7 +146,7 @@ describe('OpenAPI request and response schemas', () => {
     'PublicExportsController_downloadLinkedExport',
   ]);
   /** Handlers that answer with an image (`@ImageFile`). */
-  const IMAGE_FILES = new Set(['PlatformVerificationsController_photo']);
+  const IMAGE_FILES = new Set(['PlatformVerificationsController_photo', 'PublicCampaignImagesController_image']);
   /** Handlers that answer with a document (`@DocumentFile`): a PDF or a photo. */
   const DOCUMENT_FILES = new Set([
     'PlatformVerificationsController_certificate',

@@ -21,6 +21,7 @@ import { OnboardingEventsRepository } from './repositories/onboarding-events.rep
 import { AccountLimitsRepository } from './repositories/account-limits.repository.js';
 import { IdentityAlertsRepository } from './repositories/identity-alerts.repository.js';
 import { IdentityFileStore, S3IdentityFileStore } from '../clients/identity-files/identity-file-store.js';
+import { CampaignImageStore, S3CampaignImageStore } from '../clients/campaign-images/campaign-image-store.js';
 import { OrganizationIdentityCipher } from './organization-identity.cipher.js';
 
 import { MembersRepository } from './repositories/members.repository.js';
@@ -124,8 +125,17 @@ const repositories = [
     OrganizationIdentityCipher,
     // eKYC photos and certificates: the identity-files bucket when `IDENTITY_FILES_BUCKET` is set.
     { provide: IdentityFileStore, useFactory: () => new S3IdentityFileStore() },
+    // Campaign pictures: the campaign-images bucket when `CAMPAIGN_IMAGES_BUCKET` is set.
+    { provide: CampaignImageStore, useFactory: () => new S3CampaignImageStore() },
     ...repositories,
   ],
-  exports: [DRIZZLE_DB, POSTGRES_CLIENT, OrganizationIdentityCipher, IdentityFileStore, ...repositories],
+  exports: [
+    DRIZZLE_DB,
+    POSTGRES_CLIENT,
+    OrganizationIdentityCipher,
+    IdentityFileStore,
+    CampaignImageStore,
+    ...repositories,
+  ],
 })
 export class PostgresModule {}

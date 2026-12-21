@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
+  MemberPortalCampaign,
+  MemberPortalCampaignsResponse,
   MarketingChannel,
   MemberPortalActivity,
   SignInProfileField,
@@ -16,6 +18,8 @@ import { isLocalOrigin } from '#domain/identity/sign-in-origins.js';
 import { marketingChannelsOf } from '#domain/identity/sign-in-profile.js';
 import { signReceiptToken } from '#domain/receipts/receipt-links.js';
 import { MemberPortalRepository } from '#infra/db/repositories/member-portal.repository.js';
+import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
+import { toCampaignImageDto } from '#domain/rewards/campaigns.service.js';
 
 /** "Expiring soon": points ending within this many days (decided 2026-12-09). */
 export const EXPIRING_SOON_DAYS = 30;
@@ -35,6 +39,7 @@ export class MemberPortalService {
   constructor(
     private readonly repo: MemberPortalRepository,
     private readonly credits: CreditsService,
+    private readonly campaignsRepo: CampaignsRepository,
   ) {}
 
   async profile(endUserId: string): Promise<MemberPortalProfile> {
@@ -174,6 +179,39 @@ export class MemberPortalService {
       throw new BadRequestException("This shop doesn't send offers on this channel, so it can't be turned on.");
     const [membership] = await this.repo.memberships(endUserId, membershipId);
     return { membershipId, marketing: marketingOf(membership!) };
+  }
+
+  /**
+   * The shop's promotions running now (ACTIVE, within their dates), ending soonest first, with their
+   * pictures: what a customer may see of them, never who made or approved them.
+   */
+  async campaigns(endUserId: string, membershipId: string): Promise<MemberPortalCampaignsResponse> {
+    const { organizationId } = await this.membershipOf(endUserId, membershipId);
+    await this.campaignsRepo.closeDueFor(organizationId);
+    const now = new Date();
+    const running = (await this.campaignsRepo.list(organizationId, false))
+      .filter((c) => c.status === 'ACTIVE' && c.startsAt <= now && now <= c.endsAt)
+      .sort((a, b) => a.endsAt.getTime() - b.endsAt.getTime());
+    const images = await this.campaignsRepo.listImages(
+      organizationId,
+      running.map((c) => c.id),
+    );
+    return {
+      campaigns: running.map((c): MemberPortalCampaign => {
+        const own = images.filter((image) => image.campaignId === c.id);
+        const cover = own.find((image) => image.kind === 'COVER');
+        return {
+          id: c.id,
+          name: c.name,
+          description: c.description,
+          startsAt: c.startsAt.toISOString(),
+          endsAt: c.endsAt.toISOString(),
+          multiplierBps: c.multiplierBps,
+          coverImage: cover ? toCampaignImageDto(cover) : null,
+          images: own.filter((image) => image.kind === 'DETAIL').map(toCampaignImageDto),
+        };
+      }),
+    };
   }
 
   private async membershipOf(endUserId: string, membershipId: string) {

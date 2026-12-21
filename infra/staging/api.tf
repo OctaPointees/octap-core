@@ -208,6 +208,8 @@ resource "aws_ecs_task_definition" "api" {
       { name = "AWS_REGION", value = var.region },
       # eKYC photos and certificates, sealed by Core, in their own bucket (identity-files.tf).
       { name = "IDENTITY_FILES_BUCKET", value = aws_s3_bucket.identity_files.bucket },
+      # Campaign pictures, served by Core under PUBLIC_API_URL (campaign-images.tf).
+      { name = "CAMPAIGN_IMAGES_BUCKET", value = aws_s3_bucket.campaign_images.bucket },
       # The MCP server the dashboard assistant's model calls (mcp.tf).
       { name = "OCTAP_MCP_PUBLIC_URL", value = local.mcp_public_url },
       ],

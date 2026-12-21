@@ -129,6 +129,13 @@ export const ENV_SCHEMA: readonly EnvVarSpec[] = [
     kind: { type: 'url', protocols: ['https:', 'http:'] },
     readBy: BOTH,
   },
+  // Campaign pictures, served by Core from a private bucket (campaign-images.tf).
+  { name: 'CAMPAIGN_IMAGES_BUCKET', kind: text, readBy: API, optionalFeature: 'campaign pictures' },
+  {
+    name: 'CAMPAIGN_IMAGES_S3_ENDPOINT',
+    kind: { type: 'url', protocols: ['https:', 'http:'] },
+    readBy: API,
+  },
   { name: 'IDENTITY_READS_ALERT_PER_HOUR', kind: { type: 'int', min: 1, max: 1000 }, readBy: API },
   // Who gets identity alerts by email (comma-separated), through the outbound email queue.
   { name: 'IDENTITY_ALERT_EMAIL', kind: text, readBy: WORKER },

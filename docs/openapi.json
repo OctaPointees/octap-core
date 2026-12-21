@@ -262,6 +262,81 @@
         "description": "**Auth:** none (public), rate limited per client IP."
       }
     },
+    "/v1/public/campaign-images/{organizationId}/{campaignId}/{imageId}": {
+      "get": {
+        "operationId": "PublicCampaignImagesController_image",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture: JPEG, PNG or WebP",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Public Campaign Images"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": false
+        },
+        "description": "**Auth:** none (public)."
+      }
+    },
     "/v1/identity/portal/sign-in": {
       "get": {
         "operationId": "MemberPortalSignInController_page",
@@ -459,6 +534,52 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MemberPortalController_activity_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Member Portal"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
+    "/v1/me/programs/{membershipId}/campaigns": {
+      "get": {
+        "operationId": "MemberPortalController_campaigns",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberPortalController_campaigns_Response"
                 }
               }
             }
@@ -9388,6 +9509,155 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConsoleCampaignsController_archiveVouchers_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Campaigns"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
+      }
+    },
+    "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/images": {
+      "post": {
+        "operationId": "ConsoleCampaignsController_addImage",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleCampaignsController_addImage_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Console Campaigns"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": false
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "kind"
+                ],
+                "properties": {
+                  "file": {
+                    "description": "The picture: JPEG, PNG or WebP, up to 5 MB",
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "kind": {
+                    "description": "COVER (replaces the cover) or DETAIL",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/console/organizations/{organizationId}/campaigns/{campaignId}/images/{imageId}": {
+      "delete": {
+        "operationId": "ConsoleCampaignsController_removeImage",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "campaignId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "imageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsoleCampaignsController_removeImage_Response"
                 }
               }
             }
@@ -21470,6 +21740,9 @@
       "name": "Platform Verifications"
     },
     {
+      "name": "Public Campaign Images"
+    },
+    {
       "name": "Public Export Jobs"
     },
     {
@@ -21573,6 +21846,22 @@
           "MISMATCH",
           "PENDING",
           "UNAVAILABLE"
+        ],
+        "type": "string"
+      },
+      "CampaignImageKind": {
+        "description": "A campaign's cover (`COVER`, one at most) or one of its detail pictures (`DETAIL`).",
+        "enum": [
+          "COVER",
+          "DETAIL"
+        ],
+        "type": "string"
+      },
+      "CampaignImageType": {
+        "enum": [
+          "image/jpeg",
+          "image/png",
+          "image/webp"
         ],
         "type": "string"
       },
@@ -22898,6 +23187,21 @@
         "$ref": "#/components/schemas/CampaignDto",
         "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends\n  `preferAutoApply: true` gets it too, while it is live, in place of the one it names.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
       },
+      "ConsoleCampaignsController_addImage_Body": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "ConsoleCampaignsController_addImage_Response": {
+        "$ref": "#/components/schemas/CampaignDto",
+        "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends\n  `preferAutoApply: true` gets it too, while it is live, in place of the one it names.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+      },
       "ConsoleCampaignsController_addVouchers_Body": {
         "type": "object",
         "properties": {
@@ -22962,6 +23266,24 @@
             "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
             "type": "boolean"
           },
+          "coverImage": {
+            "description": "Its cover picture, or `null`.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignImageDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "description": "Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignImageDto"
+            }
+          },
           "createdByUserId": {
             "type": [
               "null",
@@ -22992,12 +23314,14 @@
           "approvedAt",
           "approvedByUserId",
           "autoApply",
+          "coverImage",
           "createdAt",
           "createdByUserId",
           "description",
           "earnBoostLive",
           "endsAt",
           "id",
+          "images",
           "multiplierBps",
           "name",
           "organizationId",
@@ -23121,6 +23445,24 @@
             "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
             "type": "boolean"
           },
+          "coverImage": {
+            "description": "Its cover picture, or `null`.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignImageDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "description": "Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignImageDto"
+            }
+          },
           "createdByUserId": {
             "type": [
               "null",
@@ -23151,12 +23493,14 @@
           "approvedAt",
           "approvedByUserId",
           "autoApply",
+          "coverImage",
           "createdAt",
           "createdByUserId",
           "description",
           "earnBoostLive",
           "endsAt",
           "id",
+          "images",
           "multiplierBps",
           "name",
           "organizationId",
@@ -23208,6 +23552,10 @@
         ]
       },
       "ConsoleCampaignsController_pause_Response": {
+        "$ref": "#/components/schemas/CampaignDto",
+        "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends\n  `preferAutoApply: true` gets it too, while it is live, in place of the one it names.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+      },
+      "ConsoleCampaignsController_removeImage_Response": {
         "$ref": "#/components/schemas/CampaignDto",
         "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends\n  `preferAutoApply: true` gets it too, while it is live, in place of the one it names.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
       },
@@ -23275,6 +23623,24 @@
             "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
             "type": "boolean"
           },
+          "coverImage": {
+            "description": "Its cover picture, or `null`.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignImageDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "description": "Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignImageDto"
+            }
+          },
           "createdByUserId": {
             "type": [
               "null",
@@ -23305,12 +23671,14 @@
           "approvedAt",
           "approvedByUserId",
           "autoApply",
+          "coverImage",
           "createdAt",
           "createdByUserId",
           "description",
           "earnBoostLive",
           "endsAt",
           "id",
+          "images",
           "multiplierBps",
           "name",
           "organizationId",
@@ -33586,6 +33954,21 @@
           "nextCursor"
         ]
       },
+      "MemberPortalController_campaigns_Response": {
+        "type": "object",
+        "properties": {
+          "campaigns": {
+            "description": "Ending soonest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberPortalCampaign"
+            }
+          }
+        },
+        "required": [
+          "campaigns"
+        ]
+      },
       "MemberPortalController_profile_Response": {
         "description": "`GET /v1/me`: the customer's own profile.",
         "type": "object",
@@ -41811,6 +42194,24 @@
             "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
             "type": "boolean"
           },
+          "coverImage": {
+            "description": "Its cover picture, or `null`.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignImageDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "description": "Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`).",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignImageDto"
+            }
+          },
           "createdByUserId": {
             "type": [
               "null",
@@ -41841,18 +42242,58 @@
           "approvedAt",
           "approvedByUserId",
           "autoApply",
+          "coverImage",
           "createdAt",
           "createdByUserId",
           "description",
           "earnBoostLive",
           "endsAt",
           "id",
+          "images",
           "multiplierBps",
           "name",
           "organizationId",
           "startsAt",
           "status",
           "updatedAt"
+        ]
+      },
+      "CampaignImageDto": {
+        "description": "A picture of a campaign. `url` is public: anyone with it can load the picture, so a store's website\nor the member app can show it. It never changes; a new picture gets a new one.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CampaignImageKind"
+          },
+          "url": {
+            "description": "Absolute when Core knows its public address (`PUBLIC_API_URL`), else a path on Core.",
+            "type": "string"
+          },
+          "contentType": {
+            "$ref": "#/components/schemas/CampaignImageType"
+          },
+          "byteSize": {
+            "type": "number"
+          },
+          "position": {
+            "description": "Detail pictures in the order they were added, from 0; the cover is 0.",
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "byteSize",
+          "contentType",
+          "createdAt",
+          "id",
+          "kind",
+          "position",
+          "url"
         ]
       },
       "ConsoleCredential": {
@@ -45040,6 +45481,63 @@
           "points",
           "purchaseVnd",
           "receiptPath"
+        ]
+      },
+      "MemberPortalCampaign": {
+        "description": "A promotion the shop is running now, from `GET /v1/me/programs/:membershipId/campaigns`: ACTIVE and\nwithin its dates. What a customer may see of it, never who made or approved it.",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startsAt": {
+            "type": "string"
+          },
+          "endsAt": {
+            "type": "string"
+          },
+          "multiplierBps": {
+            "description": "The extra points on a purchase it boosts, 20000 for 2x; `null` for one that only groups vouchers.",
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "coverImage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignImageDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignImageDto"
+            }
+          }
+        },
+        "required": [
+          "coverImage",
+          "description",
+          "endsAt",
+          "id",
+          "images",
+          "multiplierBps",
+          "name",
+          "startsAt"
         ]
       },
       "MemberPortalExpiring": {

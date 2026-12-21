@@ -64,6 +64,7 @@ import {
 import { ConsoleIssuanceBudgetController, PlatformIssuanceBudgetController } from './issuance-budget.controller.js';
 import { HealthController, PlatformHealthController } from './health.controller.js';
 import { PublicReceiptsController } from './public-receipts.controller.js';
+import { PublicCampaignImagesController } from './public-campaign-images.controller.js';
 import { MemberPortalController, MemberPortalSignInController } from './member-portal.controller.js';
 import { ConsoleLedgerController, PlatformLedgerController } from './console-ledger.controller.js';
 import { ConsoleAuditLogController } from './console-audit-log.controller.js';
@@ -108,6 +109,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     HealthController,
     PlatformHealthController,
     PublicReceiptsController,
+    PublicCampaignImagesController,
     MemberPortalSignInController,
     MemberPortalController,
     McpOAuthController,

@@ -62,6 +62,22 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ],
     "type": "string"
   },
+  "CampaignImageKind": {
+    "description": "A campaign's cover (`COVER`, one at most) or one of its detail pictures (`DETAIL`).",
+    "enum": [
+      "COVER",
+      "DETAIL"
+    ],
+    "type": "string"
+  },
+  "CampaignImageType": {
+    "enum": [
+      "image/jpeg",
+      "image/png",
+      "image/webp"
+    ],
+    "type": "string"
+  },
   "CampaignStatus": {
     "description": "DRAFT until an Owner activates it, which approves it. ACTIVE and PAUSED move back and forth;\nENDED (by the Owner, or automatically once `endsAt` has passed) and ARCHIVED are final.",
     "enum": [
@@ -1384,6 +1400,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "$ref": "#/components/schemas/CampaignDto",
     "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends\n  `preferAutoApply: true` gets it too, while it is live, in place of the one it names.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
+  "ConsoleCampaignsController_addImage_Body": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
+  "ConsoleCampaignsController_addImage_Response": {
+    "$ref": "#/components/schemas/CampaignDto",
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends\n  `preferAutoApply: true` gets it too, while it is live, in place of the one it names.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+  },
   "ConsoleCampaignsController_addVouchers_Body": {
     "type": "object",
     "properties": {
@@ -1448,6 +1479,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
       },
+      "coverImage": {
+        "description": "Its cover picture, or `null`.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CampaignImageDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "images": {
+        "description": "Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`).",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CampaignImageDto"
+        }
+      },
       "createdByUserId": {
         "type": [
           "null",
@@ -1478,12 +1527,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "approvedAt",
       "approvedByUserId",
       "autoApply",
+      "coverImage",
       "createdAt",
       "createdByUserId",
       "description",
       "earnBoostLive",
       "endsAt",
       "id",
+      "images",
       "multiplierBps",
       "name",
       "organizationId",
@@ -1607,6 +1658,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
       },
+      "coverImage": {
+        "description": "Its cover picture, or `null`.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CampaignImageDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "images": {
+        "description": "Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`).",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CampaignImageDto"
+        }
+      },
       "createdByUserId": {
         "type": [
           "null",
@@ -1637,12 +1706,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "approvedAt",
       "approvedByUserId",
       "autoApply",
+      "coverImage",
       "createdAt",
       "createdByUserId",
       "description",
       "earnBoostLive",
       "endsAt",
       "id",
+      "images",
       "multiplierBps",
       "name",
       "organizationId",
@@ -1694,6 +1765,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleCampaignsController_pause_Response": {
+    "$ref": "#/components/schemas/CampaignDto",
+    "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends\n  `preferAutoApply: true` gets it too, while it is live, in place of the one it names.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
+  },
+  "ConsoleCampaignsController_removeImage_Response": {
     "$ref": "#/components/schemas/CampaignDto",
     "description": "A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:\n- Earn: an earn that sends this campaign's id as `campaignId` gets `multiplierBps` on top of the\n  program's rate, while the campaign is ACTIVE and `startsAt <= now <= endsAt`. Otherwise the earn is\n  refused (422), never earned at the base rate instead. With `autoApply`, an earn that sends\n  `preferAutoApply: true` gets it too, while it is live, in place of the one it names.\n- Vouchers: a voucher created with `campaignId`, alone or in a batch, belongs to it. An existing\n  voucher can be added, moved from another campaign, or taken out (`CampaignVouchersRequest`)."
   },
@@ -1761,6 +1836,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
       },
+      "coverImage": {
+        "description": "Its cover picture, or `null`.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CampaignImageDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "images": {
+        "description": "Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`).",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CampaignImageDto"
+        }
+      },
       "createdByUserId": {
         "type": [
           "null",
@@ -1791,12 +1884,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "approvedAt",
       "approvedByUserId",
       "autoApply",
+      "coverImage",
       "createdAt",
       "createdByUserId",
       "description",
       "earnBoostLive",
       "endsAt",
       "id",
+      "images",
       "multiplierBps",
       "name",
       "organizationId",
@@ -12072,6 +12167,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "nextCursor"
     ]
   },
+  "MemberPortalController_campaigns_Response": {
+    "type": "object",
+    "properties": {
+      "campaigns": {
+        "description": "Ending soonest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberPortalCampaign"
+        }
+      }
+    },
+    "required": [
+      "campaigns"
+    ]
+  },
   "MemberPortalController_profile_Response": {
     "description": "`GET /v1/me`: the customer's own profile.",
     "type": "object",
@@ -20297,6 +20407,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
       },
+      "coverImage": {
+        "description": "Its cover picture, or `null`.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CampaignImageDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "images": {
+        "description": "Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`).",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CampaignImageDto"
+        }
+      },
       "createdByUserId": {
         "type": [
           "null",
@@ -20327,18 +20455,58 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "approvedAt",
       "approvedByUserId",
       "autoApply",
+      "coverImage",
       "createdAt",
       "createdByUserId",
       "description",
       "earnBoostLive",
       "endsAt",
       "id",
+      "images",
       "multiplierBps",
       "name",
       "organizationId",
       "startsAt",
       "status",
       "updatedAt"
+    ]
+  },
+  "CampaignImageDto": {
+    "description": "A picture of a campaign. `url` is public: anyone with it can load the picture, so a store's website\nor the member app can show it. It never changes; a new picture gets a new one.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/CampaignImageKind"
+      },
+      "url": {
+        "description": "Absolute when Core knows its public address (`PUBLIC_API_URL`), else a path on Core.",
+        "type": "string"
+      },
+      "contentType": {
+        "$ref": "#/components/schemas/CampaignImageType"
+      },
+      "byteSize": {
+        "type": "number"
+      },
+      "position": {
+        "description": "Detail pictures in the order they were added, from 0; the cover is 0.",
+        "type": "number"
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "byteSize",
+      "contentType",
+      "createdAt",
+      "id",
+      "kind",
+      "position",
+      "url"
     ]
   },
   "ConsoleCredential": {
@@ -23526,6 +23694,63 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "points",
       "purchaseVnd",
       "receiptPath"
+    ]
+  },
+  "MemberPortalCampaign": {
+    "description": "A promotion the shop is running now, from `GET /v1/me/programs/:membershipId/campaigns`: ACTIVE and\nwithin its dates. What a customer may see of it, never who made or approved it.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "description": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "startsAt": {
+        "type": "string"
+      },
+      "endsAt": {
+        "type": "string"
+      },
+      "multiplierBps": {
+        "description": "The extra points on a purchase it boosts, 20000 for 2x; `null` for one that only groups vouchers.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "coverImage": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CampaignImageDto"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "images": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/CampaignImageDto"
+        }
+      }
+    },
+    "required": [
+      "coverImage",
+      "description",
+      "endsAt",
+      "id",
+      "images",
+      "multiplierBps",
+      "name",
+      "startsAt"
     ]
   },
   "MemberPortalExpiring": {

@@ -729,6 +729,13 @@
       "when": 1797777154044,
       "tag": "0103_outbound_emails_html",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1797835674632,
+      "tag": "0104_campaign_images",
+      "breakpoints": true
     }
   ]
 }

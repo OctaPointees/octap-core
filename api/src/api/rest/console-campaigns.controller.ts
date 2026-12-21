@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Param,
@@ -9,12 +10,21 @@ import {
   Post,
   Query,
   Req,
+  UploadedFiles,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import type { CampaignDetailDto, CampaignDto, CampaignVoucherActionResponse } from '@octap/contracts';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import {
+  CAMPAIGN_IMAGE_MAX_BYTES,
+  type CampaignDetailDto,
+  type CampaignDto,
+  type CampaignVoucherActionResponse,
+} from '@octap/contracts';
 import { ConsoleCampaignsService } from '#domain/rewards/campaigns.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
+import { Multipart } from './csv-file.decorator.js';
 import type {
   ActivateVoucherBatchBodyDto,
   CampaignVouchersBodyDto,
@@ -29,7 +39,8 @@ import type {
  * or archives one. The `vouchers/activate|pause|resume|archive` routes act on every voucher of the
  * campaign, with the batch routes' rules. Every change is also open to an MCP host the user allowed
  * to make changes, once confirmed (`@McpWritable`, OCT-314), except an approved campaign's edit. See
- * `ConsoleCampaignsService`.
+ * `ConsoleCampaignsService`. Pictures (a cover and details) are added and taken off in the console
+ * only, never through an AI app, and load from `PublicCampaignImagesController`.
  */
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -206,5 +217,43 @@ export class ConsoleCampaignsController {
     @Param('campaignId', ParseUUIDPipe) campaignId: string,
   ): Promise<CampaignVoucherActionResponse> {
     return this.campaigns.archiveVouchers(req.consoleIdentity.user.id, orgId, campaignId);
+  }
+
+  /**
+   * Adds a picture: `kind` COVER replaces the cover, DETAIL adds a detail (up to 8). A JPEG, PNG or
+   * WebP of up to 5 MB. Either on a DRAFT, only the Owner once approved. 503 until the server has a
+   * bucket for them (`CAMPAIGN_IMAGES_BUCKET`).
+   */
+  @Post(':campaignId/images')
+  @Header('Cache-Control', 'no-store')
+  @UseInterceptors(
+    FileFieldsInterceptor([{ name: 'file', maxCount: 1 }], {
+      limits: { fileSize: CAMPAIGN_IMAGE_MAX_BYTES, files: 1, fields: 5 },
+    }),
+  )
+  @Multipart([
+    { name: 'file', kind: 'file', required: true, description: 'The picture: JPEG, PNG or WebP, up to 5 MB' },
+    { name: 'kind', kind: 'text', required: true, description: 'COVER (replaces the cover) or DETAIL' },
+  ])
+  addImage(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('campaignId', ParseUUIDPipe) campaignId: string,
+    @Body('kind') kind: string,
+    @UploadedFiles() files: { file?: { buffer: Buffer }[] } | undefined,
+  ): Promise<CampaignDto> {
+    return this.campaigns.addImage(req.consoleIdentity.user.id, orgId, campaignId, kind, files);
+  }
+
+  /** Takes a picture off the campaign; who may is as for adding one. */
+  @Delete(':campaignId/images/:imageId')
+  @Header('Cache-Control', 'no-store')
+  removeImage(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('campaignId', ParseUUIDPipe) campaignId: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
+  ): Promise<CampaignDto> {
+    return this.campaigns.removeImage(req.consoleIdentity.user.id, orgId, campaignId, imageId);
   }
 }

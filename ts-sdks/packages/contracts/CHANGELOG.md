@@ -10,6 +10,12 @@ that names no campaign. It boosts an earn only when the earn sends the new `pref
 its own at a time: activating, resuming, turning on `autoApply` or moving the end of one is refused
 (409) when its window would overlap another one's that is ACTIVE or PAUSED.
 
+**Breaking (core #288):** `CampaignDto` has new required fields `coverImage` (`CampaignImageDto | null`)
+and `images` (`CampaignImageDto[]`), so code that builds one must add them. New: `CampaignImageDto`,
+`CampaignImageKind`, `CampaignImageType`, `CAMPAIGN_MAX_DETAIL_IMAGES`, `CAMPAIGN_IMAGE_MAX_BYTES`,
+`CAMPAIGN_IMAGE_TYPES`, and the member portal's `MemberPortalCampaign` and
+`MemberPortalCampaignsResponse` (`GET /v1/me/programs/:membershipId/campaigns`).
+
 ## 0.7.0
 
 Many breaking changes at once, across several weeks of PRs — read every **Breaking** note below

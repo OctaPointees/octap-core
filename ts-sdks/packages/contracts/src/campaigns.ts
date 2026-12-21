@@ -10,6 +10,31 @@ export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ENDED' | 'ARCHIVED
 export const CAMPAIGN_MAX_MULTIPLIER_BPS = 100_000;
 export const CAMPAIGN_MAX_NAME_LENGTH = 160;
 export const CAMPAIGN_MAX_DESCRIPTION_LENGTH = 2000;
+/** The most detail pictures a campaign has, besides its cover. */
+export const CAMPAIGN_MAX_DETAIL_IMAGES = 8;
+/** The largest picture Core takes: 5 MB. */
+export const CAMPAIGN_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/** The picture formats Core takes, checked by their content too. */
+export const CAMPAIGN_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export type CampaignImageType = (typeof CAMPAIGN_IMAGE_TYPES)[number];
+/** A campaign's cover (`COVER`, one at most) or one of its detail pictures (`DETAIL`). */
+export type CampaignImageKind = 'COVER' | 'DETAIL';
+
+/**
+ * A picture of a campaign. `url` is public: anyone with it can load the picture, so a store's website
+ * or the member app can show it. It never changes; a new picture gets a new one.
+ */
+export interface CampaignImageDto {
+  id: string;
+  kind: CampaignImageKind;
+  /** Absolute when Core knows its public address (`PUBLIC_API_URL`), else a path on Core. */
+  url: string;
+  contentType: CampaignImageType;
+  byteSize: number;
+  /** Detail pictures in the order they were added, from 0; the cover is 0. */
+  position: number;
+  createdAt: string;
+}
 
 /**
  * A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:
@@ -38,6 +63,10 @@ export interface CampaignDto {
   autoApply: boolean;
   /** Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier. */
   earnBoostLive: boolean;
+  /** Its cover picture, or `null`. */
+  coverImage: CampaignImageDto | null;
+  /** Its detail pictures, in order (up to `CAMPAIGN_MAX_DETAIL_IMAGES`). */
+  images: CampaignImageDto[];
   createdByUserId: string | null;
   /** The Owner whose first activation approved it. */
   approvedByUserId: string | null;

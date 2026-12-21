@@ -2,13 +2,19 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, ne, sql } from 'drizzle-orm';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { withTenant } from '../rls.js';
-import { campaigns } from '../schema/campaigns.schema.js';
+import { campaignImages, campaigns } from '../schema/campaigns.schema.js';
 import { recordAudit } from './audit.repository.js';
 import { requireNotClosing } from './organization-closures.repository.js';
 import { RewardsRuleError } from './rewards.repository.js';
 import { outsideRequestContext, SYSTEM_ACTOR } from '#observability/request-context.js';
 
 export type Campaign = typeof campaigns.$inferSelect;
+export type CampaignImage = typeof campaignImages.$inferSelect;
+
+/** The most detail pictures a campaign has, besides its cover (`CAMPAIGN_MAX_DETAIL_IMAGES`). */
+const MAX_DETAIL_IMAGES = 8;
+/** The statuses whose pictures can still change: not ENDED or ARCHIVED. */
+const PICTURES_OPEN: CampaignStatus[] = ['DRAFT', 'ACTIVE', 'PAUSED'];
 export type CampaignStatus = Campaign['status'];
 /** The fields an edit may set; which ones a status allows is `EDITABLE`. */
 export type CampaignEdit = Partial<
@@ -379,6 +385,121 @@ export class CampaignsRepository {
         changes: { status: { from: current.status, to: rule.to } },
       });
       return updated;
+    });
+  }
+
+  /** The pictures of these campaigns: covers first, then details in order. */
+  async listImages(organizationId: string, campaignIds: string[], db: DrizzleDb = this.db): Promise<CampaignImage[]> {
+    if (campaignIds.length === 0) return [];
+    return withTenant(db, organizationId, (tx) =>
+      tx
+        .select()
+        .from(campaignImages)
+        .where(and(eq(campaignImages.organizationId, organizationId), inArray(campaignImages.campaignId, campaignIds)))
+        .orderBy(asc(campaignImages.campaignId), asc(campaignImages.kind), asc(campaignImages.position)),
+    );
+  }
+
+  /**
+   * Who may change a campaign's pictures, under its row lock: either on a DRAFT, only the Owner once
+   * it is approved (ACTIVE or PAUSED), and nobody once it has ENDED or is ARCHIVED.
+   */
+  private async lockForPictures(
+    tx: DrizzleDb,
+    organizationId: string,
+    campaignId: string,
+    isOwner: boolean,
+  ): Promise<Campaign> {
+    const campaign = await this.lock(tx, organizationId, campaignId, 'update');
+    if (!PICTURES_OPEN.includes(campaign.status))
+      throw new RewardsRuleError('CONFLICT', `A ${campaign.status} campaign's pictures can no longer be changed`);
+    if (OWNER_ONLY_EDIT.includes(campaign.status) && !isOwner)
+      throw new RewardsRuleError('FORBIDDEN', "Only an Owner can change an approved campaign's pictures");
+    return campaign;
+  }
+
+  /**
+   * Records a picture whose bytes the caller has already stored under `id`. A new cover replaces the
+   * old one, whose id is returned so the caller can delete its bytes; a detail goes last, up to
+   * `MAX_DETAIL_IMAGES`. Audited as `campaign.image_added`.
+   */
+  async addImage(
+    organizationId: string,
+    campaignId: string,
+    image: Pick<CampaignImage, 'id' | 'kind' | 'contentType' | 'byteSize'>,
+    who: { userId: string; isOwner: boolean },
+    db: DrizzleDb = this.db,
+  ): Promise<{ image: CampaignImage; replacedId: string | null }> {
+    return withTenant(db, organizationId, async (tx) => {
+      await this.lockForPictures(tx, organizationId, campaignId, who.isOwner);
+      const current = await tx
+        .select({ id: campaignImages.id, kind: campaignImages.kind, position: campaignImages.position })
+        .from(campaignImages)
+        .where(and(eq(campaignImages.organizationId, organizationId), eq(campaignImages.campaignId, campaignId)));
+      let replacedId: string | null = null;
+      let position = 0;
+      if (image.kind === 'COVER') {
+        replacedId = current.find((row) => row.kind === 'COVER')?.id ?? null;
+        if (replacedId) await tx.delete(campaignImages).where(eq(campaignImages.id, replacedId));
+      } else {
+        const details = current.filter((row) => row.kind === 'DETAIL');
+        if (details.length >= MAX_DETAIL_IMAGES)
+          throw new RewardsRuleError(
+            'CONFLICT',
+            `A campaign has at most ${MAX_DETAIL_IMAGES} detail pictures: remove one to add another`,
+          );
+        position = details.reduce((last, row) => Math.max(last, row.position + 1), 0);
+      }
+      const [added] = await tx
+        .insert(campaignImages)
+        .values({ ...image, organizationId, campaignId, position, createdByUserId: who.userId })
+        .returning();
+      await recordAudit(tx, {
+        organizationId,
+        action: 'campaign.image_added',
+        targetType: 'campaign',
+        targetId: campaignId,
+        changes: {
+          imageId: added.id,
+          kind: added.kind,
+          contentType: added.contentType,
+          byteSize: added.byteSize,
+          ...(replacedId ? { replacedImageId: replacedId } : {}),
+        },
+      });
+      return { image: added, replacedId };
+    });
+  }
+
+  /** Takes a picture off the campaign, audited as `campaign.image_removed`; the caller deletes its bytes. */
+  async removeImage(
+    organizationId: string,
+    campaignId: string,
+    imageId: string,
+    who: { isOwner: boolean },
+    db: DrizzleDb = this.db,
+  ): Promise<CampaignImage> {
+    return withTenant(db, organizationId, async (tx) => {
+      await this.lockForPictures(tx, organizationId, campaignId, who.isOwner);
+      const [removed] = await tx
+        .delete(campaignImages)
+        .where(
+          and(
+            eq(campaignImages.organizationId, organizationId),
+            eq(campaignImages.campaignId, campaignId),
+            eq(campaignImages.id, imageId),
+          ),
+        )
+        .returning();
+      if (!removed) throw new RewardsRuleError('NOT_FOUND', 'Picture not found');
+      await recordAudit(tx, {
+        organizationId,
+        action: 'campaign.image_removed',
+        targetType: 'campaign',
+        targetId: campaignId,
+        changes: { imageId, kind: removed.kind },
+      });
+      return removed;
     });
   }
 

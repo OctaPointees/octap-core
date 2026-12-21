@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import type {
   MemberPortalActivityResponse,
+  MemberPortalCampaignsResponse,
   MemberPortalMarketing,
   MemberPortalPhoneSharing,
   MemberPortalProfile,
@@ -102,6 +103,16 @@ export class MemberPortalController {
     @Query('limit') limit: unknown,
   ): Promise<MemberPortalActivityResponse> {
     return this.portal.activity(req.memberPortal!.endUserId, membershipId, { before, limit });
+  }
+
+  /** The shop's promotions running now, with their pictures. */
+  @Get('programs/:membershipId/campaigns')
+  @Header('Cache-Control', 'no-store')
+  campaigns(
+    @Req() req: MemberPortalRequest,
+    @Param('membershipId') membershipId: string,
+  ): Promise<MemberPortalCampaignsResponse> {
+    return this.portal.campaigns(req.memberPortal!.endUserId, membershipId);
   }
 
   @Get('vouchers')

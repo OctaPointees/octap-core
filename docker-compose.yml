@@ -30,8 +30,8 @@ services:
       timeout: 5s
       retries: 10
 
-  # Background CSV exports (OCT-402) and identity files (eKYC photos, certificates), local only: an
-  # S3-compatible store standing in for both buckets.
+  # Background CSV exports (OCT-402), identity files (eKYC photos, certificates) and campaign pictures,
+  # local only: an S3-compatible store standing in for the three buckets.
   # Not started by a bare `docker compose up -d`; run `docker compose up -d minio minio-setup`.
   # The login below is MinIO's local one, nothing real (.env.example).
   minio:
@@ -66,7 +66,9 @@ services:
       mc ilm rule add --expire-days 1 local/octap-local-exports &&
       mc mb --ignore-existing local/octap-local-identity-files &&
       mc anonymous set none local/octap-local-identity-files &&
-      mc ilm rule add --prefix evidence/ --expire-days 31 local/octap-local-identity-files || true"
+      mc ilm rule add --prefix evidence/ --expire-days 31 local/octap-local-identity-files &&
+      mc mb --ignore-existing local/octap-local-campaign-images &&
+      mc anonymous set none local/octap-local-campaign-images || true"
 
 volumes:
   octap-postgres-data:
