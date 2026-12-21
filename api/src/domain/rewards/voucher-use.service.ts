@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import type {
   CancelVoucherUseRequest,
   CancelVoucherUseResponse,
+  CancelledBy,
   FinalizeVoucherUseRequest,
   PrepareVoucherUseRequest,
   PrepareVoucherUseResponse,
@@ -173,13 +174,17 @@ export class VoucherUseService {
    * The business cancels a prepared use the customer hasn't signed (role gaps): its vouchers are free
    * at once. Its sponsored bytes are forgotten after the cancel commits.
    */
-  async cancel(organizationId: string, request: CancelVoucherUseRequest): Promise<CancelVoucherUseResponse> {
+  async cancel(
+    organizationId: string,
+    request: CancelVoucherUseRequest,
+    by: CancelledBy = 'BUSINESS',
+  ): Promise<CancelVoucherUseResponse> {
     if (typeof request?.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(request.idempotencyKey))
       throw new BadRequestException(
         'idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens',
       );
     await this.rewardsRepo
-      .cancelVoucherUse({ organizationId, idempotencyKey: request.idempotencyKey })
+      .cancelVoucherUse({ organizationId, idempotencyKey: request.idempotencyKey, by })
       .catch(mapHoldCancelError);
     const digest = await this.redis.get(useIdemKey(organizationId, request.idempotencyKey));
     if (digest) await this.redis.del(useKey(digest));

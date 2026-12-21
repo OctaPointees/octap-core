@@ -20,6 +20,8 @@ export interface SignerFrameConfig {
   /** This organization's websites, exactly as the browser reports `event.origin`. */
   allowedOrigins: string[];
   approvePath: string;
+  /** Where Cancel in the box tells Core, so what was held goes back at once. */
+  declinePath: string;
 }
 
 interface StoredKey {
@@ -453,6 +455,19 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
     return { signingDigest: body.signingDigest, summary: body.summary };
   }
 
+  /** Tells Core the customer cancelled each transaction in the box, all at once. Never throws. */
+  function declineAll(transactions: string[]): void {
+    for (const transactionBytes of transactions)
+      env
+        .fetch(config.declinePath, {
+          method: 'POST',
+          credentials: 'omit',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ organizationId: config.organizationId, transactionBytes }),
+        })
+        .catch(() => undefined);
+  }
+
   /** The key's signature over one digest Core gave, in Sui's serialized form. */
   async function signDigest(entry: StoredKey, signingDigest: string): Promise<string> {
     // A deliberate departure from trust.md T-L3 point 1: the frame signs Core's `signingDigest` as
@@ -534,7 +549,13 @@ export function signerFrame(config: SignerFrameConfig, env: SignerFrameEnv): voi
       questions.delete(request.id);
     }
     if (question.cancelled) return cancelled;
-    if (!confirmed) return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
+    if (!confirmed) {
+      // The customer's own Cancel: what was held goes back now, not 30 minutes later. Sent, not
+      // awaited: the page learns of the Cancel at once, and an unreachable Core changes nothing (the
+      // hold still goes back by itself).
+      declineAll(transactions);
+      return { error: 'declined', message: 'You cancelled. Nothing was signed.' };
+    }
     const signatures: string[] = [];
     for (const approval of approvals) signatures.push(await signDigest(entry!, approval.signingDigest));
     return { signatures };

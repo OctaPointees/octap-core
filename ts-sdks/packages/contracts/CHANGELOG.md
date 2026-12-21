@@ -2,13 +2,18 @@
 
 ## 0.9.0
 
-Role gaps (#297) and the trace timeline (#298). Widens the `^0.8.0` ranges in sdk, verify and api to `^0.9.0`.
+Role gaps (#297), the trace timeline (#298) and the customer's Cancel (#299). Widens the `^0.8.0` ranges in sdk, verify and api to `^0.9.0`.
 
 **A trace write's timeline (#298).** `TraceWrite.timeline` (new `TraceMoment`, `TraceMomentKind`) lists
 what happened to a write and when, oldest first: `HELD` or `ACCEPTED`, `ASKED` (OctaP's box asked to
 show it to the customer), `SIGNED` or `SENT`, then `CONFIRMED`, `RELEASED`, `CANCELLED` or
 `FAILED`. A write from before these times were kept lists fewer moments. Breaking for code that
 builds a `TraceWrite` (a new required field); additive for readers.
+
+**The customer's Cancel (#299).** Cancel in OctaP's confirmation box now gives back what was held
+at once (`POST /v1/identity/signer/decline`, new `SignerDecline`), as a `CANCELLED` redemption.
+New `CancelledBy` (`BUSINESS` | `CUSTOMER`): `CreditsRedemptionFailedEventData.cancelledBy` and
+`TraceMoment.by` (both optional) say who cancelled it. Additive.
 
 ### Added
 

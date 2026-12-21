@@ -1,7 +1,20 @@
-import { Body, Controller, Get, Header, HttpCode, Post, Query, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  NotFoundException,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
-import type { SignerApproval } from '@octap/contracts';
+import type { SignerApproval, SignerDecline } from '@octap/contracts';
+import { PosRedemptionService } from '#domain/credits/pos-redemption.service.js';
 import { SignerService } from '#domain/identity/signer.service.js';
+import { VoucherUseService } from '#domain/rewards/voucher-use.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { PublicRateLimitGuard } from '#infra/auth/public-rate-limit.guard.js';
 import { renderSignerFramePage, signerFramePolicy } from './signer-frame.page.js';
@@ -12,6 +25,7 @@ interface PageResponse {
 }
 
 const APPROVE_PATH = '/v1/identity/signer/approve';
+const DECLINE_PATH = '/v1/identity/signer/decline';
 
 /**
  * The Core-hosted signing frame (trust.md §9.3). `@Public()`: the browser SDK embeds the page in a
@@ -21,7 +35,11 @@ const APPROVE_PATH = '/v1/identity/signer/approve';
 @UseGuards(PublicRateLimitGuard)
 @Controller('v1/identity/signer')
 export class SignerController {
-  constructor(private readonly signer: SignerService) {}
+  constructor(
+    private readonly signer: SignerService,
+    private readonly redemptions: PosRedemptionService,
+    private readonly voucherUses: VoucherUseService,
+  ) {}
 
   /** The frame. Only the organization's own websites may embed it; for anyone else, nobody may. */
   @Get()
@@ -44,6 +62,7 @@ export class SignerController {
       organizationId: organizationId as string,
       allowedOrigins: origins,
       approvePath: APPROVE_PATH,
+      declinePath: DECLINE_PATH,
     });
   }
 
@@ -54,5 +73,25 @@ export class SignerController {
     @Body() body: { organizationId?: unknown; transactionBytes?: unknown; origin?: unknown } | undefined,
   ): Promise<SignerApproval> {
     return this.signer.approve(body?.organizationId, body?.transactionBytes, body?.origin);
+  }
+
+  /**
+   * The customer pressed Cancel in OctaP's box: what was held for the transaction goes back at once,
+   * through the same cancel the store's API uses (`CANCELLED`, by the customer). A 409 when it was
+   * already signed, the same answer again when it was already cancelled, a 404 for bytes Core didn't
+   * prepare for this organization. The domain finds the hold; this layer calls the cancel, which the
+   * identity module can't reach (credits and rewards depend on it).
+   */
+  @Post('decline')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async decline(
+    @Body() body: { organizationId?: unknown; transactionBytes?: unknown } | undefined,
+  ): Promise<SignerDecline> {
+    const hold = await this.signer.declined(body?.organizationId, body?.transactionBytes);
+    if (!hold) throw new NotFoundException('There is nothing waiting for the customer here.');
+    if (hold.kind === 'REDEMPTION') await this.redemptions.cancel(hold.organizationId, hold.transactionId, 'CUSTOMER');
+    else await this.voucherUses.cancel(hold.organizationId, { idempotencyKey: hold.idempotencyKey }, 'CUSTOMER');
+    return { status: 'CANCELLED' };
   }
 }

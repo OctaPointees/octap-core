@@ -187,6 +187,18 @@ export interface SignInOriginsDto {
   origins: string[];
 }
 
+/** Who cancelled a hold before the customer signed it. */
+export type CancelledBy = 'BUSINESS' | 'CUSTOMER';
+
+/**
+ * `POST /v1/identity/signer/decline`: the customer pressed Cancel in OctaP's box. What was held for
+ * the transaction (points, or the vouchers of a use) is given back at once. Answered only for bytes
+ * Core prepared for this organization that still wait for the customer; anything else is a 404.
+ */
+export interface SignerDecline {
+  status: 'CANCELLED';
+}
+
 /**
  * `POST /v1/identity/signer/approve`: Core's yes to the signing frame. Given only for a transaction
  * Core built and sponsored for this organization that still waits for the customer's signature.

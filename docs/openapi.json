@@ -92,6 +92,53 @@
         }
       }
     },
+    "/v1/identity/signer/decline": {
+      "post": {
+        "operationId": "SignerController_decline",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignerController_decline_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Signer"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignerController_decline_Body"
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_check",
@@ -42369,6 +42416,26 @@
           "summary"
         ]
       },
+      "SignerController_decline_Body": {
+        "type": "object",
+        "properties": {
+          "organizationId": {},
+          "transactionBytes": {}
+        }
+      },
+      "SignerController_decline_Response": {
+        "description": "`POST /v1/identity/signer/decline`: the customer pressed Cancel in OctaP's box. What was held for\nthe transaction (points, or the vouchers of a use) is given back at once. Answered only for bytes\nCore prepared for this organization that still wait for the customer; anything else is a 404.",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "CANCELLED"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "SignerController_page_Query": {
         "type": "object",
         "properties": {
@@ -52126,6 +52193,14 @@
             "$ref": "#/components/schemas/TraceMomentKind"
           },
           "at": {
+            "type": "string"
+          },
+          "by": {
+            "description": "On `CANCELLED`: who cancelled it, when OctaP knows.",
+            "enum": [
+              "BUSINESS",
+              "CUSTOMER"
+            ],
             "type": "string"
           }
         },

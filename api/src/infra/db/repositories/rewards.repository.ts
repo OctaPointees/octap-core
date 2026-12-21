@@ -5,6 +5,7 @@ import {
   DEFAULT_VOUCHER_REFUND_POLICY,
   VOUCHER_MIN_USE_WINDOW_MS,
   voucherUseDeadline,
+  type CancelledBy,
   type ClaimVoucherResponse,
   type CreateVoucherRequest,
   type VoucherApprovalSnapshot,
@@ -36,6 +37,8 @@ import { classifyEndCopies, endRefusal } from './voucher-end.js';
 import { deadlineBeforeClosing } from './organization-closures.repository.js';
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
+  CANCELLED_BY,
+  cancelledByOf,
   HoldCancelError,
   VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
   insufficientPoints,
@@ -61,10 +64,6 @@ import { hasRequestActor, outsideRequestContext } from '#observability/request-c
 export const VOUCHER_EXPIRY_BATCH_SIZE = 500;
 
 type Voucher = typeof vouchers.$inferSelect;
-
-/** The note on a voucher use the business cancelled (role gaps): how a repeated cancel recognises it. */
-/** The error a cancelled voucher use's command keeps: the trace's timeline tells it from a release. */
-export const VOUCHER_USE_CANCELLED = 'Cancelled by the business before the customer signed';
 
 /** Inside the minimum use window the contract refuses to claim or grant, so this refuses first. */
 const expiresTooSoon = (voucher: Pick<Voucher, 'expiresAt'>): boolean =>
@@ -1503,7 +1502,7 @@ export class RewardsRepository {
    * refused before anything is sent (`recordSubmitDigestForCommand` needs it open). Returns the
    * command, or throws `HoldCancelError`.
    */
-  async cancelVoucherUse(params: { organizationId: string; idempotencyKey: string }) {
+  async cancelVoucherUse(params: { organizationId: string; idempotencyKey: string; by?: CancelledBy }) {
     return withTenant(this.db, params.organizationId, async (tx) => {
       const [command] = await tx
         .select()
@@ -1517,7 +1516,8 @@ export class RewardsRepository {
         )
         .for('update');
       if (!command) throw new HoldCancelError('NOT_FOUND');
-      if (command.status === 'FAILED' && command.errorMessage === VOUCHER_USE_CANCELLED)
+      // Cancelled already, by either side: the same answer.
+      if (command.status === 'FAILED' && cancelledByOf(command.errorMessage))
         return { operation: command, replayed: true };
       if (command.suiTxDigest && command.status !== 'FAILED') throw new HoldCancelError('SIGNED');
       if (command.status !== 'PENDING') throw new HoldCancelError('SETTLED', command.status);
@@ -1528,7 +1528,7 @@ export class RewardsRepository {
       });
       const [cancelled] = await tx
         .update(operations)
-        .set({ status: 'FAILED', errorMessage: VOUCHER_USE_CANCELLED, updatedAt: new Date() })
+        .set({ status: 'FAILED', errorMessage: CANCELLED_BY[params.by ?? 'BUSINESS'], updatedAt: new Date() })
         .where(eq(operations.id, command.id))
         .returning();
       return { operation: cancelled, replayed: false };
