@@ -89,9 +89,14 @@ describe('email delivery: codes in the request, invitations through the queue', 
     it('emails the code within the request, and lists a copy on the test-message page off mainnet', async () => {
       await sendCode().expect(201);
       expect(smtp.sent).toHaveLength(1);
-      expect(smtp.sent[0]).toMatchObject({ to: 'person@example.com', subject: 'Your OctaP verification code' });
+      // No Accept-Language: Vietnamese, the default.
+      expect(smtp.sent[0]).toMatchObject({ to: 'person@example.com' });
       const code = /\b(\d{6})\b/.exec(smtp.sent[0].text)?.[1];
       expect(code).toBeDefined();
+      // The code leads the subject, for Gmail's "Copy code".
+      expect(smtp.sent[0].subject).toBe(`${code} - Mã xác minh thử nghiệm OctaP`);
+      expect(smtp.sent[0].html).toContain(`<span>${code!.slice(0, 3)}</span>`);
+      expect(smtp.sent[0].inlineImages?.map((image) => image.cid)).toEqual(['octap-logo']);
       const listed = await ctx
         .http()
         .get('/v1/platform/test-messages')
@@ -101,6 +106,12 @@ describe('email delivery: codes in the request, invitations through the queue', 
         expect.objectContaining({ channel: 'EMAIL', destination: 'person@example.com', code, emailed: true }),
       ]);
       expect((await verify(code!)).body).toEqual({ valid: true });
+    });
+
+    it("writes the email in the reader's language", async () => {
+      await sendCode().set('Accept-Language', 'en-GB,en;q=0.9').expect(201);
+      expect(smtp.sent[0].subject).toMatch(/^\d{6} - OctaP test verification code$/);
+      expect(smtp.sent[0].html).toContain('<html lang="en">');
     });
 
     it('drops a code it could not send and gives the limits back, so asking again works at once', async () => {
@@ -170,10 +181,19 @@ describe('email delivery: codes in the request, invitations through the queue', 
       expect(smtp.sent).toHaveLength(1);
       const [email] = smtp.sent;
       expect(email.to).toBe('developer@example.com');
-      expect(email.subject).toBe('owner invited you to Thread & Co on OctaP');
+      // No Accept-Language from the inviter: Vietnamese, the default.
+      expect(email.subject).toBe('owner mời bạn tham gia Thread & Co trên OctaP');
       expect(email.text).toContain(`https://business.example/?invitation=${created.token}`);
+      expect(email.html).toContain(`href="https://business.example/?invitation=${created.token}"`);
+      expect(email.inlineImages?.map((image) => image.cid)).toEqual(['octap-logo']);
       const [row] = await queued();
-      expect(row).toMatchObject({ status: 'SENT', sealedText: null, attempts: 1, invitationId: created.id });
+      expect(row).toMatchObject({
+        status: 'SENT',
+        sealedText: null,
+        sealedHtml: null,
+        attempts: 1,
+        invitationId: created.id,
+      });
       expect((await list(orgId))[0].emailDelivery).toBe('SENT');
       await ctx
         .http()

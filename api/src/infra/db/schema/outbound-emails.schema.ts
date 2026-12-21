@@ -11,7 +11,7 @@ export const outboundEmailStatusEnum = pgEnum('outbound_email_status', ['PENDING
  * transaction as what it is about and tries it at once; the worker (`OutboundEmailWorker`) sends
  * what is still due, with growing waits, until `FAILED`. The text can hold a one-time link, so it is
  * kept encrypted (`OUTBOUND_EMAIL_KEY`, AES-256-GCM, the row id as AAD) and cleared once sent or
- * given up. Platform-wide: RLS on with no policy.
+ * given up, and so is its HTML when it has one (an invitation). Platform-wide: RLS on with no policy.
  */
 export const outboundEmails = pgTable(
   'outbound_emails',
@@ -24,6 +24,8 @@ export const outboundEmails = pgTable(
     subject: text('subject').notNull(),
     /** base64 of iv (12) + tag (16) + the encrypted text; null once sent or given up. */
     sealedText: text('sealed_text'),
+    /** The HTML part, sealed the same way (its own AAD); null for a text-only email, and once done. */
+    sealedHtml: text('sealed_html'),
     status: outboundEmailStatusEnum('status').default('PENDING').notNull(),
     attempts: integer('attempts').default(0).notNull(),
     nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow().notNull(),

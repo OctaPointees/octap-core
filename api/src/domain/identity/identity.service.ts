@@ -34,6 +34,7 @@ import { readCustomerToken, signCustomerToken } from './customer-token.js';
 import { canonicalOrigin } from './sign-in-origins.js';
 import { shortLivedNonce } from './session-key-life.js';
 import { customerPhoneNumber, phoneTaken, phoneTarget, requireConsent, wrongCode } from './customer-phone.js';
+import type { Locale } from '#domain/messages/locale.js';
 
 const organizationNotActive = () => new ConflictException('This organization is not accepting members');
 const customerNotActive = () => new ForbiddenException('This customer account is not active');
@@ -282,6 +283,7 @@ export class IdentityService {
       marketingZalo?: unknown;
       maritalStatus?: unknown;
     },
+    locale: Locale,
     ip?: string,
   ): Promise<SentPhoneCode> {
     const { pending, ttl } = await this.phoneStep(requestId, 'VERIFY');
@@ -292,7 +294,12 @@ export class IdentityService {
     const profile = customerProfile(body, (organization?.signInProfileFields ?? []) as SignInProfileField[]);
     requireConsent(body.consent);
     const now = new Date();
-    const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: pending.endUserId, ip }, now);
+    const issued = await this.codes.issue(
+      phoneTarget(phoneNumber),
+      { template: 'otp.phone_verify.sign_in', locale, organizationName: organization?.name ?? '' },
+      { id: pending.endUserId, ip },
+      now,
+    );
     await this.savePhoneStep(
       requestId as string,
       { ...pending, phoneNumber, consentAt: now.toISOString(), displayName, profile },

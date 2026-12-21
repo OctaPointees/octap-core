@@ -15,6 +15,7 @@ export interface NewOutboundEmail {
   toAddress: string;
   subject: string;
   sealedText: string;
+  sealedHtml?: string | null;
 }
 
 /**
@@ -86,7 +87,15 @@ export class OutboundEmailsRepository {
   async markSent(id: string, now: Date): Promise<void> {
     await this.db
       .update(outboundEmails)
-      .set({ status: 'SENT', sealedText: null, sentAt: now, lastError: null, toAddress: maskedAddress, updatedAt: now })
+      .set({
+        status: 'SENT',
+        sealedText: null,
+        sealedHtml: null,
+        sentAt: now,
+        lastError: null,
+        toAddress: maskedAddress,
+        updatedAt: now,
+      })
       .where(eq(outboundEmails.id, id));
   }
 
@@ -102,7 +111,7 @@ export class OutboundEmailsRepository {
         status,
         lastError: error.slice(0, 500),
         updatedAt: now,
-        ...(retryAt ? { nextAttemptAt: retryAt } : { sealedText: null, toAddress: maskedAddress }),
+        ...(retryAt ? { nextAttemptAt: retryAt } : { sealedText: null, sealedHtml: null, toAddress: maskedAddress }),
       })
       .where(eq(outboundEmails.id, id));
     return status;

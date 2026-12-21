@@ -18,6 +18,7 @@ import {
 } from '#infra/db/repositories/one-time-codes.repository.js';
 import { normalizeDestination, parseChannel } from './destination.js';
 import { OneTimeCodesService, oneTimeCodeDelivery } from './one-time-codes.service.js';
+import type { Locale } from '#domain/messages/locale.js';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -54,10 +55,14 @@ export class TestMessagesService {
   }
 
   /** Sends a `TEST` code to a destination, under the same limits as any code. */
-  async send(body: unknown, systemUserId: string, ip?: string): Promise<SentTestCode> {
+  async send(body: unknown, systemUserId: string, locale: Locale, ip?: string): Promise<SentTestCode> {
     requireMock();
     const { channel, destination } = parseTarget(body, ['channel', 'destination']);
-    const issued = await this.codes.issue({ channel, destination, purpose: 'TEST' }, { id: systemUserId, ip });
+    const issued = await this.codes.issue(
+      { channel, destination, purpose: 'TEST' },
+      { template: 'otp.test', locale },
+      { id: systemUserId, ip },
+    );
     return {
       id: issued.id,
       channel,

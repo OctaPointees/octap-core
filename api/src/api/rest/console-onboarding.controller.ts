@@ -37,6 +37,7 @@ import type {
 import { IdentityAccessService } from '#domain/identity/identity-access.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsolePhoneService } from '#domain/identity/console-phone.service.js';
+import { localeFrom } from '#domain/messages/locale.js';
 import { ConsoleOrganizationsService } from '#domain/identity/console-organizations.service.js';
 import { OnboardingMonitorService } from '#domain/identity/onboarding-monitor.service.js';
 import {
@@ -143,7 +144,12 @@ export class ConsoleOnboardingController {
     @Body() body: ConsolePhoneCodeBodyDto,
     @Ip() ip: string,
   ): Promise<SentPhoneCode> {
-    return this.phone.send(request.consoleIdentity.user.id, body ?? {}, ip);
+    return this.phone.send(
+      request.consoleIdentity.user.id,
+      body ?? {},
+      localeFrom(request.headers['accept-language']),
+      ip,
+    );
   }
 
   /** The code: the number becomes the user's verified one. 409 when another account has it. */

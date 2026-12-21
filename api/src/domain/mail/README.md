@@ -18,7 +18,9 @@ Two ways to send, by how long the email may wait:
   the transaction of what it is about, so an invitation never exists without its email, or the
   other way round.
 - The text is sealed with AES-256-GCM under `OUTBOUND_EMAIL_KEY`, the row id as AAD, because an
-  invitation's text holds its one-time link. It is cleared once sent or given up. `lastError` keeps
+  invitation's text holds its one-time link; its HTML, when it has one, is sealed the same way under
+  its own AAD (`<id>:html`) and sent with OctaP's logo inside it (`domain/messages`). Both are
+  cleared once sent or given up. `lastError` keeps
   the SMTP server's answer, never the text.
 - A row is claimed (`SENDING`, one more attempt) before it is sent, so the API's immediate try and
   the worker never both send it. A claim older than 5 minutes belongs to a process that died mid-send

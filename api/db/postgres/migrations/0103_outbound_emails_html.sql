@@ -1,0 +1,1 @@
+ALTER TABLE "outbound_emails" ADD COLUMN "sealed_html" text;

@@ -335,6 +335,11 @@ describe('the phone step of a customer new to the business (OCT-280)', () => {
     const sent = await sendPhone(requestId, '0912 345 678').expect(200);
     expect(sent.body).toEqual({ phoneNumber: PHONE, expiresAt: expect.any(String), resendAfter: expect.any(String) });
     const code = (await lastCode())!;
+    // The sign-in template, naming the business as one GSM-7 SMS can carry it ("Bean <Shop>").
+    const [message] = await ctx.db.select({ body: schema.testMessages.body }).from(schema.testMessages);
+    expect(message!.body).toBe(
+      `OctaP: Ma xac minh so dien thoai de tham gia Bean Shop la ${code}. Het han sau 5 phut. Khong chia se ma nay voi bat ky ai.`,
+    );
     const wrong = code === '000000' ? '111111' : '000000';
     expect((await verifyPhone(requestId, wrong).expect(400)).body.message).toMatch(/wrong or has expired/);
     expect(await memberships()).toEqual([]);

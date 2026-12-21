@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
+import { LOGO_IMAGE } from '#domain/messages/logo.js';
 import { requireEnv } from '#infra/clients/require-env.js';
 import { Mailer, MailError, mailConfigured, smtpReason, type Email } from '#infra/clients/mail/mailer.js';
 import {
@@ -39,10 +40,20 @@ export class OutboundEmailsService {
     private readonly mailer: Mailer,
   ) {}
 
-  /** A queue row for `email`, ready to insert in the caller's transaction (`queueEmail`). */
+  /**
+   * A queue row for `email`, ready to insert in the caller's transaction (`queueEmail`). Its HTML is
+   * sealed too; its inline images aren't kept: an HTML email is sent with OctaP's logo, the only one.
+   */
   compose(email: Email, about: Pick<NewOutboundEmail, 'organizationId' | 'invitationId'>): NewOutboundEmail {
     const id = randomUUID();
-    return { id, ...about, toAddress: email.to, subject: email.subject, sealedText: seal(id, email.text) };
+    return {
+      id,
+      ...about,
+      toAddress: email.to,
+      subject: email.subject,
+      sealedText: seal(id, email.text),
+      sealedHtml: email.html ? seal(htmlAad(id), email.html) : null,
+    };
   }
 
   /**
@@ -78,7 +89,11 @@ export class OutboundEmailsService {
     try {
       if (!row.sealedText) throw new MailError('nothing to send');
       const text = open(row.id, row.sealedText);
-      await this.mailer.send({ to: row.toAddress, subject: row.subject, text }, SEND_TIMEOUT_MS);
+      const html = row.sealedHtml ? open(htmlAad(row.id), row.sealedHtml) : undefined;
+      await this.mailer.send(
+        { to: row.toAddress, subject: row.subject, text, ...(html ? { html, inlineImages: [LOGO_IMAGE] } : {}) },
+        SEND_TIMEOUT_MS,
+      );
       await this.emails.markSent(row.id, new Date());
       return 'SENT';
     } catch (error) {
@@ -100,6 +115,9 @@ export class OutboundEmailsService {
 function key(): Buffer {
   return Buffer.from(requireEnv('OUTBOUND_EMAIL_KEY', KEY_FEATURE), 'base64');
 }
+
+/** The HTML part's AAD: its own, so a row's text and HTML can't be swapped either. */
+const htmlAad = (id: string) => `${id}:html`;
 
 /** AES-256-GCM with the row id as AAD, so one row's text can't be moved to another. */
 export function seal(id: string, text: string): string {

@@ -13,6 +13,7 @@ import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { requireEnv } from '#infra/clients/require-env.js';
 import { Mailer, MailError, mailConfigured } from '#infra/clients/mail/mailer.js';
 import { OneTimeCodesRepository } from '#infra/db/repositories/one-time-codes.repository.js';
+import { renderOtpMessage, requireOtpChannel, type OtpMessage } from '#domain/messages/otp-messages.js';
 
 /**
  * How codes reach people. `mock`: kept as test messages, never sent. `smtp`: email codes are
@@ -84,7 +85,16 @@ export class OneTimeCodesService {
     private readonly mailer: Mailer,
   ) {}
 
-  async issue(target: CodeTarget, requester: CodeRequester = {}, now = new Date()): Promise<IssuedCode> {
+  /**
+   * Sends a new code for `target`, in the words of `message` (`domain/messages`): one template per
+   * flow, in the reader's language. Throws when the template isn't written for the target's channel.
+   */
+  async issue(
+    target: CodeTarget,
+    message: OtpMessage,
+    requester: CodeRequester = {},
+    now = new Date(),
+  ): Promise<IssuedCode> {
     const delivery = oneTimeCodeDelivery();
     if (delivery === 'off')
       throw new ServiceUnavailableException('One-time codes are not set up here (OTP_DELIVERY, OTP_CODE_KEY)');
@@ -93,9 +103,12 @@ export class OneTimeCodesService {
     if (delivery === 'smtp' && target.channel === 'SMS' && mainnet)
       throw new ServiceUnavailableException('Codes by SMS are not set up here');
     const key = codeKey();
+    // A template that doesn't fit the channel fails before any limit is spent.
+    requireOtpChannel(message.template, target.channel);
     const taken = await this.limit(target, requester);
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    const body = messageBody(target.channel, code);
+    const rendered = renderOtpMessage(target.channel, message, code, now);
+    const body = rendered.text;
     const stored = { channel: target.channel, destination: target.destination, purpose: target.purpose };
     const row = await this.codes.issue(
       { ...stored, codeHash: hashCode(key, target, code), expiresAt: new Date(now.getTime() + ONE_TIME_CODE_TTL_MS) },
@@ -106,7 +119,13 @@ export class OneTimeCodesService {
     if (emailed) {
       try {
         await this.mailer.send(
-          { to: target.destination, subject: 'Your OctaP verification code', text: body },
+          {
+            to: target.destination,
+            subject: rendered.email!.subject,
+            text: body,
+            html: rendered.email!.html,
+            inlineImages: rendered.email!.inlineImages,
+          },
           EMAIL_TIMEOUT_MS,
         );
       } catch (error) {
@@ -205,12 +224,6 @@ function hashCode(key: Buffer, target: CodeTarget, code: string): string {
         (target.scope === undefined ? '' : `\n${target.scope}`),
     )
     .digest('hex');
-}
-
-function messageBody(channel: OneTimeCodeChannel, code: string): string {
-  return channel === 'SMS'
-    ? `OctaP: ${code} is your verification code. It expires in 5 minutes. Never share it.`
-    : `Your OctaP verification code is ${code}. It expires in 5 minutes. If you didn't ask for it, ignore this email.`;
 }
 
 /** The resend wait and the counters one code took, to give back if it can't be sent. */

@@ -8,6 +8,7 @@ import {
 import type { CustomerPhone, SentPhoneCode } from '@octap/contracts';
 import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
 import { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
+import type { Locale } from '#domain/messages/locale.js';
 import { readCustomerToken } from './customer-token.js';
 import { customerPhoneNumber, phoneTaken, phoneTarget, requireConsent, wrongCode } from './customer-phone.js';
 
@@ -30,13 +31,19 @@ export class CustomerPhoneService {
    */
   async send(
     body: { customerToken?: unknown; phoneNumber?: unknown; consent?: unknown },
+    locale: Locale,
     ip?: string,
   ): Promise<SentPhoneCode> {
-    const { customer, member } = await this.member(body.customerToken);
+    const { customer, member, organizationId } = await this.member(body.customerToken);
     const phoneNumber = customerPhoneNumber(body.phoneNumber);
     requireConsent(body.consent);
     if (phoneNumber === member.phoneNumber) throw new BadRequestException('This is already your phone number.');
-    const issued = await this.codes.issue(phoneTarget(phoneNumber), { id: customer.id, ip });
+    const organization = await this.repo.findSignInOrganization(organizationId);
+    const issued = await this.codes.issue(
+      phoneTarget(phoneNumber),
+      { template: 'otp.phone_verify.change', locale, organizationName: organization?.name ?? '' },
+      { id: customer.id, ip },
+    );
     return {
       phoneNumber,
       expiresAt: issued.expiresAt.toISOString(),

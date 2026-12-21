@@ -20,6 +20,7 @@ function row(parts: Partial<OutboundEmailRow> = {}): OutboundEmailRow {
     toAddress: 'person@example.com',
     subject: 'Hello',
     sealedText: seal('00000000-0000-4000-8000-000000000001', 'Body'),
+    sealedHtml: null,
     status: 'SENDING',
     attempts: 1,
     nextAttemptAt: new Date(),
@@ -68,6 +69,33 @@ describe('outbound emails', () => {
     );
     expect(composed).toMatchObject({ organizationId: 'org', invitationId: 'inv', toAddress: 'person@example.com' });
     expect(open(composed.id, composed.sealedText)).toBe('Body');
+    expect(composed.sealedHtml).toBeNull();
+  });
+
+  it('seals the HTML apart from the text, so neither opens as the other', () => {
+    const composed = service().compose(
+      { to: 'person@example.com', subject: 'Hi', text: 'Body', html: '<p>Body</p>' },
+      { organizationId: 'org', invitationId: 'inv' },
+    );
+    expect(open(`${composed.id}:html`, composed.sealedHtml!)).toBe('<p>Body</p>');
+    expect(() => open(composed.id, composed.sealedHtml!)).toThrow();
+  });
+
+  it("sends a queued HTML email with OctaP's logo inside it", async () => {
+    const id = '00000000-0000-4000-8000-000000000001';
+    repository.claim.mockResolvedValue(row({ sealedHtml: seal(`${id}:html`, '<p>Body</p>') }));
+    mailer.send.mockResolvedValue(undefined);
+    expect(await service().tryNow('id', 1000)).toBe('SENT');
+    expect(mailer.send).toHaveBeenCalledWith(
+      {
+        to: 'person@example.com',
+        subject: 'Hello',
+        text: 'Body',
+        html: '<p>Body</p>',
+        inlineImages: [expect.objectContaining({ cid: 'octap-logo', contentType: 'image/png' })],
+      },
+      20_000,
+    );
   });
 
   it('is configured with SMTP and the queue key', () => {
