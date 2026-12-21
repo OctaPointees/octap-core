@@ -155,6 +155,7 @@ describe('ChainOutcomeReconciler', () => {
     });
     await expect(reconciler.reconcileOnce()).resolves.toEqual(['waiting']);
     expect(ops.settleFromChain).not.toHaveBeenCalled();
+    expect(ops.touch).toHaveBeenCalledWith('op-pos');
   });
 
   it('abandons an unsigned voucher claim, releasing its hold before settling the command', async () => {

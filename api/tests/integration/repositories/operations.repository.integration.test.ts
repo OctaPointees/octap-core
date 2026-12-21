@@ -198,13 +198,16 @@ describe('OperationsRepository outcome reconciliation (OCT-52, live)', () => {
     abandonedAfterMs: 30 * 60 * 1000,
   };
 
-  it('recordSubmitDigest stores digest + expiration on an unsettled row and never touches a settled one', async () => {
+  it('recordSubmitDigest stores digest + expiration only on the worker’s PROCESSING claim, never a swept or settled one', async () => {
     const open = await insertOperation({ idempotencyKey: 'open', status: 'PROCESSING' });
     const settled = await insertOperation({ idempotencyKey: 'settled', status: 'SUBMITTED', suiTxDigest: 'LANDED' });
 
-    // Says whether it was recorded: a settled command must not be sent.
+    const swept = await insertOperation({ idempotencyKey: 'swept', status: 'UNKNOWN' });
+    // Says whether it was recorded: only on the worker's own claim, never a swept or settled one.
     expect(await repo.recordSubmitDigest(open.id, 'D-PRE', 1262n)).toBe(true);
     expect(await repo.recordSubmitDigest(settled.id, 'D-OTHER', 1262n)).toBe(false);
+    expect(await repo.recordSubmitDigest(swept.id, 'D-LATE', 1262n)).toBe(false);
+    expect(await statusOf(swept.id)).toMatchObject({ status: 'UNKNOWN', suiTxDigest: null });
 
     expect(await statusOf(open.id)).toMatchObject({
       status: 'PROCESSING',

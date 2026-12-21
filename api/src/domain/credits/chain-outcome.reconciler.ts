@@ -308,7 +308,11 @@ export class ChainOutcomeReconciler {
       organizationId: operation.tenantId,
       organizationEndUserId,
     });
-    if (released === 0) return 'waiting';
+    if (released === 0) {
+      // To the back of the queue, like an error: a row still listed must not hold a batch slot.
+      await this.operationsRepo.touch(operation.id);
+      return 'waiting';
+    }
     this.logger.warn(`released ${released} held point(s) of checkout redemptions never confirmed (${operation.id})`);
     return 'failed';
   }

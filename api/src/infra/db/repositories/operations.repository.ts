@@ -187,15 +187,16 @@ export class OperationsRepository {
    * (`ChainOutcomeReconciler`). Settled rows (SUBMITTED/FAILED) are left alone.
    */
   /**
-   * Records the digest before sending. Returns false when the command was settled meanwhile (the
-   * reconciler failed it, the indexer confirmed it): the caller must not send then, or a write the
-   * books call failed could still land on the chain.
+   * The chain-submit worker records the digest of a command it claimed, before sending. Only while
+   * it is still `PROCESSING`: false once it was swept to UNKNOWN or settled (the reconciler failed
+   * it, the indexer confirmed it), and the caller must not send then, or a write the books call
+   * failed could still land on the chain.
    */
   async recordSubmitDigest(id: string, suiTxDigest: string, expirationEpoch: bigint | null): Promise<boolean> {
     const rows = await this.db
       .update(operations)
       .set({ suiTxDigest, suiTxExpirationEpoch: expirationEpoch, updatedAt: new Date() })
-      .where(and(eq(operations.id, id), inArray(operations.status, ['PENDING', 'PROCESSING', 'UNKNOWN'])))
+      .where(and(eq(operations.id, id), eq(operations.status, 'PROCESSING')))
       .returning({ id: operations.id });
     return rows.length > 0;
   }
