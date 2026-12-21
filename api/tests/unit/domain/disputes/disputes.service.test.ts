@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from 'vitest';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import { DisputeFileError } from '#infra/db/repositories/disputes.repository.js';
+import { DisputesService, readFiling } from '#domain/disputes/disputes.service.js';
+
+const NOW = Date.parse('2026-12-21T20:00:00Z');
+const ID = '0b8a6a0e-6a8b-4c8e-9a2f-3d7b2c1e4f50';
+const ORG = '1c9b7b1f-7b9c-4d9f-8b3a-4e8c3d2f5a61';
+
+const dispute = (values: Record<string, unknown> = {}) => ({
+  dispute: {
+    id: ID,
+    organizationId: ORG,
+    organizationCustomerId: ID,
+    kind: 'NOT_CREDITED',
+    status: 'OPEN',
+    transactionId: null,
+    voucherOwnershipId: null,
+    orderReference: 'HD-1',
+    purchasedOn: '2026-12-20',
+    purchaseAmount: 1000,
+    note: null,
+    resolution: null,
+    rejectReason: null,
+    rejectNote: null,
+    resolveNote: null,
+    resultTransactionId: null,
+    resultVoucherOwnershipId: null,
+    closedById: null,
+    closedAt: null,
+    createdAt: new Date(NOW),
+    updatedAt: new Date(NOW),
+    ...values,
+  },
+  memberName: 'An',
+});
+
+function service(found = dispute(), access: { deny?: boolean } = {}) {
+  const run = async (_user: string, _org: string, ...rest: unknown[]) => {
+    if (access.deny) throw new ConsoleAccessError('no');
+    const action = rest.at(-1) as (tx: unknown) => unknown;
+    return action({});
+  };
+  const repo = {
+    file: vi.fn(),
+    forMember: vi.fn(async () => undefined),
+    forOrganization: vi.fn(async () => []),
+    find: vi.fn(async () => found),
+    noteCreditSent: vi.fn(),
+  };
+  const organizations = {
+    withAccess: vi.fn(run),
+    withEditorWriteAccess: vi.fn(run),
+    withOwnerAccess: vi.fn(run),
+  };
+  const rewards = { reissueVoucher: vi.fn(async () => ({ voucherOwnershipId: ID })) };
+  const earn = { executeEarn: vi.fn(async () => ({ transactionId: ID, status: 'PENDING' })) };
+  const svc = new DisputesService(repo as never, organizations as never, {} as never, rewards as never, earn as never);
+  return { svc, repo, rewards, earn };
+}
+
+describe('readFiling, the shapes it refuses', () => {
+  it('refuses a body that is not an object, and line kinds with the wrong subject', () => {
+    for (const input of [null, 'x', [1]]) expect(() => readFiling(input, NOW)).toThrow(BadRequestException);
+    expect(() => readFiling({ kind: 'NOT_CREDITED', orderReference: 7 }, NOW)).toThrow('orderReference');
+    expect(() =>
+      readFiling({ kind: 'NOT_CREDITED', orderReference: 'A', purchasedOn: 20261220, purchaseAmount: 1 }, NOW),
+    ).toThrow('purchasedOn');
+    expect(() => readFiling({ kind: 'VOUCHER_BROKEN' }, NOW)).toThrow('VOUCHER_BROKEN');
+    expect(() => readFiling({ kind: 'VOUCHER_BROKEN', voucherOwnershipId: ID, transactionId: ID }, NOW)).toThrow(
+      'VOUCHER_BROKEN',
+    );
+  });
+});
+
+describe('DisputesService', () => {
+  it('maps each filing refusal, and a membership that is not the member’s', async () => {
+    const { svc, repo } = service();
+    repo.file.mockRejectedValueOnce(new DisputeFileError('ALREADY_CREDITED'));
+    await expect(svc.file('u', ID, { kind: 'RETURNED', transactionId: ID })).rejects.toMatchObject({
+      response: { code: 'DISPUTE_ALREADY_CREDITED' },
+    });
+    repo.file.mockRejectedValueOnce(new DisputeFileError('NOT_MEMBER'));
+    await expect(svc.file('u', ID, { kind: 'RETURNED', transactionId: ID })).rejects.toThrow(NotFoundException);
+    repo.file.mockRejectedValueOnce(new Error('boom'));
+    await expect(svc.file('u', ID, { kind: 'RETURNED', transactionId: ID })).rejects.toThrow('boom');
+    await expect(svc.forMember('u', ID)).rejects.toThrow(NotFoundException);
+  });
+
+  it('lists by OPEN or CLOSED only, and answers 403 without access', async () => {
+    const { svc, repo } = service();
+    await svc.list('u', ORG, 'CLOSED');
+    expect(repo.forOrganization).toHaveBeenCalledWith({}, ORG, ['RESOLVED', 'REJECTED']);
+    await expect(svc.list('u', ORG, 'DONE')).rejects.toThrow(BadRequestException);
+    await expect(service(dispute(), { deny: true }).svc.list('u', ORG, undefined)).rejects.toThrow(ForbiddenException);
+    await expect(service(dispute(), { deny: true }).svc.reverse('u', ORG, ID, { idempotencyKey: 'k' })).rejects.toThrow(
+      'Only an active Owner',
+    );
+  });
+
+  it('refuses a bad dispute id, a closed one, and a body that is not an object', async () => {
+    const { svc } = service();
+    await expect(svc.resolve('u', ORG, 'not-a-uuid', {})).rejects.toThrow(NotFoundException);
+    await expect(svc.resolve('u', ORG, ID, 'note')).rejects.toThrow(BadRequestException);
+    await expect(svc.resolve('u', ORG, ID, { note: 'x', extra: 1 })).rejects.toThrow('Unknown field');
+    await expect(service(dispute({ status: 'REJECTED' })).svc.resolve('u', ORG, ID, {})).rejects.toThrow(
+      ConflictException,
+    );
+    const missing = service();
+    missing.repo.find.mockResolvedValueOnce(undefined as never);
+    await expect(missing.svc.resolve('u', ORG, ID, {})).rejects.toThrow(NotFoundException);
+  });
+
+  it('checks a credit’s key, amount, fields and kind before it earns anything', async () => {
+    const { svc, earn } = service();
+    await expect(svc.credit('u', ORG, ID, { purchaseAmount: 1 })).rejects.toThrow('idempotencyKey');
+    for (const purchaseAmount of [0, 1.5, '100'])
+      await expect(svc.credit('u', ORG, ID, { idempotencyKey: 'k', purchaseAmount })).rejects.toThrow('purchaseAmount');
+    await expect(svc.credit('u', ORG, ID, { idempotencyKey: 'k', purchaseAmount: 1, x: 1 })).rejects.toThrow(
+      'Unknown field',
+    );
+    await expect(
+      service(dispute({ kind: 'RETURNED', transactionId: ID })).svc.credit('u', ORG, ID, {
+        idempotencyKey: 'k',
+        purchaseAmount: 1,
+      }),
+    ).rejects.toThrow('Only a purchase that earned nothing');
+    expect(earn.executeEarn).not.toHaveBeenCalled();
+  });
+
+  it('refuses a reverse or reissue on a dispute about something else', async () => {
+    await expect(service().svc.reverse('u', ORG, ID, { idempotencyKey: 'k' })).rejects.toThrow(
+      'not about a spend or claim',
+    );
+    await expect(service().svc.reissue('u', ORG, ID, { idempotencyKey: 'k' })).rejects.toThrow(
+      'not about a used voucher',
+    );
+    await expect(service().svc.reissue('u', ORG, ID, {})).rejects.toThrow('idempotencyKey');
+  });
+
+  it('reissues a copy the member says they never used with the NOT_ME reason', async () => {
+    const { svc, rewards } = service(dispute({ kind: 'NOT_ME', voucherOwnershipId: ID }));
+    await svc.reissue('u', ORG, ID, { idempotencyKey: 'k' });
+    expect(rewards.reissueVoucher).toHaveBeenCalledWith(
+      ORG,
+      ID,
+      expect.objectContaining({ idempotencyKey: 'k' }),
+      expect.any(Function),
+    );
+    const reason = (rewards.reissueVoucher.mock.calls[0] as unknown[])[2] as { reason: string };
+    const broken = service(dispute({ kind: 'VOUCHER_BROKEN', voucherOwnershipId: ID }));
+    await broken.svc.reissue('u', ORG, ID, { idempotencyKey: 'k' });
+    expect(((broken.rewards.reissueVoucher.mock.calls[0] as unknown[])[2] as { reason: string }).reason).not.toBe(
+      reason.reason,
+    );
+  });
+});
