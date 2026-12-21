@@ -10,7 +10,11 @@ import type {
   MemberPortalProgramsResponse,
   MemberPortalVouchersResponse,
   ReversalReason,
+  MemberPortalProgramRules,
+  MemberPortalRules,
+  ProgramRulesVersion,
 } from '@octap/contracts';
+import { ProgramsRepository } from '#infra/db/repositories/programs.repository.js';
 import { REVERSAL_REASONS_SHOWN } from '@octap/contracts';
 import { CreditsService } from '#domain/credits/credits.service.js';
 import { ledgerNetwork, transactionStep, voucherStatusOf } from '#domain/receipts/public-receipts.service.js';
@@ -37,7 +41,32 @@ export class MemberPortalService {
   constructor(
     private readonly repo: MemberPortalRepository,
     private readonly credits: CreditsService,
+    private readonly programRules: ProgramsRepository,
   ) {}
+
+  /** Each shop's rules as its members read them: in force, and the changes announced (role gaps). */
+  private async rulesByOrganization(organizationIds: string[]): Promise<Map<string, MemberPortalProgramRules>> {
+    const entries = await Promise.all(
+      organizationIds.map(async (organizationId) => {
+        const rules = await this.programRules.rulesOf(organizationId);
+        if (!rules) return null;
+        const pick = (version: ProgramRulesVersion): MemberPortalRules => ({
+          earnBps: version.earnBps,
+          pointValueVnd: version.pointValueVnd,
+          expiryMonths: version.expiryMonths,
+          expiryDays: version.expiryDays,
+        });
+        return [
+          organizationId,
+          {
+            current: pick(rules.current),
+            upcoming: rules.upcoming.map((version) => ({ ...pick(version), effectiveAt: version.effectiveAt })),
+          },
+        ] as const;
+      }),
+    );
+    return new Map(entries.filter((entry) => entry !== null));
+  }
 
   async profile(endUserId: string): Promise<MemberPortalProfile> {
     const user = (await this.repo.activeCustomer(endUserId))!;
@@ -52,9 +81,10 @@ export class MemberPortalService {
   async programs(endUserId: string, nowMs = Date.now()): Promise<MemberPortalProgramsResponse> {
     const memberships = await this.repo.memberships(endUserId);
     const ids = memberships.map((membership) => membership.membershipId);
-    const [lastActivity, expiring] = await Promise.all([
+    const [lastActivity, expiring, rules] = await Promise.all([
       this.repo.lastActivity(ids),
       this.repo.expiring(ids, nowMs, nowMs + EXPIRING_SOON_DAYS * DAY_MS),
+      this.rulesByOrganization([...new Set(memberships.map((membership) => membership.organizationId))]),
     ]);
     const network = ledgerNetwork();
     const shared = await this.repo.sharedOrigins(
@@ -90,6 +120,7 @@ export class MemberPortalService {
         marketing: marketingOf(membership),
         lastActivityAt: (lastActivity.get(membership.membershipId) ?? membership.joinedAt).toISOString(),
         chain: { network, creditAccountId: membership.creditAccountId },
+        rules: rules.get(membership.organizationId) ?? null,
       };
     });
     programs.sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));

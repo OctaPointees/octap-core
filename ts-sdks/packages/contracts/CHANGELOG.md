@@ -37,6 +37,7 @@ one set-up runs at a time. No type changed.
   `API_KEY_BLOCK_REASONS_SHOWN`, `ConsoleReverseTransactionRequest`.
 - `PlatformApiCredential`, `BlockApiCredentialRequest`, `UnblockApiCredentialRequest`; `ConsoleCredential.blocked`.
 - `MemberPortalActivity.reversalReason` (optional).
+- `MemberPortalProgram.rules` (optional), `MemberPortalRules`, `MemberPortalProgramRules`: a shop's rules in force and the changes it announced, each with `effectiveAt`.
 - `isSandbox` (optional) on `ClaimVoucherResponse`, `PrepareVoucherUsesResponse`, `RedeemVouchersResponse`,
   `VoucherOwnershipDto`, `ReverseTransactionResponse`; `ConsoleSandboxReset.vouchersCleared`.
 - `OrganizationTransactionQuery.receiptReference`.

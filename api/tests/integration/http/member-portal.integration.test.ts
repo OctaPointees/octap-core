@@ -460,6 +460,45 @@ describe('nothing beyond the plan leaves, and nobody is enrolled', () => {
     ).toEqual(['A-1029', 'ORDER-aOne']);
   });
 
+  it('shows each shop’s rules in force and the change it announced, with its date', async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const effectiveAt = new Date(Date.now() + 14 * DAY);
+    await ctx.db.insert(schema.programRuleChanges).values([
+      {
+        organizationId: w.shopOne.id,
+        version: 1,
+        change: 'SET_UP',
+        earnBps: 500,
+        pointValueVnd: 100,
+        expiryMs: 12 * 30 * DAY,
+        noticeDays: 14,
+        favourable: true,
+        effectiveAt: new Date(Date.now() - 30 * DAY),
+        announcedAt: new Date(Date.now() - 30 * DAY),
+        status: 'APPLIED',
+      },
+      {
+        organizationId: w.shopOne.id,
+        version: 2,
+        change: 'POINT_VALUE',
+        pointValueVnd: 80,
+        favourable: false,
+        effectiveAt,
+        status: 'SCHEDULED',
+      },
+    ] as (typeof schema.programRuleChanges.$inferInsert)[]);
+
+    const { programs } = (await me('/programs').expect(200)).body;
+    const one = programs.find((program: { membershipId: string }) => program.membershipId === w.memberships.aOne);
+    expect(one.rules).toEqual({
+      current: expect.objectContaining({ earnBps: 500, pointValueVnd: 100 }),
+      upcoming: [expect.objectContaining({ earnBps: 500, pointValueVnd: 80, effectiveAt: effectiveAt.toISOString() })],
+    });
+    // A shop with no live program has none to show.
+    const two = programs.find((program: { membershipId: string }) => program.membershipId === w.memberships.aTwo);
+    expect(two.rules).toBeNull();
+  });
+
   it('tells the member why the shop reversed a purchase, only for a reason they may read, never the note', async () => {
     const reversal = (metadata: Record<string, unknown> | null) =>
       insertLoyaltyTransaction(ctx.db, {

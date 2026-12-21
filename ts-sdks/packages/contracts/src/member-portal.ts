@@ -79,6 +79,30 @@ export interface MemberPortalProgram {
    * read it and "Double-check this balance" without asking OctaP. Only ever this customer's own.
    */
   chain: ReceiptChain;
+  /**
+   * The shop's rules in force and the changes it announced (role gaps, Hiếu 2026-12-21): show each
+   * upcoming one as "From <effectiveAt>, …". A change that gives members less waits out the notice
+   * period, so only those are ever upcoming. Null when the shop has no live program.
+   */
+  rules?: MemberPortalProgramRules | null;
+}
+
+/** One set of a shop's rules, as its members read them. */
+export interface MemberPortalRules {
+  /** % back in basis points of the purchase value. */
+  earnBps: number;
+  /** Whole ₫ off one point is worth. */
+  pointValueVnd: number;
+  /** Months until points expire; null when they never do or the program counts in days. */
+  expiryMonths: number | null;
+  /** Only for a program set up in days. Both null: points never expire. */
+  expiryDays: number | null;
+}
+
+export interface MemberPortalProgramRules {
+  current: MemberPortalRules;
+  /** Announced changes, soonest first, each with the whole rules it leads to. */
+  upcoming: Array<MemberPortalRules & { effectiveAt: string }>;
 }
 
 export interface MemberPortalProgramsResponse {

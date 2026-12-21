@@ -24505,6 +24505,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "chain": {
         "$ref": "#/components/schemas/ReceiptChain",
         "description": "Where this customer's points at this shop sit in the public record, so their own browser can\nread it and \"Double-check this balance\" without asking OctaP. Only ever this customer's own."
+      },
+      "rules": {
+        "description": "The shop's rules in force and the changes it announced (role gaps, Hiếu 2026-12-21): show each\nupcoming one as \"From <effectiveAt>, …\". A change that gives members less waits out the notice\nperiod, so only those are ever upcoming. Null when the shop has no live program.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemberPortalProgramRules"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -24519,6 +24530,74 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "pointsOnTheWay",
       "sharesPhone",
       "shop"
+    ]
+  },
+  "MemberPortalProgramRules": {
+    "type": "object",
+    "properties": {
+      "current": {
+        "$ref": "#/components/schemas/MemberPortalRules"
+      },
+      "upcoming": {
+        "description": "Announced changes, soonest first, each with the whole rules it leads to.",
+        "type": "array",
+        "items": {
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/MemberPortalRules"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "effectiveAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "effectiveAt"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "required": [
+      "current",
+      "upcoming"
+    ]
+  },
+  "MemberPortalRules": {
+    "description": "One set of a shop's rules, as its members read them.",
+    "type": "object",
+    "properties": {
+      "earnBps": {
+        "description": "% back in basis points of the purchase value.",
+        "type": "number"
+      },
+      "pointValueVnd": {
+        "description": "Whole ₫ off one point is worth.",
+        "type": "number"
+      },
+      "expiryMonths": {
+        "description": "Months until points expire; null when they never do or the program counts in days.",
+        "type": [
+          "null",
+          "number"
+        ]
+      },
+      "expiryDays": {
+        "description": "Only for a program set up in days. Both null: points never expire.",
+        "type": [
+          "null",
+          "number"
+        ]
+      }
+    },
+    "required": [
+      "earnBps",
+      "expiryDays",
+      "expiryMonths",
+      "pointValueVnd"
     ]
   },
   "MemberPortalShop": {
