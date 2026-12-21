@@ -52,6 +52,25 @@ export interface SignableVoucherUse {
   transactionBytes?: string | null;
 }
 
+/**
+ * The order the customer is paying for, as your store computes it: OctaP's confirmation shows it under
+ * your store's name, apart from what OctaP itself says, and it is never signed. Whole amounts in the
+ * currency's minor unit (for VND, đồng); `total` is what the customer pays, no more than `subtotal`.
+ */
+export interface OrderSummary {
+  currency: string;
+  subtotal: number;
+  total: number;
+}
+
+export interface SignTransactionsOptions {
+  /** Shown with the confirmation, which then reads as a checkout: "Confirm and pay". */
+  order?: OrderSummary;
+}
+
+/** At most this many transactions are confirmed with one click. */
+const MAX_SIGN_MANY = 5;
+
 /** One voucher the chain marked used. */
 export interface FinalizedVoucher {
   voucherOwnershipId: string;
@@ -104,6 +123,7 @@ const DEFAULT_TIMEOUT_MS = 35_000;
 /** Finalize waits for the chain's verdict, so it gets longer than an ordinary request. */
 const FINALIZE_TIMEOUT_MS = 90_000;
 const REDEEM_FINALIZE_PATH = '/v1/credits/redeem/finalize';
+const VOUCHER_USE_FINALIZE_PATH = '/v1/rewards/vouchers/use/finalize';
 /** Browsers run a longer `setTimeout` immediately. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -294,6 +314,73 @@ export class OctapAuth {
   }
 
   /**
+   * Signs several transactions with one confirmation: OctaP shows the customer all of them in one box
+   * (with `order`, as a checkout), and one Confirm signs them all; Cancel signs none. For a checkout
+   * that spends points and uses a voucher: reserve both on your server, sign both here, then finalize
+   * each (`finalizeVoucherUse` for the use, your server for the points). Each stays its own
+   * transaction and settles on its own, so finalize each and handle each result.
+   *
+   * Returns the signatures in the order of `transactionBytes`. Up to 5 transactions, all different.
+   * Needs OctaP's signing frame from Core's 2026-12 release; an older one fails with
+   * `signer-unavailable`. Sandbox reservations answer `'sandbox'` for each, without asking OctaP.
+   */
+  async signTransactions(transactionBytes: string[], options: SignTransactionsOptions = {}): Promise<string[]> {
+    const session = this.requireSession();
+    if (
+      transactionBytes.length < 1 ||
+      transactionBytes.length > MAX_SIGN_MANY ||
+      new Set(transactionBytes).size !== transactionBytes.length
+    )
+      throw new OctapAuthError('invalid-claim', `Sign 1 to ${MAX_SIGN_MANY} different transactions at once.`);
+    const sandbox = transactionBytes.filter((bytes) => sandboxPlaceholderDigest(bytes) !== null).length;
+    if (sandbox === transactionBytes.length) return transactionBytes.map(() => SANDBOX_SIGNATURE);
+    if (sandbox > 0)
+      throw new OctapAuthError('invalid-claim', 'Sandbox and live transactions cannot be signed together.');
+    for (const bytes of transactionBytes) checkSender(bytes, session.user.suiAddress);
+    const reply = await this.signer.request('signMany', {
+      publicKey: session.signer.publicKey,
+      transactionBytes,
+      ...(options.order ? { order: options.order } : {}),
+    });
+    if (!reply.ok) {
+      if (reply.error === 'no-key') {
+        if (this.session === session) this.endSession();
+        throw new OctapAuthError('session-expired', 'The signing session cannot be used. Sign in again.');
+      }
+      throw signerError(reply);
+    }
+    const signatures = reply.signatures;
+    if (
+      !Array.isArray(signatures) ||
+      signatures.length !== transactionBytes.length ||
+      !signatures.every((signature) => typeof signature === 'string')
+    )
+      throw signerError({ ok: false, error: 'invalid' });
+    const { proof, maxEpoch } = session.signer;
+    return (signatures as string[]).map((userSignature) =>
+      getZkLoginSignature({ inputs: proof, maxEpoch, userSignature }),
+    );
+  }
+
+  /**
+   * Finalizes a voucher use already signed with `signTransactions`. Same results and errors as
+   * `signAndFinalizeVoucherUse`: never retried automatically; on `outcome-unknown`, read the
+   * vouchers from your backend.
+   */
+  async finalizeVoucherUse<T extends FinalizedVoucherUses = FinalizedVoucherUse>(
+    use: SignableVoucherUse,
+    signature: string,
+    options: RequestOptions = {},
+  ): Promise<T> {
+    if (!use.digest || !use.transactionBytes) {
+      throw new OctapAuthError('invalid-claim', 'Only a voucher use with transaction bytes can be finalized.');
+    }
+    if (sandboxPlaceholderDigest(use.transactionBytes) !== null)
+      throw new OctapAuthError('invalid-claim', 'Vouchers cannot be used in the sandbox. Use a live key.');
+    return this.postSigned<T>(VOUCHER_USE_FINALIZE_PATH, use.digest, signature, options);
+  }
+
+  /**
    * Signs a RESERVED claim and finalizes it. The voucher is not owned until this resolves.
    *
    * Never retried automatically. On `outcome-unknown` the transaction may have failed or may still
@@ -320,7 +407,7 @@ export class OctapAuth {
     if (!use.digest || !use.transactionBytes) {
       throw new OctapAuthError('invalid-claim', 'Only a voucher use with transaction bytes can be signed.');
     }
-    return this.submitSigned<T>('/v1/rewards/vouchers/use/finalize', use.digest, use.transactionBytes, options);
+    return this.submitSigned<T>(VOUCHER_USE_FINALIZE_PATH, use.digest, use.transactionBytes, options);
   }
 
   private async submitSigned<T>(
@@ -337,6 +424,10 @@ export class OctapAuth {
     if (placeholder !== null && placeholder !== digest)
       throw new OctapAuthError('invalid-claim', 'These sandbox bytes belong to another redemption.');
     const signature = await this.signTransaction(transactionBytes);
+    return this.postSigned<T>(path, digest, signature, options);
+  }
+
+  private async postSigned<T>(path: string, digest: string, signature: string, options: RequestOptions): Promise<T> {
     try {
       return await this.api.post<T>(
         path,
