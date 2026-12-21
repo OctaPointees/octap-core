@@ -1,4 +1,11 @@
-import type { LedgerRecord, LoyaltyTxStatus, LoyaltyTxType } from '@octap/contracts';
+import type { LedgerRecord, LedgerWaiting, LoyaltyTxStatus, LoyaltyTxType } from '@octap/contracts';
+import {
+  ABANDONED_POS_HOLD_GRACE_MS,
+  awaitingUntil,
+  CUSTOMER_REDEEM_COMMAND_TYPES,
+} from '#infra/db/repositories/credits.repository.js';
+import { VOUCHER_USE_COMMAND_TYPE } from '#infra/db/repositories/rewards.repository.js';
+import { RESERVE_TTL_SECONDS } from './pos-redemption.service.js';
 
 /** A durable command's columns that say how far its chain write got. */
 export interface CommandProgress {
@@ -7,6 +14,39 @@ export interface CommandProgress {
   updatedAt: Date;
   /** Set once when it became SUBMITTED; `updatedAt` stands in where it is not read. */
   confirmedAt?: Date | null;
+  /** Read where a PENDING write should say what it waits for (`LedgerRecord.waiting`). */
+  commandType?: string | null;
+  createdAt?: Date | null;
+}
+
+/** Commands that wait for the customer to confirm in OctaP's box before anything is sent. */
+const CUSTOMER_SIGNED: readonly string[] = [...CUSTOMER_REDEEM_COMMAND_TYPES, VOUCHER_USE_COMMAND_TYPE];
+
+/**
+ * What a write still on its way to the chain waits for, read from its command. Null when the
+ * command isn't known or is settled.
+ *
+ * A customer-signed command stays PENDING with no digest until the customer confirms (the store's
+ * finalize records the digest first, then sends). Unconfirmed past `ABANDONED_POS_HOLD_GRACE_MS`
+ * from its last change, the reconciler (every minute) or the member's next balance read releases
+ * it (`releaseAbandonedPosHolds`). The bytes the customer signs are kept `RESERVE_TTL_SECONDS`.
+ */
+export function waitingOfCommand(command: CommandProgress): LedgerWaiting | null {
+  const since = command.updatedAt.toISOString();
+  if (command.status === 'UNKNOWN') return { reason: 'CHECKING', since };
+  if (command.status === 'PROCESSING') return { reason: 'SENT', since };
+  if (command.status !== 'PENDING') return null;
+  if (command.suiTxDigest) return { reason: 'SENT', since };
+  if (command.commandType && CUSTOMER_SIGNED.includes(command.commandType))
+    return {
+      reason: 'CUSTOMER',
+      since: (command.createdAt ?? command.updatedAt).toISOString(),
+      confirmBy: command.createdAt
+        ? new Date(command.createdAt.getTime() + RESERVE_TTL_SECONDS * 1000).toISOString()
+        : null,
+      releasableFrom: new Date(command.updatedAt.getTime() + ABANDONED_POS_HOLD_GRACE_MS).toISOString(),
+    };
+  return { reason: 'QUEUED', since };
 }
 
 /** A `blockchain_transactions` row: written only once the chain has confirmed the transaction. */
@@ -29,7 +69,7 @@ export function ledgerRecordOfCommand(command: CommandProgress): LedgerRecord {
       confirmedAt: (command.confirmedAt ?? command.updatedAt).toISOString(),
     };
   if (command.status === 'FAILED') return { status: 'FAILED', digest: command.suiTxDigest, confirmedAt: null };
-  return { status: 'PENDING', digest: command.suiTxDigest, confirmedAt: null };
+  return { status: 'PENDING', digest: command.suiTxDigest, confirmedAt: null, waiting: waitingOfCommand(command) };
 }
 
 /** A confirmed chain transaction as a ledger record. */
@@ -47,18 +87,42 @@ export function ledgerRecordOfChainTransaction(chain: ConfirmedChainTransaction)
  * - An earn or a redemption waits for the chain while PENDING (an earn waiting for budget too: it is
  *   queued, not refused), and a FAILED one never landed.
  * - Anything else never goes to the chain: an expiry is applied by the chain's own clock.
+ *
+ * A pending earn or redemption says what it waits for when its `command` (same idempotency key) is
+ * given: the customer, its turn, the chain, or budget.
  */
 export function ledgerRecordOfTransaction(
-  transaction: { transactionType: LoyaltyTxType; status: LoyaltyTxStatus },
+  transaction: { transactionType: LoyaltyTxType; status: LoyaltyTxStatus; createdAt?: Date },
   chain: ConfirmedChainTransaction | null,
   reversalMirror: CommandProgress | null,
+  command?: CommandProgress | null,
 ): LedgerRecord | null {
   if (chain) return ledgerRecordOfChainTransaction(chain);
   if (transaction.transactionType === 'REVERSAL') return reversalMirror && ledgerRecordOfCommand(reversalMirror);
   if (transaction.transactionType === 'EARN' || transaction.transactionType === 'REDEEM') {
-    if (transaction.status === 'PENDING' || transaction.status === 'AWAITING_BUDGET')
-      return { status: 'PENDING', digest: null, confirmedAt: null };
+    if (transaction.status === 'AWAITING_BUDGET')
+      return { status: 'PENDING', digest: null, confirmedAt: null, waiting: budgetWait(transaction, command) };
+    if (transaction.status === 'PENDING')
+      return {
+        status: 'PENDING',
+        digest: command?.suiTxDigest ?? null,
+        confirmedAt: null,
+        waiting: command ? waitingOfCommand(command) : null,
+      };
     if (transaction.status === 'FAILED') return { status: 'FAILED', digest: null, confirmedAt: null };
   }
   return null;
+}
+
+/** An earn waiting for budget: since it started waiting, until it fails without a top-up (counted from its creation). */
+function budgetWait(
+  transaction: { createdAt?: Date },
+  command: CommandProgress | null | undefined,
+): LedgerWaiting | null {
+  if (!transaction.createdAt) return null;
+  return {
+    reason: 'BUDGET',
+    since: (command?.updatedAt ?? transaction.createdAt).toISOString(),
+    until: awaitingUntil(transaction.createdAt).toISOString(),
+  };
 }

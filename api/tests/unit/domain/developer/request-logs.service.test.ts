@@ -6,7 +6,10 @@ import {
   type ConsoleOrganizationsRepository,
 } from '#infra/db/repositories/console-organizations.repository.js';
 import type { RequestLogQuery, RequestLogsRepository } from '#infra/db/repositories/request-logs.repository.js';
+import type { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
+import type { TraceRepository } from '#infra/db/repositories/trace.repository.js';
 import { stub } from '../../../helpers/stub.js';
+import { buildLoyaltyTransaction } from '../../../helpers/fixtures.js';
 
 const ORG = '11111111-1111-4111-8111-111111111111';
 const USER = '44444444-4444-4444-8444-444444444444';
@@ -21,6 +24,8 @@ function service(logs: Partial<Record<keyof RequestLogsRepository, unknown>>, de
     service: new RequestLogsService(
       stub<ConsoleOrganizationsRepository>({ withAccess }),
       stub<RequestLogsRepository>(logs),
+      stub<TraceRepository>({ subjectsOfRequest: async () => [] }),
+      stub<CreditsRepository>({ findTransactionsWithLedger: async () => [] }),
     ),
   };
 }
@@ -69,6 +74,63 @@ describe('RequestLogsService', () => {
     expect(statusRange('4xx')).toEqual({ min: 400, max: 499 });
     expect(statusRange('404')).toEqual({ min: 404, max: 404 });
     expect(statusRange(undefined)).toBeUndefined();
+  });
+
+  it('lists the points transactions a call made, as they stand now', async () => {
+    const REQUEST = '55555555-5555-4555-8555-555555555555';
+    const TX = '22222222-2222-4222-8222-222222222222';
+    const at = new Date('2026-12-20T11:36:57Z');
+    const findByRequestId = vi.fn(async () => ({
+      requestId: REQUEST,
+      method: 'POST',
+      route: '/v1/credits/redeem/reserve',
+      path: '/v1/credits/redeem/reserve',
+      statusCode: 201,
+      latencyMs: 120,
+      category: 'credits',
+      errorCode: null,
+      errorMessage: null,
+      errorBody: null,
+      credentialId: 'k1',
+      credentialName: 'Store backend',
+      credentialKeyPrefix: 'octap_live_ab',
+      userAgent: null,
+      createdAt: at,
+    }));
+    const subjectsOfRequest = vi.fn(async () => [
+      { type: 'transaction', id: TX },
+      { type: 'voucherCopy', id: 'c1', voucherId: 'v1' },
+    ]);
+    const findTransactionsWithLedger = vi.fn(async () => [
+      {
+        row: buildLoyaltyTransaction({
+          id: TX,
+          transactionType: 'REDEEM',
+          status: 'FAILED',
+          failureCode: 'NOT_SIGNED',
+        }),
+        digest: null,
+        confirmedAt: null,
+        command: null,
+      },
+    ]);
+    const withAccess = vi.fn(async (_u: string, _o: string, _m: boolean, action: (tx: never) => Promise<unknown>) =>
+      action({} as never),
+    );
+    const logs = new RequestLogsService(
+      stub<ConsoleOrganizationsRepository>({ withAccess }),
+      stub<RequestLogsRepository>({ findByRequestId }),
+      stub<TraceRepository>({ subjectsOfRequest }),
+      stub<CreditsRepository>({ findTransactionsWithLedger }),
+    );
+
+    const detail = await logs.detail(USER, ORG, REQUEST);
+
+    expect(subjectsOfRequest).toHaveBeenCalledWith(ORG, REQUEST);
+    expect(findTransactionsWithLedger).toHaveBeenCalledWith(ORG, [TX]);
+    expect(detail.transactions).toEqual([
+      { transactionId: TX, transactionType: 'REDEEM', status: 'FAILED', failureCode: 'NOT_SIGNED', waiting: null },
+    ]);
   });
 
   it('answers 404 for a request id it never logged', async () => {

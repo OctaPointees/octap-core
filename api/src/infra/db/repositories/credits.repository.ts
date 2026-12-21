@@ -500,6 +500,18 @@ export const ABANDONED_POS_HOLD_GRACE_MS = 30 * 60 * 1000;
  * the same key. `graceMs` must exceed the sponsored-bytes cache TTL: a hold is then released only
  * once no cached bytes for it can still be finalized.
  */
+/**
+ * The refusal of a spend the balance can't cover. It keeps its "Insufficient points" start (stores
+ * match on it), and names the points other spends hold: a redemption still waiting for the
+ * customer's confirmation, or for the chain, holds its points until it is confirmed or released.
+ */
+export function insufficientPoints(required: number, available: number, held: number): string {
+  const base = `Insufficient points: required ${required}, available ${available}`;
+  return held > 0
+    ? `${base}; ${held} more are held by a redemption not finished yet (released if it isn't confirmed)`
+    : base;
+}
+
 export async function releaseAbandonedPosHolds(
   tx: DrizzleDb,
   member: { organizationId: string; organizationEndUserId: string },
@@ -1621,7 +1633,7 @@ export class CreditsRepository {
 
       const available = ownership ? Number(ownership.confirmedBalance) - Number(ownership.pendingRedemption) : 0;
       if (!ownership || available < params.pointsAmount) {
-        throw new Error(`Insufficient points: required ${params.pointsAmount}, available ${available}`);
+        throw new Error(insufficientPoints(params.pointsAmount, available, Number(ownership?.pendingRedemption ?? 0)));
       }
       if (!ownership.suiCreditAccountId) {
         throw new Error(`Member ${params.organizationEndUserId} has no on-chain CreditAccount yet (no prior earn)`);
@@ -2116,6 +2128,19 @@ export class CreditsRepository {
   }
 
   /**
+   * The organization's transactions among `ids`, with what their ledger record is read from: how
+   * they stand now, for the request log and the audit log. Ids not its are left out.
+   */
+  async findTransactionsWithLedger(organizationId: string, ids: string[]) {
+    if (!ids.length) return [];
+    return withTenant(this.db, organizationId, (tx) =>
+      transactionsWithLedger(tx).where(
+        and(eq(loyaltyTransactions.organizationId, organizationId), inArray(loyaltyTransactions.id, ids)),
+      ),
+    );
+  }
+
+  /**
    * True while a durable command that changes this member's balance is still on its way to the
    * chain (PENDING, PROCESSING or UNKNOWN): an earn, a POS or paid voucher hold, a reversal mirror,
    * or a voucher claim not yet decided paid or free. Until it settles, the recorded balance and the
@@ -2183,8 +2208,31 @@ export class CreditsRepository {
 }
 
 /**
+ * The durable command behind a transaction, found by its key (unique per tenant): a reversal's
+ * chain mirror, or the command an earn or a redemption was accepted with (same idempotency key).
+ */
+export const commandOfTransaction = and(
+  eq(operations.tenantId, loyaltyTransactions.organizationId),
+  eq(
+    operations.idempotencyKey,
+    sql`case when ${loyaltyTransactions.transactionType} = 'REVERSAL' then ${REVERSAL_MIRROR_KEY_PREFIX} || ${loyaltyTransactions.id}::text else ${loyaltyTransactions.idempotencyKey} end`,
+  ),
+);
+
+/** A command's progress, as `ledger-record` reads it. */
+export const commandProgressColumns = {
+  status: operations.status,
+  suiTxDigest: operations.suiTxDigest,
+  updatedAt: operations.updatedAt,
+  confirmedAt: operations.confirmedAt,
+  commandType: operations.commandType,
+  createdAt: operations.createdAt,
+};
+
+/**
  * Transactions with what their ledger record is read from (OCT-328): the chain transaction that
- * confirmed them, and a reversal's chain mirror, found by its key (unique per tenant).
+ * confirmed them, and their command (`commandOfTransaction`): a reversal's chain mirror, or what a
+ * pending earn or redemption waits for.
  */
 function transactionsWithLedger(tx: DrizzleDb) {
   return tx
@@ -2192,23 +2240,11 @@ function transactionsWithLedger(tx: DrizzleDb) {
       row: loyaltyTransactions,
       digest: blockchainTransactions.digest,
       confirmedAt: blockchainTransactions.confirmedAt,
-      reversalMirror: {
-        status: operations.status,
-        suiTxDigest: operations.suiTxDigest,
-        updatedAt: operations.updatedAt,
-        confirmedAt: operations.confirmedAt,
-      },
+      command: commandProgressColumns,
     })
     .from(loyaltyTransactions)
     .leftJoin(blockchainTransactions, eq(blockchainTransactions.id, loyaltyTransactions.blockchainTransactionId))
-    .leftJoin(
-      operations,
-      and(
-        eq(loyaltyTransactions.transactionType, 'REVERSAL'),
-        eq(operations.tenantId, loyaltyTransactions.organizationId),
-        eq(operations.idempotencyKey, sql`${REVERSAL_MIRROR_KEY_PREFIX} || ${loyaltyTransactions.id}::text`),
-      ),
-    );
+    .leftJoin(operations, commandOfTransaction);
 }
 
 /**

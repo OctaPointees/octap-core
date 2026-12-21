@@ -37,6 +37,7 @@ import { deadlineBeforeClosing } from './organization-closures.repository.js';
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
   VOUCHER_CLAIM_RESERVE_COMMAND_TYPE,
+  insufficientPoints,
   releaseAbandonedPosHolds,
   expireDueBuckets,
   returnVoucherUnit,
@@ -1072,7 +1073,8 @@ export class RewardsRepository {
     )
       throw invalid('Member balance exceeds supported point precision');
     const available = balance ? Number(balance.confirmedBalance) - Number(balance.pendingRedemption) : 0;
-    if (!balance || available < pointsCost) throw invalid('Insufficient points');
+    if (!balance || available < pointsCost)
+      throw invalid(insufficientPoints(pointsCost, Math.max(available, 0), Number(balance?.pendingRedemption ?? 0)));
     if (!balance.suiCreditAccountId) throw invalid('Member has no on-chain CreditAccount yet');
     // The ownership lock can wait on another balance writer. Recheck expiry after waiting.
     if (expiresTooSoon(voucher)) throw invalid('Voucher expires too soon to be issued');

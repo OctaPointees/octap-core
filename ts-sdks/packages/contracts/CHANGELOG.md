@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Why a transaction is still pending.** A pending ledger record can say what it waits for:
+`LedgerRecord.waiting` (new optional `LedgerWaiting`) is `CUSTOMER` (with `confirmBy` and
+`releasableFrom`), `QUEUED`, `SENT`, `CHECKING` or `BUDGET` (with `until`). The console's
+transactions, Trace and members' vouchers fill it; public receipts don't.
+
+**Breaking for code that builds these (additive for readers):** `TraceWrite.failureCode`,
+`RequestLogDetail.transactions` and `AuditLogEntry.transactionNow` are new required fields. The last
+two use the new `TransactionNow`: a points transaction as it stands now, next to the request or the
+audit row that made it.
+
 ## 0.7.0
 
 Many breaking changes at once, across several weeks of PRs — read every **Breaking** note below

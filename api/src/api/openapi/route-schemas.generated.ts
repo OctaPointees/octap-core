@@ -8010,6 +8010,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "errorBody": {},
+      "transactions": {
+        "description": "The points transactions this call made, as they stand now (a reserved redemption still waiting\nfor the customer says so). Empty when it made none. Open one in Trace by its id.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TransactionNow"
+        }
+      },
       "requestId": {
         "description": "The correlation id (`X-Request-Id` on the response): quote it to OctaP support.",
         "type": "string"
@@ -8075,6 +8082,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "requestId",
       "route",
       "statusCode",
+      "transactions",
       "userAgent"
     ]
   },
@@ -20227,6 +20235,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "type": "null"
           }
         ]
+      },
+      "transactionNow": {
+        "description": "When the target is a points transaction (`loyalty_transaction`): how it stands now, read live\n(the row above is what was recorded then and never changes). Null for any other target, or\none no longer found.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/TransactionNow"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -20236,7 +20255,8 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "id",
       "occurredAt",
       "requestId",
-      "target"
+      "target",
+      "transactionNow"
     ]
   },
   "CampaignDto": {
@@ -21853,6 +21873,109 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "waiting": {
+        "description": "What a `PENDING` write waits for, so a reader can tell why without the logs. Null when it is not\n`PENDING`, or OctaP can't say (a write recorded before its command was kept). Left out by the\nviews that don't read it.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "CUSTOMER"
+              },
+              "since": {
+                "type": "string"
+              },
+              "confirmBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "releasableFrom": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "confirmBy",
+              "reason",
+              "releasableFrom",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "QUEUED"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "SENT"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "CHECKING"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "BUDGET"
+              },
+              "since": {
+                "type": "string"
+              },
+              "until": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since",
+              "until"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -23057,6 +23180,148 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "publishedAt",
       "publishedDigest",
       "version"
+    ]
+  },
+  "TransactionNow": {
+    "description": "A points transaction as it stands now, read live next to the request or the audit row that made\nit, so a still-pending redemption says it waits for the customer there too. The audit row itself\nnever changes; Trace (searched by `transactionId`) has the full story.",
+    "type": "object",
+    "properties": {
+      "transactionId": {
+        "type": "string"
+      },
+      "transactionType": {
+        "$ref": "#/components/schemas/LoyaltyTxType"
+      },
+      "status": {
+        "$ref": "#/components/schemas/LoyaltyTxStatus"
+      },
+      "failureCode": {
+        "description": "Set when `status` is `FAILED` and the reason was kept.",
+        "anyOf": [
+          {
+            "enum": [
+              "BUDGET_EXHAUSTED",
+              "CANCELLED",
+              "NOT_SIGNED",
+              "REJECTED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "waiting": {
+        "description": "What it waits for while its chain write is pending (`LedgerRecord.waiting`).",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "CUSTOMER"
+              },
+              "since": {
+                "type": "string"
+              },
+              "confirmBy": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "releasableFrom": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "confirmBy",
+              "reason",
+              "releasableFrom",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "QUEUED"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "SENT"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "CHECKING"
+              },
+              "since": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "const": "BUDGET"
+              },
+              "since": {
+                "type": "string"
+              },
+              "until": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "since",
+              "until"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "failureCode",
+      "status",
+      "transactionId",
+      "transactionType",
+      "waiting"
     ]
   },
   "McpConnection": {
@@ -25761,6 +26026,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "type": "object",
     "properties": {
       "errorBody": {},
+      "transactions": {
+        "description": "The points transactions this call made, as they stand now (a reserved redemption still waiting\nfor the customer says so). Empty when it made none. Open one in Trace by its id.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TransactionNow"
+        }
+      },
       "requestId": {
         "description": "The correlation id (`X-Request-Id` on the response): quote it to OctaP support.",
         "type": "string"
@@ -25826,6 +26098,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "requestId",
       "route",
       "statusCode",
+      "transactions",
       "userAgent"
     ]
   },
@@ -27890,10 +28163,27 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "$ref": "#/components/schemas/TraceStep"
       },
       "record": {
-        "description": "Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued).",
+        "description": "Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet\nqueued). A `PENDING` one says what it waits for (`record.waiting`): the customer, its turn, the\nchain, or budget.",
         "anyOf": [
           {
             "$ref": "#/components/schemas/LedgerRecord"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "failureCode": {
+        "description": "Why a failed points write failed (an earn, a redemption, a paid claim): `NOT_SIGNED` when the\ncustomer never confirmed and the hold ran out, `REJECTED`, `BUDGET_EXHAUSTED` or `CANCELLED`.\nNull otherwise, and on one that failed before reasons were kept.",
+        "anyOf": [
+          {
+            "enum": [
+              "BUDGET_EXHAUSTED",
+              "CANCELLED",
+              "NOT_SIGNED",
+              "REJECTED"
+            ],
+            "type": "string"
           },
           {
             "type": "null"
@@ -27992,6 +28282,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "actor",
       "expiredRequest",
+      "failureCode",
       "record",
       "request",
       "requestAbsent",

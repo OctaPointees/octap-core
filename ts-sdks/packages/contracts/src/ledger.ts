@@ -21,7 +21,36 @@ export interface LedgerRecord {
   digest: string | null;
   /** When OctaP saw the chain confirm it; null unless `CONFIRMED`. */
   confirmedAt: string | null;
+  /**
+   * What a `PENDING` write waits for, so a reader can tell why without the logs. Null when it is not
+   * `PENDING`, or OctaP can't say (a write recorded before its command was kept). Left out by the
+   * views that don't read it.
+   */
+  waiting?: LedgerWaiting | null;
 }
+
+/**
+ * Why a `PENDING` write is not confirmed yet:
+ * - `CUSTOMER`: a checkout redemption, a paid voucher claim or a voucher use waits for the customer
+ *   to confirm it in OctaP's box. Nothing was sent. The customer can confirm until `confirmBy`; after
+ *   it the store must start again. From `releasableFrom` OctaP releases what was held (the points, or
+ *   the voucher) and the write becomes `FAILED` with `NOT_SIGNED`; it happens within minutes of that
+ *   time, or sooner on the member's next balance read or redemption.
+ * - `QUEUED`: accepted and waiting its turn to be sent. OctaP sends within seconds.
+ * - `SENT`: being sent to the chain, or sent and waiting for its confirmation.
+ * - `CHECKING`: sent, but the answer was lost (a restart, a timeout). OctaP asks the chain about it
+ *   every minute and settles it as confirmed or failed; it is never sent twice.
+ * - `BUDGET`: an earn the program's budget can't cover. It is sent once a top-up covers it, in the
+ *   order earns arrived, and fails with `BUDGET_EXHAUSTED` at `until` if none does.
+ */
+export type LedgerWaiting =
+  | { reason: 'CUSTOMER'; since: string; confirmBy: string | null; releasableFrom: string }
+  | { reason: 'QUEUED'; since: string }
+  | { reason: 'SENT'; since: string }
+  | { reason: 'CHECKING'; since: string }
+  | { reason: 'BUDGET'; since: string; until: string };
+
+export type LedgerWaitingReason = LedgerWaiting['reason'];
 
 /** The ledger behind a voucher's terms: frozen on the chain when the voucher goes live. */
 export interface VoucherTermsEvidence {

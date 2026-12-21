@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import type { Redis } from 'ioredis';
 import type {
+  LedgerRecord,
   LoyaltyTransactionDto,
   LoyaltyTxType,
   ReceiptChain,
@@ -21,7 +22,10 @@ import type {
   VoucherReceipt,
 } from '@octap/contracts';
 import { CreditsService } from '#domain/credits/credits.service.js';
-import { ledgerRecordOfCommand, ledgerRecordOfTransaction } from '#domain/credits/ledger-record.js';
+import {
+  ledgerRecordOfCommand as commandRecord,
+  ledgerRecordOfTransaction as transactionRecord,
+} from '#domain/credits/ledger-record.js';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { LedgerRecordsRepository } from '#infra/db/repositories/ledger-records.repository.js';
 import {
@@ -184,14 +188,14 @@ function voucherSteps(row: VoucherReceiptRow, ledger: VoucherLedger): ReceiptSte
           points: row.claimPoints,
           signedBy: 'CUSTOMER',
           at: row.claimedAt.toISOString(),
-          ledger: ledger?.claim ? ledgerRecordOfTransaction(ledger.claim, chainOf(ledger.claim), null) : null,
+          ledger: ledger?.claim ? publicRecord(transactionRecord(ledger.claim, chainOf(ledger.claim), null)) : null,
         }
       : {
           kind: 'VOUCHER_GRANTED',
           points: null,
           signedBy: 'OCTAP_FOR_BUSINESS',
           at: row.claimedAt.toISOString(),
-          ledger: ledger?.grant ? ledgerRecordOfCommand(ledger.grant) : null,
+          ledger: ledger?.grant ? publicRecord(commandRecord(ledger.grant)) : null,
         },
   );
   // Used, or a use on its way: the latest use command is the one settling this copy.
@@ -201,7 +205,7 @@ function voucherSteps(row: VoucherReceiptRow, ledger: VoucherLedger): ReceiptSte
       points: null,
       signedBy: 'CUSTOMER',
       at: (row.redeemedAt ?? ledger.use.updatedAt).toISOString(),
-      ledger: ledgerRecordOfCommand(ledger.use),
+      ledger: publicRecord(commandRecord(ledger.use)),
     });
   }
   if (row.status === 'CANCELLED') {
@@ -211,7 +215,7 @@ function voucherSteps(row: VoucherReceiptRow, ledger: VoucherLedger): ReceiptSte
       points: row.refund ? Math.abs(row.refund.points ?? 0) || null : null,
       signedBy: 'OCTAP_FOR_BUSINESS',
       at: (row.refund?.createdAt ?? row.claimedAt).toISOString(),
-      ledger: refund ? ledgerRecordOfTransaction(refund, chainOf(refund), refund.mirror) : null,
+      ledger: refund ? publicRecord(transactionRecord(refund, chainOf(refund), refund.mirror)) : null,
     });
   }
   return steps;
@@ -264,4 +268,12 @@ export function transactionStep(
 
 function pointsOf(amount: number | null): number | null {
   return amount === null ? null : Math.abs(amount);
+}
+
+/**
+ * A ledger record as a public receipt shows it: how far the write got, never what OctaP is waiting
+ * on (`waiting` is for the business's console).
+ */
+function publicRecord(record: LedgerRecord | null): LedgerRecord | null {
+  return record && { status: record.status, digest: record.digest, confirmedAt: record.confirmedAt };
 }

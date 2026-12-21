@@ -613,6 +613,23 @@ describe('POS redemption', () => {
       ).toBeNull();
     });
 
+    it('reads what a pending hold waits for from its command, and names the held points in a refusal', async () => {
+      const held = await reserve(80, 'pos-waiting');
+
+      const [waiting] = await repo.findTransactionsWithLedger(orgId, [held.transaction.id]);
+      expect(waiting.command).toMatchObject({ status: 'PENDING', commandType: 'CREDIT_POS_REDEEM_RESERVE' });
+      // Another key's command is never this transaction's.
+      expect(await repo.findTransactionsWithLedger(orgId, ['00000000-0000-4000-8000-000000000000'])).toEqual([]);
+
+      await expect(reserve(30, 'pos-new')).rejects.toThrow(
+        /^Insufficient points: required 30, available 20; 80 more are held by a redemption not finished yet/,
+      );
+
+      await setCommand('pos-waiting', { suiTxDigest: 'D-SENT' });
+      const [sent] = await repo.findTransactionsWithLedger(orgId, [held.transaction.id]);
+      expect(sent.command).toMatchObject({ status: 'PENDING', suiTxDigest: 'D-SENT' });
+    });
+
     it('never touches a hold whose finalize recorded a digest, however old', async () => {
       await reserve(80, 'pos-sent');
       await setCommand('pos-sent', { updatedAt: minutesAgo(120), suiTxDigest: 'D-SENT' });

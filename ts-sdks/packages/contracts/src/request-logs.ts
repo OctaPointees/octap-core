@@ -1,3 +1,5 @@
+import type { TransactionNow } from './loyalty.js';
+
 /**
  * Request log (OCT-298): every call an organization's API keys made, as the organization's own
  * developers see it in the console. Kept 30 days. Field names follow the OpenTelemetry HTTP
@@ -55,6 +57,11 @@ export interface RequestLogEntry {
 /** One row with everything recorded about it, including a non-2xx response's full error body. */
 export interface RequestLogDetail extends RequestLogEntry {
   errorBody: unknown;
+  /**
+   * The points transactions this call made, as they stand now (a reserved redemption still waiting
+   * for the customer says so). Empty when it made none. Open one in Trace by its id.
+   */
+  transactions: TransactionNow[];
 }
 
 /**
