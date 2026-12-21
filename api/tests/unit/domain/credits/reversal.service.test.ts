@@ -163,9 +163,9 @@ describe('ReversalService', () => {
       findTransactionByIdForOrganization: async () => confirmedEarn({ status: 'REVERSED' }),
     });
 
-    await expect(
-      service(repo).reverseTransaction('org-1', reverse({ idempotencyKey: 'reverse-2' })),
-    ).rejects.toThrow(/already been reversed/);
+    await expect(service(repo).reverseTransaction('org-1', reverse({ idempotencyKey: 'reverse-2' }))).rejects.toThrow(
+      /already been reversed/,
+    );
   });
 
   it('rejects reversing a PENDING transaction with its current status in the message', async () => {
@@ -185,9 +185,9 @@ describe('ReversalService', () => {
       findTransactionByIdForOrganization: async (orgId: string) => (orgId === 'org-1' ? confirmedEarn() : undefined),
     });
 
-    await expect(
-      service(repo).reverseTransaction('org-2', reverse({ idempotencyKey: 'reverse-3' })),
-    ).rejects.toThrow(/was not found/);
+    await expect(service(repo).reverseTransaction('org-2', reverse({ idempotencyKey: 'reverse-3' }))).rejects.toThrow(
+      /was not found/,
+    );
   });
 
   it.each(['REVERSAL', 'EXPIRY'] as const)('a %s transaction cannot itself be reversed', async (transactionType) => {
@@ -256,8 +256,6 @@ describe('ReversalService', () => {
       },
     });
 
-    await expect(service(repo).reverseTransaction('org-1', reverse())).rejects.toThrow(
-      'Failed to reverse transaction',
-    );
+    await expect(service(repo).reverseTransaction('org-1', reverse())).rejects.toThrow('Failed to reverse transaction');
   });
 });

@@ -65,7 +65,7 @@ export class AuditLogService {
       throw error;
     }
     if (!page) throw new BadRequestException('Invalid cursor');
-    return { items: page.rows.map(toEntry), nextCursor: page.nextCursor };
+    return { items: page.rows.map((row) => toEntry(row)), nextCursor: page.nextCursor };
   }
 
   /**

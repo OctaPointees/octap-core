@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.10.0
+
+Needs `@octap/contracts` 0.9.0 or later.
+
 ### Added
 
 - `cancelRedemption(transactionId)`: cancels a redemption (a checkout redemption or a paid voucher claim)
