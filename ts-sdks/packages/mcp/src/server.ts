@@ -52,6 +52,7 @@ export type {
   ProgramView,
   RefundPolicyVersionView,
   RefundPolicyView,
+  SignInOriginsView,
   StaffView,
   WebhookDeliveryView,
   WebhookEndpointView,

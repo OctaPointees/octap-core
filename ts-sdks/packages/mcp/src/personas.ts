@@ -24,6 +24,8 @@ export type Persona = 'BUSINESS_OWNER' | 'BUSINESS_DEVELOPER';
 export const DEVELOPER_TOOLS: readonly ToolName[] = [
   'get_connection',
   'get_organization',
+  // Which pages may receive a customer's sign-in: Core opens the read to both personas. No tool changes it.
+  'get_sign_in_origins',
   'find_member',
   'get_member',
   'get_members',

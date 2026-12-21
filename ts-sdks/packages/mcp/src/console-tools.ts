@@ -31,6 +31,11 @@ export interface ConnectionInfo {
   expiresAt: string;
 }
 
+/** `GET …/sign-in-origins` (`SignInOriginsDto` in `@octap/contracts`): the pages allowed to receive a customer's sign-in. */
+export interface SignInOriginsView {
+  origins: string[];
+}
+
 /** The organization's current voucher refund policy (`VoucherRefundPolicyDto` in `@octap/contracts`). */
 export interface RefundPolicyView {
   version: number;
@@ -231,6 +236,7 @@ export interface ConsoleReads {
   getRefundPolicy(options?: RequestOptions): Promise<RefundPolicyView>;
   listApiKeys(options?: RequestOptions): Promise<ApiKeyView[]>;
   getOrganization(options?: RequestOptions): Promise<OrganizationView>;
+  getSignInOrigins(options?: RequestOptions): Promise<SignInOriginsView>;
   findMembers(search: MemberSearch, options?: RequestOptions): Promise<MemberPageView>;
   getMember(memberId: string, options?: RequestOptions): Promise<MemberDetailView>;
   consoleVouchers(options?: RequestOptions): Promise<VoucherDto[]>;
@@ -269,6 +275,7 @@ export type ConsoleToolName =
   | 'get_refund_policy'
   | 'list_api_keys'
   | 'get_organization'
+  | 'get_sign_in_origins'
   | 'find_member'
   | 'get_member'
   | 'get_members'
@@ -294,6 +301,7 @@ export const CONSOLE_READ: Record<ConsoleToolName, keyof ConsoleReads> = {
   get_refund_policy: 'getRefundPolicy',
   list_api_keys: 'listApiKeys',
   get_organization: 'getOrganization',
+  get_sign_in_origins: 'getSignInOrigins',
   find_member: 'findMembers',
   get_member: 'getMember',
   get_members: 'getMember',
@@ -618,6 +626,29 @@ export function registerConsoleTools<Name extends string>(
             voucherApprovalRequired: orNull(org.voucherApprovalRequired),
             logoUrl: orNull(org.logoUrl),
           };
+        },
+      },
+      projection,
+    );
+  }
+
+  if (has('get_sign_in_origins')) {
+    const getSignInOrigins = call('getSignInOrigins');
+    registerRead(
+      server,
+      'get_sign_in_origins',
+      {
+        description:
+          'List the web origins (scheme, host and port, e.g. https://shop.example or http://localhost:3000) whose ' +
+          "pages may receive a customer's sign-in for this organization. A store page whose origin is not on the " +
+          'list is refused (403) when the customer signs in, and an empty list refuses every page. Compare the ' +
+          "store page's exact origin: http and https, www, and the port all count. Read-only: only a user in the " +
+          'OctaP console (Settings, Sign-in origins) changes the list; no tool does.',
+        input: EMPTY_INPUT,
+        output: z.object({ origins: z.array(z.string()) }),
+        run: async (_args, signal) => {
+          const view = await getSignInOrigins({ signal });
+          return { origins: view.origins ?? [] };
         },
       },
       projection,

@@ -10,6 +10,7 @@ import {
   createHttpHandler,
 } from '../src/http.js';
 import { createServer } from '../src/server.js';
+import { WRITE_TOOLS } from '../src/write-tools.js';
 
 const CORE = 'https://core.test';
 const PUBLIC = 'http://localhost:4100';
@@ -76,6 +77,7 @@ const DEVELOPER_TOOLS = [
   'get_program_analytics',
   'get_program_insights',
   'get_request_log',
+  'get_sign_in_origins',
   'get_voucher',
   'get_voucher_batch',
   'get_voucher_performance',
@@ -186,6 +188,8 @@ function fakeCore() {
             createdAt: '2026-11-01T00:00:00.000Z',
           })
         : Response.json({ message: 'Organization access is required' }, { status: 403 });
+    if (url === `${CORE}/v1/console/organizations/${ORG}/sign-in-origins`)
+      return Response.json({ origins: ['https://shop.example', 'http://localhost:3000'] });
     if (url === `${CORE}/v1/console/organizations/${ORG}/api-credentials`)
       return Response.json([
         {
@@ -809,6 +813,16 @@ describe('read tools on existing console routes (OCT-294)', () => {
     const text = JSON.stringify(organization);
     expect(text).not.toContain('TAX-must-never-reach-the-model');
     expect(text).not.toContain('6789');
+  });
+
+  it('reads the sign-in origins for either persona, with no tool that changes them', async () => {
+    const { calls } = fakeCore();
+    for (const token of [DEVELOPER, GOOD]) {
+      const origins = await call(token, 'get_sign_in_origins');
+      expect(structured(origins)).toEqual({ origins: ['https://shop.example', 'http://localhost:3000'] });
+    }
+    expect(calls.filter((c) => c.url.endsWith(`/organizations/${ORG}/sign-in-origins`))).toHaveLength(2);
+    expect(WRITE_TOOLS.some((tool) => tool.includes('origin'))).toBe(false);
   });
 
   it("explains an Owner's webhook failures without secrets, tokens or the payload", async () => {

@@ -127,13 +127,14 @@ describe('emailCodeChangeOf', () => {
       'inviting an Owner',
     );
     expect(emailCodeChangeOf('POST', at('invitations'), ORG, { email: 'a@b.co' })).toBe('inviting a staff member');
-    expect(emailCodeChangeOf('POST', at('api-credentials'), ORG, { name: 'POS' })).toBe('creating a live API key');
-    expect(emailCodeChangeOf('POST', at('api-credentials'), ORG, { name: 'POS', environment: 'LIVE' })).toBe(
-      'creating a live API key',
-    );
-    expect(emailCodeChangeOf('POST', at('api-credentials'), ORG, { name: 'POS', environment: 'SANDBOX' })).toBe(
-      'creating a sandbox API key',
-    );
+    // Any API key, live or sandbox, is listed (never through an AI app) but needs no code in the console.
+    for (const environment of [undefined, 'LIVE', 'SANDBOX'])
+      expect(emailCodeChangeOf('POST', at('api-credentials'), ORG, { name: 'POS', environment })).toBe(
+        'creating an API key',
+      );
+    expect(emailCodeEntryOf('POST', at('api-credentials'), ORG, { name: 'POS', environment: 'LIVE' })).toMatchObject({
+      noCodeInConsole: true,
+    });
     expect(EMAIL_CODE_CHANGES.length).toBeGreaterThanOrEqual(15);
   });
 
