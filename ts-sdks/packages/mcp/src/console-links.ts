@@ -103,6 +103,7 @@ const PAGE_OF: Readonly<Record<string, { path: string | ((value: unknown) => str
   list_staff: { path: 'team', label: 'Team' },
   list_invitations: { path: 'team', label: 'Team' },
   get_organization: { path: 'settings', label: 'Settings' },
+  get_sign_in_origins: { path: 'settings', label: 'Settings' },
   get_refund_policy: { path: 'settings', label: 'Settings' },
   get_refund_policy_history: { path: 'settings', label: 'Settings' },
   get_export: { path: 'exports', label: 'Exports' },

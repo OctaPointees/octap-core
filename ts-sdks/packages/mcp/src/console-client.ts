@@ -23,6 +23,7 @@ import type {
   ProgramView,
   RefundPolicyVersionView,
   RefundPolicyView,
+  SignInOriginsView,
   StaffView,
   WebhookDeliveryView,
   WebhookEndpointView,
@@ -140,6 +141,7 @@ export function consoleCoreClient(
     getRefundPolicy: async (options) => get<RefundPolicyView>(`${organization}/refund-policy`, options),
     listApiKeys: async (options) => get<ApiKeyView[]>(`${organization}/api-credentials`, options),
     getOrganization: async (options) => get<OrganizationView>(organization, options),
+    getSignInOrigins: async (options) => get<SignInOriginsView>(`${organization}/sign-in-origins`, options),
     findMembers: async (search, options) =>
       get<MemberPageView>(
         withQuery(`${organization}/members`, {

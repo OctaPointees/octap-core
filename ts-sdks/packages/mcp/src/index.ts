@@ -26,6 +26,7 @@ export type {
   PromptName,
   RefundPolicyVersionView,
   RefundPolicyView,
+  SignInOriginsView,
   StaffView,
   WebhookDeliveryView,
   WebhookEndpointView,
