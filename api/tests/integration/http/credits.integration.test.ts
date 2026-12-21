@@ -408,12 +408,11 @@ describe('POS redemption: reserve -> customer signs -> finalize', () => {
     const bytes = await tx.build();
     const cached = JSON.parse((await redis.get('pos-redeem:reserve:SPONSORED-DIGEST'))!) as Record<string, unknown>;
     const transactionBytes = toBase64(bytes);
-    await redis.set(
-      `pos-redeem:reserve:${TransactionDataBuilder.getDigestFromBytes(bytes)}`,
-      JSON.stringify({ ...cached, transactionBytes }),
-      'EX',
-      600,
-    );
+    const digest = TransactionDataBuilder.getDigestFromBytes(bytes);
+    // Moved, not copied: as in real use, the hold's bytes sit under their digest, which the cancel forgets.
+    await redis.del('pos-redeem:reserve:SPONSORED-DIGEST');
+    await redis.set(`pos-redeem:reserve:${digest}`, JSON.stringify({ ...cached, transactionBytes }), 'EX', 600);
+    await redis.set(`pos-redeem:idem:${orgId}:${idempotencyKey}`, digest, 'EX', 600);
     return transactionBytes;
   }
   const decline = (transactionBytes: string, organizationId = orgId) =>
