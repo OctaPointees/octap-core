@@ -292,6 +292,7 @@ export class SandboxRepository {
       campaignId?: string;
       /** The sandbox key the row was made under. */
       credentialId?: string;
+      receiptReference?: string;
       from?: Date;
       to?: Date;
     },
@@ -319,6 +320,9 @@ export class SandboxRepository {
             filters.memberId ? eq(sandboxLoyaltyTransactions.organizationCustomerId, filters.memberId) : undefined,
             filters.campaignId ? eq(sandboxLoyaltyTransactions.campaignId, filters.campaignId) : undefined,
             filters.credentialId ? eq(sandboxLoyaltyTransactions.credentialId, filters.credentialId) : undefined,
+            filters.receiptReference
+              ? eq(sandboxLoyaltyTransactions.receiptReference, filters.receiptReference)
+              : undefined,
             filters.from ? gte(sandboxLoyaltyTransactions.createdAt, filters.from) : undefined,
             filters.to ? lt(sandboxLoyaltyTransactions.createdAt, filters.to) : undefined,
             cursor

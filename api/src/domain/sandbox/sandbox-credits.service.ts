@@ -28,7 +28,7 @@ import { BASE_MULTIPLIER_BPS, campaignBoost, combinedMultiplierBps } from '../cr
 import { MembershipRepository } from '#infra/db/repositories/membership.repository.js';
 import { CampaignsRepository } from '#infra/db/repositories/campaigns.repository.js';
 import { assertValidReserveRequest } from '../credits/pos-redemption.service.js';
-import { parseTransactionRange } from '../credits/transaction-range.js';
+import { parseReceiptReference, parseTransactionRange } from '../credits/transaction-range.js';
 import { mapMemberEligibilityError } from '../credits/member-eligibility-error.js';
 
 /** A digest the sandbox issued. Finalize routes on it, since a finalize carries no key. */
@@ -193,7 +193,18 @@ export class SandboxCreditsService {
   ): Promise<LoyaltyTransactionPage> {
     const unknown = Object.keys(query).filter(
       (key) =>
-        !['limit', 'cursor', 'type', 'status', 'memberId', 'campaignId', 'credentialId', 'from', 'to'].includes(key),
+        ![
+          'limit',
+          'cursor',
+          'type',
+          'status',
+          'memberId',
+          'campaignId',
+          'credentialId',
+          'receiptReference',
+          'from',
+          'to',
+        ].includes(key),
     );
     if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
     const limit = query.limit === undefined || query.limit === '' ? 25 : Number(query.limit);
@@ -218,6 +229,7 @@ export class SandboxCreditsService {
       (typeof query.credentialId !== 'string' || !UUID_PATTERN.test(query.credentialId))
     )
       throw new BadRequestException('credentialId must be a UUID');
+    const receiptReference = parseReceiptReference(query.receiptReference);
     const range = parseTransactionRange(query);
     const page = await this.sandbox.listByOrganization(
       organizationId,
@@ -227,6 +239,7 @@ export class SandboxCreditsService {
         memberId: query.memberId as string | undefined,
         campaignId: query.campaignId as string | undefined,
         credentialId: query.credentialId as string | undefined,
+        receiptReference,
         ...range,
       },
       limit,

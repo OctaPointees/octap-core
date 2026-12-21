@@ -253,7 +253,8 @@ export class OctaPointClient {
    * Your organization's points history, newest first: every member's earns, redemptions and
    * reversals, each confirmed one with its Sui `blockchainDigest` and `confirmedAt`, so you can link
    * a customer to the public proof. Filter by `type`, `status`, `memberId`, `campaignId` (the
-   * earns a campaign boosted) or `credentialId` (what one API key wrote, revoked keys included), and
+   * earns a campaign boosted), `credentialId` (what one API key wrote, revoked keys included) or
+   * `receiptReference` (one order number, exact), and
    * by a time window with `from` (included) and `to` (excluded); pass
    * `nextCursor` back as `cursor` for the next page.
    * A cursor stays valid when its row's status changes. With a sandbox key it is the sandbox history:
@@ -271,6 +272,7 @@ export class OctaPointClient {
       memberId: query.memberId,
       campaignId: query.campaignId,
       credentialId: query.credentialId,
+      receiptReference: query.receiptReference,
       from: query.from,
       to: query.to,
     });

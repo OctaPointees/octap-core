@@ -44,6 +44,8 @@ export interface OrganizationTransactionQueryDto {
    * With a sandbox key, the sandbox rows made under that key.
    */
   credentialId?: string;
+  /** One order number: the transactions whose `receiptReference` is exactly this (the earn of that order). */
+  receiptReference?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created at or after it. */
   from?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created before it. */
@@ -59,6 +61,8 @@ export interface SandboxTransactionQueryDto {
   memberId?: string;
   /** One sandbox key's earns and redemptions. */
   credentialId?: string;
+  /** One order number: the transactions whose `receiptReference` is exactly this (the earn of that order). */
+  receiptReference?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created at or after it. */
   from?: string;
   /** ISO 8601 date-time with an offset or Z: only transactions created before it. */

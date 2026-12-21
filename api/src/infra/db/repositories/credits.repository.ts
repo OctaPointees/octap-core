@@ -2085,7 +2085,8 @@ export class CreditsRepository {
 
   /**
    * The organization's whole points history, newest first (OCT-334), narrowed by type, status,
-   * member, the campaign that boosted it or the API key that wrote it (`credentialsWrites`). `null` for a cursor that is not one of the organization's (or that member's)
+   * member, the campaign that boosted it, the API key that wrote it (`credentialsWrites`) or the order number
+   * (`receiptReference`, exact). `null` for a cursor that is not one of the organization's (or that member's)
    * transactions. The type and status filters do not apply to the cursor: a row that changed
    * status after it ended a page (a PENDING earn the worker confirmed) still anchors the next one.
    * `from` (included) and `to` (excluded) keep the rows created in that window.
@@ -2098,6 +2099,7 @@ export class CreditsRepository {
       memberId?: string;
       campaignId?: string;
       credentialId?: string;
+      receiptReference?: string;
     } & TransactionWindow,
     limit: number,
     cursor?: string,
@@ -2110,6 +2112,7 @@ export class CreditsRepository {
         filters.status ? eq(loyaltyTransactions.status, filters.status) : undefined,
         filters.campaignId ? eq(loyaltyTransactions.campaignId, filters.campaignId) : undefined,
         filters.credentialId ? credentialsWrites(organizationId, filters.credentialId) : undefined,
+        filters.receiptReference ? eq(loyaltyTransactions.receiptReference, filters.receiptReference) : undefined,
         ...windowOf(filters),
       ],
       limit,

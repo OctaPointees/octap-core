@@ -355,7 +355,7 @@ export type UpdateBudgetAlertsRequest = BudgetAlertSettings;
 /**
  * `GET /v1/credits/transactions` and `GET /v1/console/organizations/{organizationId}/transactions`:
  * the organization's points history, newest first. `limit` 1–100 (default 25), `cursor` from the
- * last page's `nextCursor`; `type`, `status`, `memberId`, `campaignId`, `credentialId` and the
+ * last page's `nextCursor`; `type`, `status`, `memberId`, `campaignId`, `credentialId`, `receiptReference` and the
  * `from`/`to` window narrow it. The console's sandbox history (`GET …/sandbox/transactions`) takes the same.
  */
 export interface OrganizationTransactionQuery {
@@ -372,6 +372,8 @@ export interface OrganizationTransactionQuery {
    * log, so a revoked key still has its history. Another organization's key matches nothing.
    */
   credentialId?: string;
+  /** Only the transactions of this order number: `receiptReference` exactly as the earn sent it. */
+  receiptReference?: string;
   /** Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z. */
   from?: string;
   /** Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z. */

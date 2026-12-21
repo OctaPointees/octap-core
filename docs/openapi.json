@@ -5336,6 +5336,15 @@
             }
           },
           {
+            "name": "receiptReference",
+            "in": "query",
+            "required": false,
+            "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "required": false,
@@ -10648,6 +10657,15 @@
             }
           },
           {
+            "name": "receiptReference",
+            "in": "query",
+            "required": false,
+            "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "required": false,
@@ -15464,6 +15482,15 @@
             "in": "query",
             "required": false,
             "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "receiptReference",
+            "in": "query",
+            "required": false,
+            "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
             "schema": {
               "type": "string"
             }
@@ -25672,6 +25699,10 @@
             "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
             "type": "string"
           },
+          "receiptReference": {
+            "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
+            "type": "string"
+          },
           "from": {
             "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
             "type": "string"
@@ -30783,6 +30814,10 @@
             "description": "One sandbox key's earns and redemptions.",
             "type": "string"
           },
+          "receiptReference": {
+            "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
+            "type": "string"
+          },
           "from": {
             "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
             "type": "string"
@@ -32247,6 +32282,10 @@
           },
           "credentialId": {
             "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
+            "type": "string"
+          },
+          "receiptReference": {
+            "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
             "type": "string"
           },
           "from": {

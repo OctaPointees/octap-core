@@ -4158,6 +4158,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
         "type": "string"
       },
+      "receiptReference": {
+        "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
+        "type": "string"
+      },
       "from": {
         "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
         "type": "string"
@@ -9269,6 +9273,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "One sandbox key's earns and redemptions.",
         "type": "string"
       },
+      "receiptReference": {
+        "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
+        "type": "string"
+      },
       "from": {
         "description": "ISO 8601 date-time with an offset or Z: only transactions created at or after it.",
         "type": "string"
@@ -10733,6 +10741,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "credentialId": {
         "description": "One API key's writes: its earns, redemptions, paid voucher claims and reversals, from the audit log.\nWith a sandbox key, the sandbox rows made under that key.",
+        "type": "string"
+      },
+      "receiptReference": {
+        "description": "One order number: the transactions whose `receiptReference` is exactly this (the earn of that order).",
         "type": "string"
       },
       "from": {
