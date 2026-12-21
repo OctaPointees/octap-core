@@ -168,9 +168,15 @@ export function timelineOf(write: {
   // A write with no chain side (an expiry kept before records existed) has no timeline.
   if (start && (command || record)) moments.push({ kind: customer ? 'HELD' : 'ACCEPTED', at: start });
   if (customer && command?.customerAskedAt) moments.push({ kind: 'ASKED', at: command.customerAskedAt });
-  if (command?.digestRecordedAt) moments.push({ kind: customer ? 'SIGNED' : 'SENT', at: command.digestRecordedAt });
-  if (record?.status === 'CONFIRMED' && record.confirmedAt)
-    moments.push({ kind: 'CONFIRMED', at: new Date(record.confirmedAt) });
+  const confirmed = record?.status === 'CONFIRMED' && record.confirmedAt ? new Date(record.confirmedAt) : null;
+  if (command?.digestRecordedAt)
+    moments.push({
+      kind: customer ? 'SIGNED' : 'SENT',
+      // Never after it was verified: when the indexer learns the digest as it confirms the write, the
+      // two times come from different clocks and can be milliseconds apart either way.
+      at: confirmed && command.digestRecordedAt > confirmed ? confirmed : command.digestRecordedAt,
+    });
+  if (confirmed) moments.push({ kind: 'CONFIRMED', at: confirmed });
   if (transaction?.status === 'FAILED') {
     const kind = endOf(transaction.failureCode);
     moments.push({

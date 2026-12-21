@@ -143,6 +143,24 @@ describe('OperationsRepository', () => {
     ]);
   });
 
+  it('markSubmittedFromChain records when the digest was first known, and keeps an earlier time', async () => {
+    const earlier = new Date('2026-12-21T09:00:00Z');
+    const fresh = await insertOperation({ idempotencyKey: 'chain-first', status: 'PENDING' });
+    const recorded = await insertOperation({
+      idempotencyKey: 'sent-first',
+      status: 'PROCESSING',
+      digestRecordedAt: earlier,
+    });
+    for (const row of [fresh, recorded])
+      await repo.markSubmittedFromChain({
+        tenantId: orgId,
+        idempotencyKey: row.idempotencyKey,
+        suiTxDigest: 'D-CHAIN',
+      });
+    expect((await statusOf(fresh.id)).digestRecordedAt).toBeInstanceOf(Date);
+    expect((await statusOf(recorded.id)).digestRecordedAt).toEqual(earlier);
+  });
+
   it('markSubmittedFromChain is scoped to the tenant', async () => {
     const other = await seedOrganization(db);
     const row = await insertOperation({ idempotencyKey: 'k', status: 'UNKNOWN' });
