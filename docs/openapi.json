@@ -12057,6 +12057,127 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
+    "/v1/platform/audit-log": {
+      "get": {
+        "operationId": "PlatformObservabilityController_platformAuditLog",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorType",
+            "in": "query",
+            "required": false,
+            "description": "`MEMBER`: a customer acting on their own membership, from the member portal (its id is the membership's).",
+            "schema": {
+              "enum": [
+                "CREDENTIAL",
+                "MEMBER",
+                "SYSTEM",
+                "USER"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "targetId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformObservabilityController_platformAuditLog_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Observability"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
     "/v1/platform/organizations/{organizationId}/audit-log": {
       "get": {
         "operationId": "PlatformObservabilityController_organizationAuditLog",
@@ -37131,6 +37252,66 @@
           "from",
           "to",
           "vouchers"
+        ]
+      },
+      "PlatformObservabilityController_platformAuditLog_Query": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "actorType": {
+            "description": "`MEMBER`: a customer acting on their own membership, from the member portal (its id is the membership's).",
+            "enum": [
+              "CREDENTIAL",
+              "MEMBER",
+              "SYSTEM",
+              "USER"
+            ],
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string"
+          }
+        }
+      },
+      "PlatformObservabilityController_platformAuditLog_Response": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditLogEntry"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ]
       },
       "PlatformObservabilityController_platformSummary_Query": {

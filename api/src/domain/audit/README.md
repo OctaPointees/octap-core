@@ -89,6 +89,18 @@ contact details, so an actor with no name is labelled "Team member" for them, no
 any organization in any status (OCT-352). Each call records `platform.audit_log.read` in that log,
 in the same transaction and after the page is read, so a page never shows its own read.
 
+## Platform audit log
+
+`platform_audit_log` holds what a System Admin did to the platform itself, with no organization
+behind it: `license_plan.created` (`changes.plan`: the plan's terms) and `license_plan.updated`
+(`changes.fields`, `from`, `to`; a change that changes nothing writes no row). Same rules as
+`audit_log`: written in the change's transaction (`recordPlatformAudit`), append-only by trigger,
+ids only. It is a table of its own because every `audit_log` row belongs to one organization. No
+tenant reaches it: row level security with no policy, and no grant to the tenant role.
+
+`GET /v1/platform/audit-log`: System Admin only, newest first, with the organization log's filters
+and paging; `actorId` reads what one admin did.
+
 ## Evidence
 
 Sealed evidence (OCT-77). It answers an auditor's question: *is this period's data still what it

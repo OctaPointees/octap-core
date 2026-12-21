@@ -736,6 +736,13 @@
       "when": 1797826474791,
       "tag": "0104_one_earn_per_order",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1797827548606,
+      "tag": "0105_platform_audit_log",
+      "breakpoints": true
     }
   ]
 }

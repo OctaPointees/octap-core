@@ -27,7 +27,8 @@ import {
   notReplaced,
   requireLicenseFeature,
 } from './license-enforcement.js';
-import { recordAudit } from './audit.repository.js';
+import { recordAudit, recordPlatformAudit } from './audit.repository.js';
+import { canonicalJson } from './operations.repository.js';
 import { ConsoleConflictError } from './console-access.js';
 import { recordEvent, recordInternalEvent } from './events.repository.js';
 import {
@@ -153,9 +154,18 @@ export class LicensesRepository {
     return plan;
   }
 
+  /** A new plan, recorded in the platform audit log (`license_plan.created`) with the System Admin as actor. */
   async createPlan(values: NewLicensePlan): Promise<LicensePlan> {
-    const [plan] = await this.db.insert(licensePlans).values(values).returning();
-    return plan;
+    return this.db.transaction(async (tx) => {
+      const [plan] = await tx.insert(licensePlans).values(values).returning();
+      await recordPlatformAudit(tx, {
+        action: 'license_plan.created',
+        targetType: 'license_plan',
+        targetId: plan.id,
+        changes: { plan: planFacts(plan) },
+      });
+      return plan;
+    });
   }
 
   /**
@@ -173,11 +183,30 @@ export class LicensesRepository {
           .for('update');
         if (trials.length === 1 && trials[0].id === id) throw new LastTrialPlanError();
       }
+      const [before] = await tx.select().from(licensePlans).where(eq(licensePlans.id, id)).for('update');
+      if (!before) return undefined;
       const [plan] = await tx
         .update(licensePlans)
         .set({ ...patch, updatedAt: new Date() })
         .where(eq(licensePlans.id, id))
         .returning();
+      // Only what actually changed, by content, as an organization's audit rows do.
+      const was = planFacts(before) as Record<string, unknown>;
+      const now = planFacts(plan) as Record<string, unknown>;
+      const fields = Object.keys(now)
+        .filter((key) => canonicalJson(was[key] ?? null) !== canonicalJson(now[key] ?? null))
+        .sort();
+      if (fields.length > 0)
+        await recordPlatformAudit(tx, {
+          action: 'license_plan.updated',
+          targetType: 'license_plan',
+          targetId: id,
+          changes: {
+            fields,
+            from: Object.fromEntries(fields.map((key) => [key, was[key] ?? null])),
+            to: Object.fromEntries(fields.map((key) => [key, now[key] ?? null])),
+          },
+        });
       return plan;
     });
   }
@@ -809,4 +838,19 @@ export async function renewLicenseIn(
       ),
   );
   return { license, kind: 'UPGRADE', replaced, bonusDays };
+}
+
+/** A plan's terms for the platform audit log: everything a System Admin sets, nothing else. */
+function planFacts(plan: LicensePlan) {
+  return {
+    tier: plan.tier,
+    name: plan.name,
+    monthlyPriceVnd: plan.monthlyPriceVnd,
+    listPriceVnd: plan.listPriceVnd,
+    termMonthsAllowed: plan.termMonthsAllowed,
+    durationDays: plan.durationDays,
+    entitlements: plan.entitlements,
+    purchasable: plan.purchasable,
+    active: plan.active,
+  };
 }

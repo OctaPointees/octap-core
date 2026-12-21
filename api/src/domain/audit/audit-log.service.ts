@@ -49,6 +49,26 @@ export class AuditLogService {
   }
 
   /**
+   * The platform's own audit log (role gaps, 2026-12-21): what System Admins did to the platform
+   * itself, such as creating or changing a license plan, newest first, with the organization log's
+   * filters (`actorId` reads one admin's). System Admin only.
+   */
+  async listPlatformLog(userId: string, input: Record<string, unknown>): Promise<AuditLogPage> {
+    const { query, limit, cursor } = parseInput(input);
+    let page: Awaited<ReturnType<AuditRepository['platformPage']>>;
+    try {
+      page = await this.organizations.withPlatformAdmin(userId, null, (tx) =>
+        this.audit.platformPage(tx, query, limit, cursor),
+      );
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      throw error;
+    }
+    if (!page) throw new BadRequestException('Invalid cursor');
+    return { items: page.rows.map(toEntry), nextCursor: page.nextCursor };
+  }
+
+  /**
    * Platform: any organization's audit log, in any status, with the same filters and paging. The
    * read is recorded in that log (`platform.audit_log.read`) in the same transaction, after the page
    * is read, so the page never shows its own read.
@@ -128,7 +148,7 @@ function parseQuery(input: Record<string, unknown>): AuditQuery {
   return query;
 }
 
-function toEntry(row: AuditRow, now: Map<string, TransactionNow>): AuditLogEntry {
+function toEntry(row: Omit<AuditRow, 'organizationId'>, now = new Map<string, TransactionNow>()): AuditLogEntry {
   return {
     id: row.id,
     occurredAt: row.occurredAt.toISOString(),

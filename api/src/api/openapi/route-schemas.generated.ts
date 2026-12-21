@@ -15344,6 +15344,66 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "vouchers"
     ]
   },
+  "PlatformObservabilityController_platformAuditLog_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      },
+      "actorType": {
+        "description": "`MEMBER`: a customer acting on their own membership, from the member portal (its id is the membership's).",
+        "enum": [
+          "CREDENTIAL",
+          "MEMBER",
+          "SYSTEM",
+          "USER"
+        ],
+        "type": "string"
+      },
+      "actorId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string"
+      },
+      "targetType": {
+        "type": "string"
+      },
+      "targetId": {
+        "type": "string"
+      }
+    }
+  },
+  "PlatformObservabilityController_platformAuditLog_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AuditLogEntry"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
   "PlatformObservabilityController_platformSummary_Query": {
     "type": "object",
     "properties": {

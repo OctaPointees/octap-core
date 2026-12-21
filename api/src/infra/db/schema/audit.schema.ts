@@ -57,3 +57,39 @@ export const auditLog = pgTable(
     pgPolicy('tenant_insert_audit_log', { for: 'insert', to: authenticatedRole, withCheck: tenant(t.organizationId) }),
   ],
 );
+
+/**
+ * PLATFORM AUDIT LOG (role gaps, 2026-12-21): what a System Admin did to the platform itself, with no
+ * organization behind it, such as creating or changing a license plan. Kept apart from `audit_log`,
+ * whose every row belongs to one organization (its tenant policies and reads rely on that).
+ *
+ * Same shape and rules as `audit_log`: written in the change's own transaction, append-only (triggers
+ * refuse UPDATE, DELETE and TRUNCATE whatever the role), ids only, labels resolved at read time. No
+ * tenant can read it: row level security is on with no policy, and the tenant role holds no grant on
+ * it (`scripts/migrate.mjs`). Only a System Admin reads it, through the platform API.
+ */
+export const platformAuditLog = pgTable(
+  'platform_audit_log',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    sequence: bigint('sequence', { mode: 'number' }).generatedAlwaysAsIdentity().notNull().unique(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).defaultNow().notNull(),
+    actorType: auditActorTypeEnum('actor_type').notNull(),
+    /** A `system_users` id for USER, null for SYSTEM. */
+    actorId: uuid('actor_id'),
+    /** `<target>.<past-tense verb>`, e.g. `license_plan.updated`. */
+    action: text('action').notNull(),
+    targetType: text('target_type').notNull(),
+    targetId: text('target_id'),
+    requestId: uuid('request_id'),
+    /** What changed: field names and non-personal values only. */
+    changes: jsonb('changes'),
+  },
+  (t) => [
+    // What one System Admin did, newest first.
+    index('platform_audit_log_actor_idx').on(t.actorType, t.actorId, t.sequence),
+    index('platform_audit_log_target_idx').on(t.targetType, t.targetId),
+    index('platform_audit_log_occurred_idx').on(t.occurredAt, t.sequence),
+    check('platform_audit_log_actor', sql`(${t.actorType} = 'SYSTEM') = (${t.actorId} is null)`),
+  ],
+).enableRLS();

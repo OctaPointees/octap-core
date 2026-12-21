@@ -298,6 +298,75 @@ describe('licenses (OCT-329, part 1)', () => {
       await platform().update(plans.GROWTH.id, { termMonthsAllowed: [] }).expect(400);
       await platform().update('00000000-0000-4000-8000-000000000000', { name: 'Nope' }).expect(404);
     });
+
+    it('records every plan change in the platform audit log, with the System Admin as actor', async () => {
+      const log = (query: Record<string, string> = {}, actor = 'admin') =>
+        ctx.http().get('/v1/platform/audit-log').query(query).set('Authorization', bearer(actor));
+      const created = (
+        await platform()
+          .create({
+            tier: 'STARTER',
+            name: 'Starter Plus',
+            monthlyPriceVnd: 1_490_000,
+            entitlements: plans.STARTER.entitlements,
+          })
+          .expect(201)
+      ).body;
+      await platform().update(created.id, { monthlyPriceVnd: 1_290_000, name: 'Starter Plus' }).expect(200);
+      // A change that changes nothing writes no row.
+      await platform().update(created.id, { monthlyPriceVnd: 1_290_000 }).expect(200);
+      // A refused change writes none either.
+      await platform('owner').update(created.id, { name: 'Mine' }).expect(403);
+
+      const items = (await log().expect(200)).body.items;
+      expect(items).toMatchObject([
+        {
+          action: 'license_plan.updated',
+          actor: { type: 'USER', id: ids.admin, label: 'admin' },
+          target: { type: 'license_plan', id: created.id },
+          changes: {
+            fields: ['monthlyPriceVnd'],
+            from: { monthlyPriceVnd: 1_490_000 },
+            to: { monthlyPriceVnd: 1_290_000 },
+          },
+        },
+        {
+          action: 'license_plan.created',
+          actor: { type: 'USER', id: ids.admin },
+          target: { type: 'license_plan', id: created.id },
+          changes: { plan: { tier: 'STARTER', name: 'Starter Plus', monthlyPriceVnd: 1_490_000 } },
+        },
+      ]);
+      // One admin's actions, a prefix of actions, one plan; a page and its cursor.
+      expect((await log({ actorId: ids.admin }).expect(200)).body.items).toHaveLength(2);
+      expect((await log({ actorId: ids.owner }).expect(200)).body.items).toEqual([]);
+      expect((await log({ action: 'license_plan.' }).expect(200)).body.items).toHaveLength(2);
+      expect((await log({ targetId: created.id, action: 'license_plan.created' }).expect(200)).body.items).toHaveLength(
+        1,
+      );
+      const first = (await log({ limit: '1' }).expect(200)).body;
+      expect(first.items).toHaveLength(1);
+      const next = (await log({ limit: '1', cursor: first.nextCursor }).expect(200)).body;
+      expect(next.items[0].action).toBe('license_plan.created');
+      await log({ cursor: '00000000-0000-4000-8000-000000000000' }).expect(400);
+      await log({ sort: 'asc' }).expect(400);
+      // System Admins only; no organization's log holds a plan change.
+      for (const actor of ['owner', 'developer', 'outsider']) await log({}, actor).expect(403);
+      expect(await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetType, 'license_plan'))).toEqual(
+        [],
+      );
+    });
+
+    it('keeps the platform audit log append-only and out of every tenant’s reach', async () => {
+      await platform().update(plans.GROWTH.id, { name: 'Growth 2' }).expect(200);
+      const appendOnly = { cause: expect.objectContaining({ message: expect.stringMatching(/append-only/) }) };
+      await expect(ctx.db.update(schema.platformAuditLog).set({ action: 'tampered' })).rejects.toMatchObject(
+        appendOnly,
+      );
+      await expect(ctx.db.delete(schema.platformAuditLog)).rejects.toMatchObject(appendOnly);
+      const seen = await withTenant(ctx.db, orgId, (tx) => tx.select().from(schema.platformAuditLog)).catch(() => []);
+      expect(seen).toEqual([]);
+    });
   });
 
   describe('where licenses come from', () => {
