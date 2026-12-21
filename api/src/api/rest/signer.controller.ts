@@ -78,9 +78,11 @@ export class SignerController {
   /**
    * The customer pressed Cancel in OctaP's box: what was held for the transaction goes back at once,
    * through the same cancel the store's API uses (`CANCELLED`, by the customer). A 409 when it was
-   * already signed, the same answer again when it was already cancelled, a 404 for bytes Core didn't
-   * prepare for this organization. The domain finds the hold; this layer calls the cancel, which the
-   * identity module can't reach (credits and rewards depend on it).
+   * already signed; a 404 once it was given back (the cancel forgets the bytes) and for bytes Core
+   * didn't prepare for this organization. "By the customer" means through this route: the store's
+   * page holds the same bytes and could call it too, which is harmless (the store can cancel anyway)
+   * but would be recorded as the customer's Cancel. The domain finds the hold; this layer calls the
+   * cancel, which the identity module can't reach (credits and rewards depend on it).
    */
   @Post('decline')
   @HttpCode(200)

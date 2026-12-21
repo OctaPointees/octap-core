@@ -193,7 +193,9 @@ export type CancelledBy = 'BUSINESS' | 'CUSTOMER';
 /**
  * `POST /v1/identity/signer/decline`: the customer pressed Cancel in OctaP's box. What was held for
  * the transaction (points, or the vouchers of a use) is given back at once. Answered only for bytes
- * Core prepared for this organization that still wait for the customer; anything else is a 404.
+ * Core prepared for this organization that still wait for the customer; anything else, including a
+ * second decline once the hold was given back, is a 404. Recorded as cancelled by the customer
+ * (`CancelledBy` `CUSTOMER`): it means through this route, which the store's page could also call.
  */
 export interface SignerDecline {
   status: 'CANCELLED';
