@@ -217,6 +217,7 @@ function installBrowser() {
         organizationId: src.searchParams.get('organizationId')!,
         allowedOrigins: [SHOP],
         approvePath: '/v1/identity/signer/approve',
+        declinePath: '/v1/identity/signer/decline',
       },
       {
         self: {

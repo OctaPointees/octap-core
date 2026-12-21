@@ -43,6 +43,9 @@ interface Harness {
   shows: Array<{ message: Record<string, unknown>; targetOrigin: string }>;
   /** The ids of the sign requests the frame said wait for the customer, in order. */
   waits: number[];
+  /** What the frame told Core the customer cancelled, in order; `declineFails` makes Core unreachable for it. */
+  declines: Array<{ organizationId: string; transactionBytes: string; credentials: unknown }>;
+  declineFails?: boolean;
 }
 
 const SUMMARY = {
@@ -85,6 +88,8 @@ function start(
   const customer: Harness['customer'] = { confirms: true, asked: [] };
   const shows: Harness['shows'] = [];
   const waits: Harness['waits'] = [];
+  const declines: Harness['declines'] = [];
+  const control = { declineFails: false };
   const frame: Record<string, unknown> = {
     addEventListener: (type: string, fn: typeof listener) => {
       if (type === 'message') listener = fn;
@@ -113,6 +118,7 @@ function start(
       organizationId: options.organizationId ?? ORG,
       allowedOrigins: [SHOP, 'http://localhost:3000'],
       approvePath: '/v1/identity/signer/approve',
+      declinePath: '/v1/identity/signer/decline',
     },
     {
       self: frame as never,
@@ -133,6 +139,11 @@ function start(
           }),
       fetch: (async (path: string, init: RequestInit) => {
         const body = JSON.parse(init.body as string) as { transactionBytes: string };
+        if (path === '/v1/identity/signer/decline') {
+          if (control.declineFails) throw new TypeError('Failed to fetch');
+          declines.push({ ...JSON.parse(init.body as string), credentials: init.credentials });
+          return new Response(JSON.stringify({ status: 'CANCELLED' }), { status: 200 });
+        }
         approvals.push({ path, ...JSON.parse(init.body as string), credentials: init.credentials });
         if (approve.gate) await approve.gate;
         if (approve.failWith === 'network') throw new TypeError('Failed to fetch');
@@ -157,6 +168,13 @@ function start(
     customer,
     shows,
     waits,
+    declines,
+    get declineFails() {
+      return control.declineFails;
+    },
+    set declineFails(fails: boolean | undefined) {
+      control.declineFails = !!fails;
+    },
     setNow: (ms) => (now = ms),
     send: (data, origin = SHOP, from = parent) =>
       new Promise((resolve) => {
@@ -339,10 +357,11 @@ describe('the signing frame', () => {
     expect(next).toMatchObject({ ok: true });
   });
 
-  it('signs nothing when the customer cancels, and says so', async () => {
+  it('signs nothing when the customer cancels, says so, and tells Core so the hold goes back now', async () => {
     const publicKey = await newKey(h);
     h.customer.confirms = false;
-    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    const transactionBytes = await txBytes();
+    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes }));
     expect(reply).toEqual({
       octapSigner: 1,
       id: 2,
@@ -351,6 +370,15 @@ describe('the signing frame', () => {
       message: 'You cancelled. Nothing was signed.',
     });
     expect(h.customer.asked).toHaveLength(1);
+    expect(h.declines).toEqual([{ organizationId: ORG, transactionBytes, credentials: 'omit' }]);
+  });
+
+  it('still answers the page when Core cannot be told of the Cancel', async () => {
+    const publicKey = await newKey(h);
+    h.customer.confirms = false;
+    h.declineFails = true;
+    const reply = await h.send(request(2, 'sign', { publicKey, transactionBytes: await txBytes() }));
+    expect(reply).toMatchObject({ ok: false, error: 'declined' });
   });
 
   it('never asks the customer about a transaction Core refuses', async () => {
@@ -600,6 +628,8 @@ describe('the signing frame, several transactions with one confirmation', () => 
     );
     expect(reply).toMatchObject({ ok: false, error: 'declined' });
     expect(reply!.signatures).toBeUndefined();
+    // One Cancel gives back every hold in the box.
+    expect(h.declines).toHaveLength(2);
   });
 
   it('asks nothing and signs nothing when Core refuses any one of them', async () => {
@@ -727,6 +757,7 @@ describe("the signing frame's page", () => {
       organizationId: '11111111-1111-4111-8111-111111111111',
       allowedOrigins: ['https://shop.example/</script><script>alert(1)</script>'],
       approvePath: '/v1/identity/signer/approve',
+      declinePath: '/v1/identity/signer/decline',
     });
     expect(html.match(/<\/script>/g)).toHaveLength(1);
     expect(html).toContain('\\u003c/script>');
@@ -737,6 +768,7 @@ describe("the signing frame's page", () => {
       organizationId: '11111111-1111-4111-8111-111111111111',
       allowedOrigins: ['https://shop.example'],
       approvePath: '/v1/identity/signer/approve',
+      declinePath: '/v1/identity/signer/decline',
     });
     expect(html).toContain('<style nonce="nonce-1">');
     expect(html).toContain('document: window.document');

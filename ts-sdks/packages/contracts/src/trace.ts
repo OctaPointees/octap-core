@@ -1,3 +1,4 @@
+import type { CancelledBy } from './identity.js';
 import type { EvidencePeriodStatus } from './evidence.js';
 import type { LedgerRecord } from './ledger.js';
 import type { LoyaltyTxStatus, LoyaltyTxType, TransactionFailureCode } from './loyalty.js';
@@ -136,6 +137,8 @@ export type TraceMomentKind =
 export interface TraceMoment {
   kind: TraceMomentKind;
   at: string;
+  /** On `CANCELLED`: who cancelled it, when OctaP knows. */
+  by?: CancelledBy;
 }
 
 export interface TraceWrite {

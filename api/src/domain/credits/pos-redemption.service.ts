@@ -16,6 +16,7 @@ import { voucherClaimIssuedAt } from '#domain/rewards/voucher-issued-at.js';
 import { mapHoldCancelError } from './hold-cancel-error.js';
 import type {
   CancelRedemptionResponse,
+  CancelledBy,
   ReservePosRedemptionRequest,
   ReservePosRedemptionResponse,
   FinalizePosRedemptionRequest,
@@ -150,9 +151,13 @@ export class PosRedemptionService {
    * commits, so no fresh copy of them is handed out; a finalize with bytes already handed out is
    * refused by the closed command.
    */
-  async cancel(organizationId: string, transactionId: string): Promise<CancelRedemptionResponse> {
+  async cancel(
+    organizationId: string,
+    transactionId: string,
+    by: CancelledBy = 'BUSINESS',
+  ): Promise<CancelRedemptionResponse> {
     const { transaction } = await this.creditsRepo
-      .cancelPendingRedemption({ organizationId, transactionId })
+      .cancelPendingRedemption({ organizationId, transactionId, by })
       .catch(mapHoldCancelError);
     const digest = await this.redis.get(idemKey(organizationId, transaction.idempotencyKey));
     if (digest) await this.redis.del(reserveKey(digest));

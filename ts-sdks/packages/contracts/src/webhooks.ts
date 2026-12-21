@@ -1,3 +1,4 @@
+import type { CancelledBy } from './identity.js';
 import type { DisputeKind, DisputeRejectReason, DisputeResolution } from './disputes.js';
 import type { ProgramRuleChange, ProgramRulesVersion } from './program-terms.js';
 import type {
@@ -357,6 +358,11 @@ export interface CreditsRedemptionFailedEventData {
   /** The points that were held, and are back in the balance. */
   pointsAmount: number;
   failureCode: RedemptionFailureCode;
+  /**
+   * Who cancelled it, when `failureCode` is `CANCELLED`: the business (through the API) or the
+   * customer (Cancel in OctaP's confirmation box). Absent otherwise.
+   */
+  cancelledBy?: CancelledBy;
 }
 
 /** A membership level as an event carries it: its name and extra points when the event was recorded. */

@@ -19584,6 +19584,26 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "summary"
     ]
   },
+  "SignerController_decline_Body": {
+    "type": "object",
+    "properties": {
+      "organizationId": {},
+      "transactionBytes": {}
+    }
+  },
+  "SignerController_decline_Response": {
+    "description": "`POST /v1/identity/signer/decline`: the customer pressed Cancel in OctaP's box. What was held for\nthe transaction (points, or the vouchers of a use) is given back at once. Answered only for bytes\nCore prepared for this organization that still wait for the customer; anything else is a 404.",
+    "type": "object",
+    "properties": {
+      "status": {
+        "type": "string",
+        "const": "CANCELLED"
+      }
+    },
+    "required": [
+      "status"
+    ]
+  },
   "SignerController_page_Query": {
     "type": "object",
     "properties": {
@@ -29341,6 +29361,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "$ref": "#/components/schemas/TraceMomentKind"
       },
       "at": {
+        "type": "string"
+      },
+      "by": {
+        "description": "On `CANCELLED`: who cancelled it, when OctaP knows.",
+        "enum": [
+          "BUSINESS",
+          "CUSTOMER"
+        ],
         "type": "string"
       }
     },

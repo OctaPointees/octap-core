@@ -5,8 +5,7 @@ import {
   timelineOf,
   waitingOfCommand,
 } from '#domain/credits/ledger-record.js';
-import { VOUCHER_USE_CANCELLED } from '#infra/db/repositories/rewards.repository.js';
-import { awaitingUntil, insufficientPoints } from '#infra/db/repositories/credits.repository.js';
+import { awaitingUntil, CANCELLED_BY, insufficientPoints } from '#infra/db/repositories/credits.repository.js';
 
 const AT = new Date('2026-12-01T10:00:00Z');
 
@@ -238,7 +237,8 @@ describe('timelineOf (Trace phase 2)', () => {
         },
         record: { status: 'FAILED', digest: null, confirmedAt: null },
       }).map((moment) => moment.kind);
-    expect(use(VOUCHER_USE_CANCELLED)).toEqual(['HELD', 'CANCELLED']);
+    expect(use(CANCELLED_BY.BUSINESS)).toEqual(['HELD', 'CANCELLED']);
+    expect(use(CANCELLED_BY.CUSTOMER)).toEqual(['HELD', 'CANCELLED']);
     expect(use('no transaction was ever sent for this command')).toEqual(['HELD', 'RELEASED']);
   });
 
@@ -256,6 +256,33 @@ describe('timelineOf (Trace phase 2)', () => {
         record: { status: 'FAILED', digest: null, confirmedAt: null },
       }).map((moment) => moment.kind),
     ).toEqual(['ACCEPTED', 'FAILED']);
+  });
+
+  it("says who cancelled a hold: the business or the customer in OctaP's box", () => {
+    const cancelled = (errorMessage: string) =>
+      timelineOf({
+        transaction: {
+          createdAt: at('2026-12-21T10:00:00Z'),
+          updatedAt: at('2026-12-21T10:00:40Z'),
+          status: 'FAILED',
+          failureCode: 'CANCELLED',
+        },
+        command: {
+          status: 'FAILED',
+          suiTxDigest: null,
+          updatedAt: at('2026-12-21T10:00:40Z'),
+          commandType: 'CREDIT_POS_REDEEM_RESERVE',
+          customerAskedAt: at('2026-12-21T10:00:20Z'),
+          errorMessage,
+        },
+        record: { status: 'FAILED', digest: null, confirmedAt: null },
+      }).at(-1);
+    expect(cancelled(CANCELLED_BY.CUSTOMER)).toEqual({
+      kind: 'CANCELLED',
+      at: '2026-12-21T10:00:40.000Z',
+      by: 'CUSTOMER',
+    });
+    expect(cancelled(CANCELLED_BY.BUSINESS)).toMatchObject({ kind: 'CANCELLED', by: 'BUSINESS' });
   });
 
   it('has no timeline for a write with no chain side', () => {

@@ -1,4 +1,5 @@
 import type {
+  CancelledBy,
   LedgerRecord,
   LedgerWaiting,
   LoyaltyTxStatus,
@@ -10,9 +11,10 @@ import type {
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
   awaitingUntil,
+  cancelledByOf,
   CUSTOMER_REDEEM_COMMAND_TYPES,
 } from '#infra/db/repositories/credits.repository.js';
-import { VOUCHER_USE_CANCELLED, VOUCHER_USE_COMMAND_TYPE } from '#infra/db/repositories/rewards.repository.js';
+import { VOUCHER_USE_COMMAND_TYPE } from '#infra/db/repositories/rewards.repository.js';
 import { RESERVE_TTL_SECONDS } from './pos-redemption.service.js';
 
 /** A durable command's columns that say how far its chain write got. */
@@ -159,7 +161,9 @@ export function timelineOf(write: {
 }): TraceMoment[] {
   const { transaction, command, record } = write;
   const customer = !!command?.commandType && CUSTOMER_SIGNED.includes(command.commandType);
-  const moments: { kind: TraceMomentKind; at: Date }[] = [];
+  const moments: { kind: TraceMomentKind; at: Date; by?: CancelledBy }[] = [];
+  // Who cancelled a hold, from its command (either cancel writes its own note there).
+  const by = cancelledByOf(command?.errorMessage);
   const start = transaction?.createdAt ?? command?.createdAt;
   // A write with no chain side (an expiry kept before records existed) has no timeline.
   if (start && (command || record)) moments.push({ kind: customer ? 'HELD' : 'ACCEPTED', at: start });
@@ -167,21 +171,25 @@ export function timelineOf(write: {
   if (command?.digestRecordedAt) moments.push({ kind: customer ? 'SIGNED' : 'SENT', at: command.digestRecordedAt });
   if (record?.status === 'CONFIRMED' && record.confirmedAt)
     moments.push({ kind: 'CONFIRMED', at: new Date(record.confirmedAt) });
-  if (transaction?.status === 'FAILED')
-    moments.push({ kind: endOf(transaction.failureCode), at: transaction.updatedAt ?? command?.updatedAt ?? start! });
-  else if (!transaction && command?.status === 'FAILED')
+  if (transaction?.status === 'FAILED') {
+    const kind = endOf(transaction.failureCode);
     moments.push({
-      kind:
-        command.errorMessage === VOUCHER_USE_CANCELLED
-          ? 'CANCELLED'
-          : // Released only what the customer held: a write OctaP sends itself just failed.
-            command.suiTxDigest || !customer
-            ? 'FAILED'
-            : 'RELEASED',
-      at: command.updatedAt,
+      kind,
+      at: transaction.updatedAt ?? command?.updatedAt ?? start!,
+      ...(kind === 'CANCELLED' && by ? { by } : {}),
     });
+  } else if (!transaction && command?.status === 'FAILED')
+    moments.push(
+      by
+        ? { kind: 'CANCELLED', at: command.updatedAt, by }
+        : {
+            // Released only what the customer held: a write OctaP sends itself just failed.
+            kind: command.suiTxDigest || !customer ? 'FAILED' : 'RELEASED',
+            at: command.updatedAt,
+          },
+    );
   return moments
     .map((moment, order) => ({ ...moment, order }))
     .sort((a, b) => a.at.getTime() - b.at.getTime() || a.order - b.order)
-    .map(({ kind, at }) => ({ kind, at: at.toISOString() }));
+    .map(({ kind, at, by: who }) => ({ kind, at: at.toISOString(), ...(who ? { by: who } : {}) }));
 }

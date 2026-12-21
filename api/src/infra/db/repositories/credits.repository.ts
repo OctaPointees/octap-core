@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
   EARN_AWAITING_BUDGET_HOURS,
   voucherUseDeadline,
+  type CancelledBy,
   type EarnFailureCode,
   type PosRedemptionBenefit,
   type VoucherRefundPolicySnapshot,
@@ -575,6 +576,22 @@ const BALANCE_COMMAND_TYPES = [
  * left the cache, so no finalize can still land against it.
  */
 export const ABANDONED_POS_HOLD_GRACE_MS = 30 * 60 * 1000;
+
+/**
+ * The error a hold's command keeps when it is cancelled before the customer signed, by who did it:
+ * the trace's timeline reads who cancelled it from this.
+ */
+export const CANCELLED_BY: Record<CancelledBy, string> = {
+  BUSINESS: 'Cancelled by the business before the customer signed',
+  CUSTOMER: "Cancelled by the customer in OctaP's confirmation box",
+};
+
+/** Who cancelled a hold, from its command's error; null when it wasn't cancelled. */
+export function cancelledByOf(errorMessage: string | null | undefined): CancelledBy | null {
+  if (errorMessage === CANCELLED_BY.BUSINESS) return 'BUSINESS';
+  if (errorMessage === CANCELLED_BY.CUSTOMER) return 'CUSTOMER';
+  return null;
+}
 
 /**
  * The refusal of a spend the balance can't cover. It keeps its "Insufficient points" start (stores
@@ -1888,6 +1905,8 @@ export class CreditsRepository {
   async cancelPendingRedemption(params: {
     organizationId: string;
     transactionId: string;
+    /** The business through the API (the default), or the customer in OctaP's box. */
+    by?: CancelledBy;
   }): Promise<{ transaction: typeof loyaltyTransactions.$inferSelect; replayed: boolean }> {
     return withTenant(this.db, params.organizationId, async (tx) => {
       const [hold] = await tx
@@ -1926,7 +1945,7 @@ export class CreditsRepository {
       const now = new Date();
       await tx
         .update(operations)
-        .set({ status: 'FAILED', errorMessage: 'Cancelled by the business before the customer signed', updatedAt: now })
+        .set({ status: 'FAILED', errorMessage: CANCELLED_BY[params.by ?? 'BUSINESS'], updatedAt: now })
         .where(eq(operations.id, command.id));
       await settleVoucherClaim(tx, hold.id, { confirmed: false });
       const [cancelled] = await tx
@@ -1943,6 +1962,7 @@ export class CreditsRepository {
           organizationEndUserId: hold.organizationCustomerId,
           pointsAmount: Number(hold.pointsAmount),
           failureCode: 'CANCELLED',
+          cancelledBy: params.by ?? 'BUSINESS',
         },
       });
       const ownership = await lockOwnership(tx, hold.organizationCustomerId);
