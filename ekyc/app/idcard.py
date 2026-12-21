@@ -102,11 +102,29 @@ def parse_qr_text(text: str) -> IdCardData | None:
     )
 
 
+# Enlargements tried when the QR code isn't found at the photo's own size: in a small photo (a phone
+# photo sent through a chat app comes out about 1100 px wide) its modules are 2-3 px, too few for the
+# detector, though the code is sharp. A QR code has error correction: it reads right or not at all.
+# An enlargement past QR_ENLARGED_MAX_SIDE is skipped: a large photo has pixels enough, and each try
+# on a 3200 px image costs about a second.
+QR_ENLARGEMENTS = (2.0, 1.5)
+QR_ENLARGED_MAX_SIDE = 2400
+
+
 def _decode_qr(image: np.ndarray) -> list[str]:
     texts: list[str] = []
     if hasattr(cv2, "wechat_qrcode_WeChatQRCode"):
-        found, _ = cv2.wechat_qrcode_WeChatQRCode().detectAndDecode(image)
-        texts.extend(t for t in found if t)
+        detector = cv2.wechat_qrcode_WeChatQRCode()
+        longest = max(image.shape[:2])
+        scales = [1.0, *(s for s in QR_ENLARGEMENTS if longest * s <= QR_ENLARGED_MAX_SIDE)]
+        for scale in scales:
+            candidate = image
+            if scale != 1.0:
+                candidate = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+            found, _ = detector.detectAndDecode(candidate)
+            texts.extend(t for t in found if t)
+            if texts:
+                break
     if not texts:
         detector = cv2.QRCodeDetector()
         for candidate in (image, cv2.resize(image, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)):
@@ -226,10 +244,28 @@ def mrz_name_agrees(full_name: str, mrz_name: str) -> bool:
     return previous[-1] <= MRZ_NAME_SLIPS
 
 
+def repair_mrz_line(line: str) -> str:
+    """Undoes Tesseract's commonest slip on the MRZ: fillers read as `K` (`<K<K<`; no Vietnamese card
+    has a one-letter word or field between fillers), which also makes a line longer than 30, as a
+    `<<` comes out `<K<`. A line still too long then loses fillers from its longest run, which carries
+    nothing. A wrong repair can't pass: every field but the name has a check digit, and the name is
+    compared with the QR code's."""
+    previous = None
+    while previous != line:
+        previous, line = line, re.sub(r"<K<", "<<<", line)
+    if len(line) > MRZ_LENGTH:
+        runs = list(re.finditer(r"<{2,}", line))
+        if runs:
+            run = max(runs, key=lambda match: len(match.group()))
+            extra = min(len(line) - MRZ_LENGTH, len(run.group()) - 1)
+            line = line[: run.start()] + line[run.start() + extra :]
+    return line
+
+
 def find_mrz_lines(text: str) -> list[str] | None:
-    """The three MRZ lines in OCR text. Tesseract often drops trailing `<` fillers, so the second and
-    third lines may come out short; parse_mrz pads them back to 30."""
-    candidates = [re.sub(r"\s+", "", line).upper() for line in text.splitlines()]
+    """The three MRZ lines in OCR text, repaired (`repair_mrz_line`). Tesseract often drops trailing
+    `<` fillers, so the second and third lines may come out short; parse_mrz pads them back to 30."""
+    candidates = [repair_mrz_line(re.sub(r"\s+", "", line).upper()) for line in text.splitlines()]
     candidates = [c for c in candidates if MRZ_LINE.match(c)]
     for i in range(len(candidates) - 2):
         first = candidates[i]
