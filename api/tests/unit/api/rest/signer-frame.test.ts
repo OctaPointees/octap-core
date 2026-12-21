@@ -28,7 +28,15 @@ interface Harness {
   send(data: unknown, origin?: string, source?: unknown): Promise<Record<string, unknown> | undefined>;
   parent: { postMessage: ReturnType<typeof vi.fn> };
   setNow(ms: number): void;
-  approve: { ok: boolean; failWith?: number | 'network'; summary?: unknown };
+  /** `summaries`: one per approval, in order, before falling back to `summary`; `refuse`: the approvals (1-based) Core refuses. */
+  approve: {
+    ok: boolean;
+    failWith?: number | 'network';
+    summary?: unknown;
+    summaries?: unknown[];
+    refuse?: number[];
+    gate?: Promise<void>;
+  };
   /** The customer's answer in the confirmation, and each summary the frame showed. */
   customer: { confirms: boolean; asked: unknown[]; answer?: () => Promise<boolean> };
   /** The `show` requests the frame sent its parent, in order. */
@@ -117,22 +125,25 @@ function start(
       ...(options.noConfirm || options.document
         ? {}
         : {
-            confirm: async (summary: unknown) => {
-              customer.asked.push(summary);
+            confirm: async ({ summaries, order }) => {
+              // One transaction, no order: the summary alone, as most tests read it.
+              customer.asked.push(summaries.length === 1 && !order ? summaries[0] : { summaries, order });
               return customer.answer ? customer.answer() : customer.confirms;
             },
           }),
       fetch: (async (path: string, init: RequestInit) => {
         const body = JSON.parse(init.body as string) as { transactionBytes: string };
         approvals.push({ path, ...JSON.parse(init.body as string), credentials: init.credentials });
+        if (approve.gate) await approve.gate;
         if (approve.failWith === 'network') throw new TypeError('Failed to fetch');
         if (approve.failWith) return new Response('{}', { status: approve.failWith });
-        if (!approve.ok)
+        if (!approve.ok || approve.refuse?.includes(approvals.length))
           return new Response(JSON.stringify({ message: 'OctaP did not prepare this transaction for this store.' }), {
             status: 403,
           });
         const digest = blake2b(messageWithIntent('TransactionData', fromBase64(body.transactionBytes)), { dkLen: 32 });
-        return new Response(JSON.stringify({ signingDigest: toBase64(digest), summary: approve.summary }), {
+        const summary = approve.summaries?.length ? approve.summaries.shift() : approve.summary;
+        return new Response(JSON.stringify({ signingDigest: toBase64(digest), summary }), {
           status: 200,
         });
       }) as never,
@@ -551,6 +562,115 @@ function fakeIndexedDb(options: { failOpen?: boolean } = {}) {
   };
 }
 
+describe('the signing frame, several transactions with one confirmation', () => {
+  const USE = {
+    kind: 'VOUCHER_USE',
+    organizationName: 'Thread & Co.',
+    pointsAmount: 0,
+    vouchers: [{ title: '10% off', code: 'WIN10' }],
+  };
+  const ORDER = { currency: 'VND', subtotal: 898000, total: 708200 };
+  let h: Harness;
+  let publicKey: string;
+  beforeEach(async () => {
+    h = start();
+    publicKey = await newKey(h);
+  });
+
+  it('asks once about every transaction and the order, and signs each on that one yes', async () => {
+    h.approve.summaries = [SUMMARY, USE];
+    const points = await txBytes();
+    const voucher = await txBytes();
+    const reply = await h.send(
+      request(2, 'signMany', { publicKey, transactionBytes: [points, voucher], order: ORDER }),
+    );
+    expect(h.customer.asked).toEqual([{ summaries: [SUMMARY, USE], order: ORDER }]);
+    expect(h.shows).toHaveLength(1);
+    expect(h.approvals).toHaveLength(2);
+    const signatures = reply!.signatures as string[];
+    expect(signatures).toHaveLength(2);
+    for (const [i, bytes] of [points, voucher].entries())
+      expect((await verifyTransactionSignature(fromBase64(bytes), signatures[i]!)).toSuiPublicKey()).toBe(publicKey);
+  });
+
+  it('signs none of them when the customer cancels', async () => {
+    h.customer.confirms = false;
+    const reply = await h.send(
+      request(2, 'signMany', { publicKey, transactionBytes: [await txBytes(), await txBytes()] }),
+    );
+    expect(reply).toMatchObject({ ok: false, error: 'declined' });
+    expect(reply!.signatures).toBeUndefined();
+  });
+
+  it('asks nothing and signs nothing when Core refuses any one of them', async () => {
+    h.approve.refuse = [2];
+    const reply = await h.send(
+      request(2, 'signMany', { publicKey, transactionBytes: [await txBytes(), await txBytes()] }),
+    );
+    expect(reply).toMatchObject({ ok: false, error: 'refused' });
+    expect(h.customer.asked).toEqual([]);
+    expect(h.shows).toEqual([]);
+  });
+
+  it('asks nothing when Core cannot describe any one of them', async () => {
+    h.approve.summaries = [SUMMARY, { kind: 'VOUCHER_USE', organizationName: '', pointsAmount: 0, vouchers: [] }];
+    const reply = await h.send(
+      request(2, 'signMany', { publicKey, transactionBytes: [await txBytes(), await txBytes()] }),
+    );
+    expect(reply).toMatchObject({ ok: false, error: 'unavailable' });
+    expect(h.customer.asked).toEqual([]);
+  });
+
+  it.each([
+    ['none', []],
+    ['too many', ['a', 'b', 'c', 'd', 'e', 'f']],
+    ['the same one twice', ['a', 'a']],
+    ['not text', ['a', 1]],
+    ['not a list', 'a'],
+  ])('refuses a request with %s', async (_case, transactionBytes) => {
+    const reply = await h.send(request(2, 'signMany', { publicKey, transactionBytes }));
+    expect(reply).toMatchObject({ ok: false, error: 'invalid' });
+    expect(h.approvals).toEqual([]);
+  });
+
+  it.each([
+    ['a lower-case currency', { ...ORDER, currency: 'vnd' }],
+    ['a total above the subtotal', { ...ORDER, total: 900000 }],
+    ['a negative amount', { ...ORDER, total: -1 }],
+    ['a fraction', { ...ORDER, subtotal: 1.5 }],
+    ['text for a number', { ...ORDER, total: '0' }],
+  ])('leaves out an order with %s', async (_case, order) => {
+    await h.send(request(2, 'signMany', { publicKey, transactionBytes: [await txBytes()], order }));
+    expect(h.customer.asked).toEqual([SUMMARY]);
+  });
+
+  it('never shows a box the page stopped waiting for while Core was still approving', async () => {
+    let release: () => void = () => undefined;
+    h.approve.gate = new Promise<void>((resolve) => (release = resolve));
+    void h.send(request(2, 'signMany', { publicKey, transactionBytes: [await txBytes(), await txBytes()] }));
+    for (let i = 0; i < 50 && h.approvals.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    void h.send(request(9, 'cancel', { target: 2 }));
+    release();
+    expect(await replyTo(h, 2)).toMatchObject({ ok: false, error: 'cancelled' });
+    expect(h.customer.asked).toEqual([]);
+    expect(h.shows).toEqual([]);
+    expect(h.approvals).toHaveLength(1);
+    // the next signature is asked at once, not stuck behind it
+    h.approve.gate = undefined;
+    expect(await h.send(request(3, 'sign', { publicKey, transactionBytes: await txBytes() }))).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('closes the one confirmation when the page stops waiting, and signs none', async () => {
+    h.customer.answer = () => new Promise<boolean>(() => undefined);
+    void h.send(request(2, 'signMany', { publicKey, transactionBytes: [await txBytes(), await txBytes()] }));
+    for (let i = 0; i < 50 && h.shows.length === 0; i++) await new Promise((r) => setTimeout(r, 5));
+    void h.send(request(9, 'cancel', { target: 2 }));
+    expect(await replyTo(h, 2)).toMatchObject({ ok: false, error: 'cancelled' });
+  });
+});
+
 describe("the signing frame's storage and failures", () => {
   it('keeps keys in IndexedDB, so a reloaded frame still signs with them', async () => {
     const db = fakeIndexedDb();
@@ -702,6 +822,14 @@ class FakeDocument {
       shop: by('shop')[0]?.textContent,
       rows: by('label').map((label, i) => [label.textContent, by('value')[i]?.textContent]),
       note: by('note')[0]?.textContent,
+      brand: by('brand-name')[0]?.textContent,
+      order: els
+        .filter((el) => el.className.startsWith('order-label'))
+        .map((label, i) => [
+          label.textContent,
+          els.filter((el) => el.className.startsWith('order-value'))[i]?.textContent,
+        ]),
+      from: by('order-from')[0]?.textContent,
       cancel: by('cancel')[0]!,
       confirm: by('confirm')[0]!,
     };
@@ -843,6 +971,83 @@ describe("the signing frame's confirmation on its own page", () => {
     doc.key('Escape');
     expect(await reply).toMatchObject({ ok: false, error: 'declined' });
     expect(doc.dialog).toBeNull();
+  });
+
+  it('lists everything a checkout signs in one box, with the store order apart and Confirm and pay', async () => {
+    const doc = new FakeDocument();
+    const h = start({ document: doc as unknown as Document, language: 'en-US' });
+    h.approve.summaries = [
+      { kind: 'POINTS_REDEMPTION', organizationName: 'Thread & Co.', pointsAmount: 1000, vouchers: [] },
+      {
+        kind: 'VOUCHER_USE',
+        organizationName: 'Thread & Co.',
+        pointsAmount: 0,
+        vouchers: [{ title: '10% off', code: 'WIN10' }],
+      },
+    ];
+    const publicKey = await newKey(h);
+    void h.send(
+      request(2, 'signMany', {
+        publicKey,
+        transactionBytes: [await txBytes(), await txBytes()],
+        order: { currency: 'VND', subtotal: 898000, total: 708200 },
+      }),
+    );
+    for (let i = 0; i < 50 && !doc.dialog; i++) await pause(5);
+    expect(doc.dialog).toMatchObject({
+      title: 'Confirm this order?',
+      shop: 'At Thread & Co.',
+      rows: [
+        ['Voucher', '10% off (WIN10)'],
+        ['Points spent', '1,000 points'],
+      ],
+      order: [
+        ['Subtotal', '₫898,000'],
+        ['Discounts', '−₫189,800'],
+        ['You pay', '₫708,200'],
+      ],
+      from: 'Amounts from Thread & Co.',
+      brand: 'OctaP',
+    });
+    expect(doc.dialog!.confirm.textContent).toBe('Confirm and pay');
+    await pause(CONFIRM_DELAY_MS);
+    doc.dialog!.confirm.click();
+    const signed = await replyTo(h, 2);
+    expect(signed!.signatures).toHaveLength(2);
+    expect(doc.dialog).toBeNull();
+  });
+
+  it('words a checkout in Vietnamese', async () => {
+    const doc = new FakeDocument();
+    const h = start({ document: doc as unknown as Document, language: 'vi' });
+    h.approve.summary = {
+      kind: 'POINTS_REDEMPTION',
+      organizationName: 'Thread & Co.',
+      pointsAmount: 1000,
+      vouchers: [],
+    };
+    const publicKey = await newKey(h);
+    void h.send(
+      request(2, 'signMany', {
+        publicKey,
+        transactionBytes: [await txBytes()],
+        order: { currency: 'VND', subtotal: 200000, total: 200000 },
+      }),
+    );
+    for (let i = 0; i < 50 && !doc.dialog; i++) await pause(5);
+    expect(doc.dialog).toMatchObject({
+      title: 'Xác nhận đơn hàng này?',
+      rows: [['Điểm bị trừ', '1.000 điểm']],
+      // No discount, no discount line.
+      order: [
+        ['Tạm tính', '200.000\u00a0₫'],
+        ['Bạn trả', '200.000\u00a0₫'],
+      ],
+      from: 'Số tiền do Thread & Co. cung cấp',
+    });
+    expect(doc.dialog!.confirm.textContent).toBe('Xác nhận và thanh toán');
+    doc.dialog!.cancel.click();
+    expect(await replyTo(h, 2)).toMatchObject({ ok: false, error: 'declined' });
   });
 
   it('takes its confirmation off the page when the page stops waiting', async () => {

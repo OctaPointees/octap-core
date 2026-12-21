@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 0.6.0
+
+Needs Core with the signing frame that answers `signMany` (the release after 2026-12-21). Against an
+older Core, `signTransactions` fails with `signer-unavailable`; everything else works as in 0.5.0.
+
+### Added
+
+- **One confirmation for a whole checkout.** `signTransactions(transactionBytes[], { order })` signs up
+  to 5 transactions with one OctaP box: it lists every point amount and voucher Core says they spend,
+  and one Confirm signs them all (Cancel signs none). Pass `order` (`currency`, `subtotal`, `total`, in
+  minor units) at Pay: the box then shows your order apart, under your store's name, and its button
+  reads **Confirm and pay**. The order is shown, never signed. Each transaction still settles on its
+  own: finalize each.
+- `finalizeVoucherUse(use, signature)` finalizes a voucher use signed with `signTransactions`.
+- Types `OrderSummary` and `SignTransactionsOptions`.
+
 ## 0.5.0
 
 Upgrade before Core's signing frame starts asking customers to confirm: on the old 30-second
