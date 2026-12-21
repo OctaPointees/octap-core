@@ -21,6 +21,10 @@ export interface CommandProgressRow {
   confirmedAt?: Date | null;
   commandType?: string | null;
   createdAt?: Date | null;
+  /** When the customer was shown it, and when its digest was recorded (the trace's timeline). */
+  customerAskedAt?: Date | null;
+  digestRecordedAt?: Date | null;
+  errorMessage?: string | null;
 }
 
 /** A loyalty transaction with the chain transaction that confirmed it, if any. */
@@ -30,6 +34,8 @@ export interface ChainLinkedTransactionRow {
   digest: string | null;
   confirmedAt: Date | null;
   createdAt: Date;
+  /** When it last changed: for a FAILED one, when it ended. */
+  updatedAt?: Date;
   failureCode: (typeof loyaltyTransactions.$inferSelect)['failureCode'];
   /** The command it was accepted with: what it waits for while PENDING. */
   command: CommandProgressRow | null;
@@ -190,6 +196,7 @@ async function chainLinkedTransaction(
       digest: blockchainTransactions.digest,
       confirmedAt: blockchainTransactions.confirmedAt,
       createdAt: loyaltyTransactions.createdAt,
+      updatedAt: loyaltyTransactions.updatedAt,
       failureCode: loyaltyTransactions.failureCode,
       command: commandProgressColumns,
     })

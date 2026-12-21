@@ -1,10 +1,18 @@
-import type { LedgerRecord, LedgerWaiting, LoyaltyTxStatus, LoyaltyTxType } from '@octap/contracts';
+import type {
+  LedgerRecord,
+  LedgerWaiting,
+  LoyaltyTxStatus,
+  LoyaltyTxType,
+  TraceMoment,
+  TraceMomentKind,
+  TransactionFailureCode,
+} from '@octap/contracts';
 import {
   ABANDONED_POS_HOLD_GRACE_MS,
   awaitingUntil,
   CUSTOMER_REDEEM_COMMAND_TYPES,
 } from '#infra/db/repositories/credits.repository.js';
-import { VOUCHER_USE_COMMAND_TYPE } from '#infra/db/repositories/rewards.repository.js';
+import { VOUCHER_USE_CANCELLED, VOUCHER_USE_COMMAND_TYPE } from '#infra/db/repositories/rewards.repository.js';
 import { RESERVE_TTL_SECONDS } from './pos-redemption.service.js';
 
 /** A durable command's columns that say how far its chain write got. */
@@ -17,6 +25,10 @@ export interface CommandProgress {
   /** Read where a PENDING write should say what it waits for (`LedgerRecord.waiting`). */
   commandType?: string | null;
   createdAt?: Date | null;
+  /** When the customer was shown it, and when its digest was recorded (the trace's timeline). */
+  customerAskedAt?: Date | null;
+  digestRecordedAt?: Date | null;
+  errorMessage?: string | null;
 }
 
 /** Commands that wait for the customer to confirm in OctaP's box before anything is sent. */
@@ -125,4 +137,51 @@ function budgetWait(
     since: (command?.updatedAt ?? transaction.createdAt).toISOString(),
     until: awaitingUntil(transaction.createdAt).toISOString(),
   };
+}
+
+/** What ended a failed write, from its code (a transaction) or its command (a voucher use). */
+function endOf(failureCode: TransactionFailureCode | null | undefined): TraceMomentKind {
+  if (failureCode === 'NOT_SIGNED') return 'RELEASED';
+  if (failureCode === 'CANCELLED') return 'CANCELLED';
+  return 'FAILED';
+}
+
+/**
+ * A write's timeline (`TraceWrite.timeline`), from the times OctaP keeps: when it was accepted (and
+ * what it held), when the customer was shown it, when it was signed or sent, and how it ended.
+ * Oldest first. Nothing is guessed: a time not recorded (a write from before these were kept, a
+ * customer who never saw the box) is simply left out.
+ */
+export function timelineOf(write: {
+  transaction?: { createdAt: Date; updatedAt?: Date; status: string; failureCode?: TransactionFailureCode | null };
+  command: CommandProgress | null;
+  record: LedgerRecord | null;
+}): TraceMoment[] {
+  const { transaction, command, record } = write;
+  const customer = !!command?.commandType && CUSTOMER_SIGNED.includes(command.commandType);
+  const moments: { kind: TraceMomentKind; at: Date }[] = [];
+  const start = transaction?.createdAt ?? command?.createdAt;
+  // A write with no chain side (an expiry kept before records existed) has no timeline.
+  if (start && (command || record)) moments.push({ kind: customer ? 'HELD' : 'ACCEPTED', at: start });
+  if (customer && command?.customerAskedAt) moments.push({ kind: 'ASKED', at: command.customerAskedAt });
+  if (command?.digestRecordedAt) moments.push({ kind: customer ? 'SIGNED' : 'SENT', at: command.digestRecordedAt });
+  if (record?.status === 'CONFIRMED' && record.confirmedAt)
+    moments.push({ kind: 'CONFIRMED', at: new Date(record.confirmedAt) });
+  if (transaction?.status === 'FAILED')
+    moments.push({ kind: endOf(transaction.failureCode), at: transaction.updatedAt ?? command?.updatedAt ?? start! });
+  else if (!transaction && command?.status === 'FAILED')
+    moments.push({
+      kind:
+        command.errorMessage === VOUCHER_USE_CANCELLED
+          ? 'CANCELLED'
+          : // Released only what the customer held: a write OctaP sends itself just failed.
+            command.suiTxDigest || !customer
+            ? 'FAILED'
+            : 'RELEASED',
+      at: command.updatedAt,
+    });
+  return moments
+    .map((moment, order) => ({ ...moment, order }))
+    .sort((a, b) => a.at.getTime() - b.at.getTime() || a.order - b.order)
+    .map(({ kind, at }) => ({ kind, at: at.toISOString() }));
 }

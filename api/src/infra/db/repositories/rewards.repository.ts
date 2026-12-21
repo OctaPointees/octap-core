@@ -63,7 +63,8 @@ export const VOUCHER_EXPIRY_BATCH_SIZE = 500;
 type Voucher = typeof vouchers.$inferSelect;
 
 /** The note on a voucher use the business cancelled (role gaps): how a repeated cancel recognises it. */
-const VOUCHER_USE_CANCELLED = 'Cancelled by the business before the customer signed';
+/** The error a cancelled voucher use's command keeps: the trace's timeline tells it from a release. */
+export const VOUCHER_USE_CANCELLED = 'Cancelled by the business before the customer signed';
 
 /** Inside the minimum use window the contract refuses to claim or grant, so this refuses first. */
 const expiresTooSoon = (voucher: Pick<Voucher, 'expiresAt'>): boolean =>

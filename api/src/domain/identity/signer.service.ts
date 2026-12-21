@@ -9,6 +9,7 @@ import { reserveKey } from '#domain/credits/pos-redemption.service.js';
 import { useKey } from '#domain/rewards/voucher-use.service.js';
 import { REDIS_CLIENT } from '#infra/cache/redis.provider.js';
 import { IdentityRepository } from '#infra/db/repositories/identity.repository.js';
+import { OperationsRepository } from '#infra/db/repositories/operations.repository.js';
 import { isLocalOrigin } from './sign-in-origins.js';
 import { waitingKey } from './signer-waiting.js';
 
@@ -22,6 +23,8 @@ interface PendingSignature {
   voucherId?: string;
   /** A voucher use. */
   voucherOwnershipIds?: string[];
+  /** The command's key, kept with the bytes by the reserve or the use. */
+  idempotencyKey?: string;
 }
 
 /**
@@ -65,6 +68,7 @@ export class SignerService {
   constructor(
     private readonly repo: IdentityRepository,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    private readonly operations: OperationsRepository,
   ) {}
 
   /**
@@ -112,7 +116,24 @@ export class SignerService {
     }
     const signingDigest = blake2b(messageWithIntent('TransactionData', bytes), { dkLen: 32 });
     const summary = await this.summarize(organizationId, pending, reserved !== null);
+    await this.markAsked(organizationId, pending.idempotencyKey);
     return { signingDigest: Buffer.from(signingDigest).toString('base64'), summary };
+  }
+
+  /**
+   * The customer is about to see the box: the trace's timeline says when they were asked. A record
+   * only, so a failure to write it never stops the customer from confirming.
+   */
+  private async markAsked(organizationId: string, idempotencyKey: string | undefined): Promise<void> {
+    if (typeof idempotencyKey !== 'string') return;
+    try {
+      await this.operations.markCustomerAsked(organizationId, idempotencyKey);
+    } catch (err: unknown) {
+      this.logger.warn(
+        { organizationId, err: err instanceof Error ? err.message : String(err) },
+        'could not record when the customer was asked',
+      );
+    }
   }
 
   /**

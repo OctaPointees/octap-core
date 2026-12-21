@@ -30,6 +30,8 @@ export interface TraceTransactionRow {
   status: (typeof loyaltyTransactions.$inferSelect)['status'];
   receiptReference: string | null;
   createdAt: Date;
+  /** When it last changed: for a FAILED one, when it ended. */
+  updatedAt: Date;
   digest: string | null;
   confirmedAt: Date | null;
   /** Why it FAILED, when it did. */
@@ -300,6 +302,7 @@ export class TraceRepository {
           status: loyaltyTransactions.status,
           receiptReference: loyaltyTransactions.receiptReference,
           createdAt: loyaltyTransactions.createdAt,
+          updatedAt: loyaltyTransactions.updatedAt,
           digest: blockchainTransactions.digest,
           confirmedAt: blockchainTransactions.confirmedAt,
           failureCode: loyaltyTransactions.failureCode,

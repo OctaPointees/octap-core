@@ -32,6 +32,7 @@ const earn: TraceTransactionRow = {
   status: 'CONFIRMED',
   receiptReference: 'A-1029',
   createdAt: AT,
+  updatedAt: AT,
   digest: 'D1',
   confirmedAt: AT,
   failureCode: null,
@@ -390,6 +391,7 @@ describe('TraceService', () => {
     expect(credentials).toHaveBeenCalledWith(ORG, ['key-1']);
     expect(result.trace.ledger[0]).toEqual({
       step: 'earn',
+      timeline: [expect.objectContaining({ kind: 'ACCEPTED' }), { kind: 'CONFIRMED', at: AT.toISOString() }],
       record: { status: 'CONFIRMED', digest: 'D1', confirmedAt: AT.toISOString() },
       failureCode: null,
       request: null,
@@ -609,6 +611,8 @@ describe('TraceService', () => {
     expect(await grant([onCopy('voucher.grant.accepted')])).toEqual([
       {
         step: 'grant',
+        // The fixture's command keeps no times.
+        timeline: [],
         record: {
           status: 'PENDING',
           digest: null,
@@ -646,6 +650,7 @@ describe('TraceService', () => {
     expect(claimed.trace.ledger).toEqual([
       {
         step: 'claim',
+        timeline: [],
         record: null,
         failureCode: null,
         request: null,
