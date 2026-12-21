@@ -89,6 +89,9 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       '/v1/platform/analytics/organizations',
       `/v1/platform/organizations/${orgA}/analytics/summary`,
       `/v1/platform/organizations/${orgA}/audit-log`,
+      `/v1/platform/organizations/${orgA}/members`,
+      `/v1/platform/organizations/${orgA}/members/${randomUUID()}`,
+      `/v1/platform/organizations/${orgA}/members/${randomUUID()}/transactions`,
       '/v1/platform/request-logs',
       '/v1/platform/request-logs/summary',
       '/v1/platform/request-logs/timeseries',
@@ -97,6 +100,7 @@ describe('platform observability: analytics, audit log and request logs for a Sy
     ])
       for (const actor of ['owner', 'developer'] as const) await get(path, actor).expect(403);
     expect(await auditRows(orgA, 'platform.audit_log.read')).toEqual([]);
+    expect(await auditRows(orgA, 'platform.members.read')).toEqual([]);
   });
 
   describe('analytics', () => {
@@ -204,6 +208,55 @@ describe('platform observability: analytics, audit log and request logs for a Sy
         string
       >[])
         await get('/v1/platform/analytics/organizations', 'admin', query).expect(400);
+    });
+  });
+
+  describe('members', () => {
+    it("reads any organization's members as its console does, even suspended, and records each read", async () => {
+      const { memberId } = await seedMember(ctx.db, orgA);
+      await earn(orgA, memberId, 120, 'earn-members-1');
+      const own = (path: string, query: Record<string, string> = {}) =>
+        get(`/v1/console/organizations/${orgA}/members${path}`, 'owner', query).expect(200);
+      const platform = (path: string, query: Record<string, string> = {}) =>
+        get(`/v1/platform/organizations/${orgA}/members${path}`, 'admin', query).expect(200);
+
+      expect((await platform('', { status: 'ACTIVE' })).body).toEqual((await own('', { status: 'ACTIVE' })).body);
+      expect((await platform(`/${memberId}`)).body).toEqual((await own(`/${memberId}`)).body);
+      expect((await platform(`/${memberId}/transactions`, { limit: '5' })).body).toEqual(
+        (await own(`/${memberId}/transactions`, { limit: '5' })).body,
+      );
+      expect(
+        (await auditRows(orgA, 'platform.members.read')).map((row) => ({ actorId: row.actorId, changes: row.changes })),
+      ).toEqual(
+        expect.arrayContaining([
+          { actorId: ids.admin, changes: { view: 'list', filters: expect.objectContaining({ status: 'ACTIVE' }) } },
+          { actorId: ids.admin, changes: { view: 'detail', memberId } },
+          { actorId: ids.admin, changes: { view: 'transactions', memberId, filters: { limit: '5' } } },
+        ]),
+      );
+      expect(await auditRows(orgA, 'platform.members.read')).toHaveLength(3);
+
+      // A suspended organization's members still read for a System Admin; its console does not.
+      await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgA));
+      await get(`/v1/console/organizations/${orgA}/members`, 'owner').expect(403);
+      expect((await platform('')).body.items).toHaveLength(1);
+      expect(await auditRows(orgA, 'platform.members.read')).toHaveLength(4);
+    });
+
+    it('answers an unknown organization or member with 404 and a bad query with 400, recording nothing', async () => {
+      const { memberId } = await seedMember(ctx.db, orgA);
+      const { memberId: theirs } = await seedMember(ctx.db, orgB);
+      await get(`/v1/platform/organizations/${randomUUID()}/members`).expect(404);
+      await get(`/v1/platform/organizations/${orgA}/members/${theirs}`).expect(404);
+      await get(`/v1/platform/organizations/${orgA}/members/${theirs}/transactions`).expect(404);
+      await get(`/v1/platform/organizations/${orgA}/members`, 'admin', { limit: '0' }).expect(400);
+      await get(`/v1/platform/organizations/${orgA}/members/${memberId}/transactions`, 'admin', {
+        sort: 'asc',
+      }).expect(400);
+      await get(`/v1/platform/organizations/${orgA}/members/${memberId}/transactions`, 'admin', {
+        cursor: 'nope',
+      }).expect(400);
+      expect(await auditRows(orgA, 'platform.members.read')).toEqual([]);
     });
   });
 

@@ -14,7 +14,7 @@ import { ConsoleNotFoundError, ConsoleOrganizationsRepository } from './console-
 import { customers, organizationCustomers } from '../schema/members.schema.js';
 import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
 import { levelColumns, levelJoins, toCustomerLevel } from './membership.repository.js';
-import { recordAudit } from './audit.repository.js';
+import { recordAudit, recordPlatformRead } from './audit.repository.js';
 import { canonicalJson } from './operations.repository.js';
 import { activeMemberCount, requireLicenseCapacity } from './license-enforcement.js';
 
@@ -104,56 +104,95 @@ export class MembersRepository {
     @Inject(DRIZZLE_DB) private readonly db: DrizzleDb,
   ) {}
   list(userId: string, organizationId: string, query: MemberDirectoryQuery) {
-    return this.access.withAccess(userId, organizationId, false, async (tx) => {
-      const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : undefined;
-      const rows = await tx
-        .select(fields)
-        .from(organizationCustomers)
-        .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
-        .leftJoin(membershipCustomerLevels, levelJoins.customer)
-        .leftJoin(membershipLevels, levelJoins.level)
-        .leftJoin(membershipSettings, levelJoins.settings)
-        .where(
-          and(
-            eq(organizationCustomers.organizationId, organizationId),
-            query.cursor ? gt(organizationCustomers.id, query.cursor) : undefined,
-            query.status ? eq(organizationCustomers.status, query.status) : undefined,
-            query.levelId
-              ? and(eq(membershipCustomerLevels.levelId, query.levelId), ne(membershipSettings.mode, 'OFF'))
-              : undefined,
-            pattern
-              ? or(
-                  ilike(organizationCustomers.displayName, pattern),
-                  ilike(customers.email, pattern),
-                  // Only the number the customer gave this business finds them.
-                  ilike(organizationCustomers.phoneNumber, pattern),
-                )
-              : undefined,
-          ),
-        )
-        .orderBy(asc(organizationCustomers.id))
-        .limit((query.limit ?? 25) + 1);
-      const more = rows.length > (query.limit ?? 25);
-      if (more) rows.pop();
-      return {
-        items: rows.map(toProfile),
-        nextCursor: more ? rows.at(-1)!.id : null,
-      };
+    return this.access.withAccess(userId, organizationId, false, (tx) => this.page(tx, organizationId, query));
+  }
+  /**
+   * Platform: any organization's members, in any status (suspended and closed too), read-only, as its
+   * console lists them. Recorded in that organization's audit log (`platform.members.read`).
+   */
+  platformList(userId: string, organizationId: string, query: MemberDirectoryQuery) {
+    return this.access.withPlatformAdmin(userId, organizationId, async (tx) => {
+      const page = await this.page(tx, organizationId, query);
+      await recordPlatformRead(tx as unknown as DrizzleDb, organizationId, 'platform.members.read', {
+        view: 'list',
+        filters: query,
+      });
+      return page;
     });
   }
-  detail(userId: string, organizationId: string, memberId: string) {
-    return this.access.withAccess(userId, organizationId, false, async (tx) => {
-      const [row] = await tx
-        .select(fields)
-        .from(organizationCustomers)
-        .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
-        .leftJoin(membershipCustomerLevels, levelJoins.customer)
-        .leftJoin(membershipLevels, levelJoins.level)
-        .leftJoin(membershipSettings, levelJoins.settings)
-        .where(and(eq(organizationCustomers.organizationId, organizationId), eq(organizationCustomers.id, memberId)));
-      if (!row) throw new ConsoleNotFoundError();
-      return toProfile(row);
+  /**
+   * Platform: one member of any organization, read-only, and what `read` reads of them (their balance,
+   * their points history). Recorded in that organization's audit log after the read succeeds, with
+   * `view` saying what was read; a read that fails records nothing.
+   */
+  platformMember<T>(
+    userId: string,
+    organizationId: string,
+    memberId: string,
+    view: 'detail' | 'transactions',
+    filters: Record<string, unknown>,
+    read: (member: MemberProfile) => Promise<T>,
+  ) {
+    return this.access.withPlatformAdmin(userId, organizationId, async (tx) => {
+      const result = await read(await this.one(tx, organizationId, memberId));
+      await recordPlatformRead(tx as unknown as DrizzleDb, organizationId, 'platform.members.read', {
+        view,
+        memberId,
+        ...(view === 'transactions' ? { filters } : {}),
+      });
+      return result;
     });
+  }
+  private async page(tx: Tx, organizationId: string, query: MemberDirectoryQuery) {
+    const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : undefined;
+    const rows = await tx
+      .select(fields)
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
+      .leftJoin(membershipCustomerLevels, levelJoins.customer)
+      .leftJoin(membershipLevels, levelJoins.level)
+      .leftJoin(membershipSettings, levelJoins.settings)
+      .where(
+        and(
+          eq(organizationCustomers.organizationId, organizationId),
+          query.cursor ? gt(organizationCustomers.id, query.cursor) : undefined,
+          query.status ? eq(organizationCustomers.status, query.status) : undefined,
+          query.levelId
+            ? and(eq(membershipCustomerLevels.levelId, query.levelId), ne(membershipSettings.mode, 'OFF'))
+            : undefined,
+          pattern
+            ? or(
+                ilike(organizationCustomers.displayName, pattern),
+                ilike(customers.email, pattern),
+                // Only the number the customer gave this business finds them.
+                ilike(organizationCustomers.phoneNumber, pattern),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(asc(organizationCustomers.id))
+      .limit((query.limit ?? 25) + 1);
+    const more = rows.length > (query.limit ?? 25);
+    if (more) rows.pop();
+    return {
+      items: rows.map(toProfile),
+      nextCursor: more ? rows.at(-1)!.id : null,
+    };
+  }
+  detail(userId: string, organizationId: string, memberId: string) {
+    return this.access.withAccess(userId, organizationId, false, (tx) => this.one(tx, organizationId, memberId));
+  }
+  private async one(tx: Tx, organizationId: string, memberId: string) {
+    const [row] = await tx
+      .select(fields)
+      .from(organizationCustomers)
+      .innerJoin(customers, eq(customers.id, organizationCustomers.customerId))
+      .leftJoin(membershipCustomerLevels, levelJoins.customer)
+      .leftJoin(membershipLevels, levelJoins.level)
+      .leftJoin(membershipSettings, levelJoins.settings)
+      .where(and(eq(organizationCustomers.organizationId, organizationId), eq(organizationCustomers.id, memberId)));
+    if (!row) throw new ConsoleNotFoundError();
+    return toProfile(row);
   }
   /**
    * One member's profile for the organization's own server (API key). Reads on the connection's own

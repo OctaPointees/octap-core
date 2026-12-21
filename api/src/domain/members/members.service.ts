@@ -23,19 +23,42 @@ export class MembersService {
     }
   }
   list(userId: string, orgId: string, query: Record<string, unknown>) {
-    if (Object.keys(query).some((key) => !['limit', 'cursor', 'q', 'status', 'levelId'].includes(key)))
-      throw new BadRequestException('Unsupported member search fields');
-    const limit = query.limit === undefined ? 25 : Number(query.limit);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
-    if (query.cursor !== undefined && (typeof query.cursor !== 'string' || !uuid.test(query.cursor)))
-      throw new BadRequestException('Invalid cursor');
-    if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 160))
-      throw new BadRequestException('Invalid q');
-    if (query.status !== undefined && !['ACTIVE', 'BLOCKED'].includes(String(query.status)))
-      throw new BadRequestException('Invalid status');
-    if (query.levelId !== undefined && (typeof query.levelId !== 'string' || !uuid.test(query.levelId)))
-      throw new BadRequestException('Invalid levelId');
-    return this.run(() => this.members.list(userId, orgId, { ...query, limit } as MemberDirectoryQuery));
+    return this.run(() => this.members.list(userId, orgId, directoryQuery(query)));
+  }
+  /**
+   * Platform (System Admin): any organization's members, whatever its status, read-only, with the
+   * console's filters. Each read is recorded in that organization's audit log.
+   */
+  platformList(userId: string, orgId: string, query: Record<string, unknown>) {
+    return this.platform(() => this.members.platformList(userId, orgId, directoryQuery(query)));
+  }
+  /** Platform: one member of any organization, with their balance, as the console shows them. */
+  platformDetail(userId: string, orgId: string, memberId: string) {
+    return this.platform(() =>
+      this.members.platformMember(userId, orgId, memberId, 'detail', {}, async (member) => ({
+        ...member,
+        balance: await this.credits.getBalance(orgId, memberId),
+      })),
+    );
+  }
+  /** Platform: one member's points history, newest first, as the console pages it. */
+  platformTransactions(userId: string, orgId: string, memberId: string, query: Record<string, unknown>) {
+    transactionQuery(query);
+    return this.platform(() =>
+      this.members.platformMember(userId, orgId, memberId, 'transactions', query, () =>
+        this.credits.listTransactions(orgId, memberId, query),
+      ),
+    );
+  }
+  private async platform<T>(action: () => Promise<T>) {
+    try {
+      return await action();
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      if (error instanceof ConsoleNotFoundError)
+        throw new NotFoundException(error.message || 'Member not found in this organization');
+      throw error;
+    }
   }
   detail(userId: string, orgId: string, memberId: string) {
     return this.run(async () => {
@@ -58,8 +81,7 @@ export class MembersService {
    * confirms it). Owner or Business Developer; another organization's member is a 404.
    */
   transactions(userId: string, orgId: string, memberId: string, query: Record<string, unknown>) {
-    if (Object.keys(query).some((key) => !['limit', 'cursor', 'from', 'to'].includes(key)))
-      throw new BadRequestException('Only limit, cursor, from and to are supported');
+    transactionQuery(query);
     return this.run(async () => {
       await this.members.detail(userId, orgId, memberId);
       return this.credits.listTransactions(orgId, memberId, query);
@@ -87,4 +109,27 @@ export class MembersService {
       throw new BadRequestException('Metadata must be an object up to 4096 characters');
     return this.run(() => this.members.patch(userId, orgId, memberId, input as MemberProfilePatch));
   }
+}
+
+/** The console's member search, checked: `limit` 1–100 (default 25), `cursor`, `q`, `status`, `levelId`. */
+function directoryQuery(query: Record<string, unknown>): MemberDirectoryQuery {
+  if (Object.keys(query).some((key) => !['limit', 'cursor', 'q', 'status', 'levelId'].includes(key)))
+    throw new BadRequestException('Unsupported member search fields');
+  const limit = query.limit === undefined ? 25 : Number(query.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new BadRequestException('limit must be 1–100');
+  if (query.cursor !== undefined && (typeof query.cursor !== 'string' || !uuid.test(query.cursor)))
+    throw new BadRequestException('Invalid cursor');
+  if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 160))
+    throw new BadRequestException('Invalid q');
+  if (query.status !== undefined && !['ACTIVE', 'BLOCKED'].includes(String(query.status)))
+    throw new BadRequestException('Invalid status');
+  if (query.levelId !== undefined && (typeof query.levelId !== 'string' || !uuid.test(query.levelId)))
+    throw new BadRequestException('Invalid levelId');
+  return { ...query, limit } as MemberDirectoryQuery;
+}
+
+/** A member's points history query: `limit`, `cursor`, `from` and `to` only. */
+function transactionQuery(query: Record<string, unknown>): void {
+  if (Object.keys(query).some((key) => !['limit', 'cursor', 'from', 'to'].includes(key)))
+    throw new BadRequestException('Only limit, cursor, from and to are supported');
 }

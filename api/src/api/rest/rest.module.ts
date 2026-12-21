@@ -85,6 +85,7 @@ import {
 import { PostgresModule } from '#infra/db/postgres.module.js';
 import { PlatformPaymentTransfersController } from './platform-payment-transfers.controller.js';
 import { PlatformObservabilityController } from './platform-observability.controller.js';
+import { PlatformMembersController } from './platform-members.controller.js';
 import { PlatformTestMessagesController } from './platform-test-messages.controller.js';
 import {
   ConsoleNotificationsController,
@@ -159,6 +160,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleRequestLogsController,
     ConsoleTraceController,
     PlatformObservabilityController,
+    PlatformMembersController,
     PlatformTestMessagesController,
     ConsoleNotificationsController,
     PlatformNotificationsController,

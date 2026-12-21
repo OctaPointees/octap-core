@@ -14765,6 +14765,262 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "total"
     ]
   },
+  "PlatformMembersController_detail_Response": {
+    "type": "object",
+    "properties": {
+      "balance": {
+        "$ref": "#/components/schemas/CreditBalanceSnapshot"
+      },
+      "id": {
+        "type": "string"
+      },
+      "endUserId": {
+        "type": "string"
+      },
+      "displayName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "email": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneNumber": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "phoneVerifiedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "dateOfBirth": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "gender": {
+        "anyOf": [
+          {
+            "enum": [
+              "FEMALE",
+              "MALE",
+              "OTHER"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "address": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "occupation": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "monthlyIncome": {
+        "anyOf": [
+          {
+            "enum": [
+              "FROM_10M_TO_20M",
+              "FROM_20M_TO_50M",
+              "FROM_5M_TO_10M",
+              "OVER_50M",
+              "UNDER_5M"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "maritalStatus": {
+        "anyOf": [
+          {
+            "enum": [
+              "DIVORCED",
+              "MARRIED",
+              "SINGLE",
+              "WIDOWED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "marketingConsent": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sms": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "zalo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "sms",
+          "zalo"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "metadata": {},
+      "joinedAt": {
+        "type": "string"
+      },
+      "level": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MembershipCustomerLevel"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "address",
+      "balance",
+      "dateOfBirth",
+      "displayName",
+      "email",
+      "endUserId",
+      "gender",
+      "id",
+      "joinedAt",
+      "level",
+      "maritalStatus",
+      "marketingConsent",
+      "metadata",
+      "monthlyIncome",
+      "occupation",
+      "phoneNumber",
+      "phoneVerifiedAt",
+      "status"
+    ]
+  },
+  "PlatformMembersController_list_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "q": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "BLOCKED"
+        ],
+        "type": "string"
+      },
+      "levelId": {
+        "description": "Only customers with this membership level. Empty while the organization's levels are off.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformMembersController_list_Response": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberProfile"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
+  "PlatformMembersController_transactions_Query": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "number"
+      },
+      "cursor": {
+        "type": "string"
+      },
+      "from": {
+        "description": "Only transactions created at or after this moment. ISO 8601 date-time with an offset or Z.",
+        "type": "string"
+      },
+      "to": {
+        "description": "Only transactions created before this moment (excluded), after `from`. ISO 8601 date-time with an offset or Z.",
+        "type": "string"
+      }
+    }
+  },
+  "PlatformMembersController_transactions_Response": {
+    "description": "A page of a member's history, newest first. Pass `nextCursor` back as `cursor` for the next page.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/LoyaltyTransactionDto"
+        }
+      },
+      "nextCursor": {
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "items",
+      "nextCursor"
+    ]
+  },
   "PlatformNotificationsController_list_Query": {
     "type": "object",
     "properties": {
