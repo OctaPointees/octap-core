@@ -313,7 +313,8 @@ export class OperationsRepository {
    * `domain/indexer`'s counterpart to `markSubmitted`: the chain itself showed this command's
    * effect landed, so any still-unresolved state (PENDING, PROCESSING, or UNKNOWN after a crash)
    * becomes SUBMITTED. Moving a PENDING row also stops the chain-submit worker from ever claiming
-   * and resubmitting it. Terminal rows (SUBMITTED/FAILED) are left alone.
+   * and resubmitting it. Terminal rows (SUBMITTED/FAILED) are left alone. A digest first learned
+   * here is recorded now, so the trace's timeline still shows the write was sent or signed.
    */
   async markSubmittedFromChain(
     params: { tenantId: string; idempotencyKey: string; suiTxDigest: string },
@@ -325,6 +326,7 @@ export class OperationsRepository {
         status: 'SUBMITTED',
         suiTxDigest: params.suiTxDigest,
         confirmedAt: firstConfirmation,
+        digestRecordedAt: sql`coalesce(${operations.digestRecordedAt}, ${new Date().toISOString()}::timestamptz)`,
         updatedAt: new Date(),
       })
       .where(
