@@ -39,6 +39,7 @@ import {
   ConsoleConflictError,
   ConsoleNotFoundError,
   ConsoleValidationError,
+  priorRejectionsOf,
 } from './console-organizations.repository.js';
 import { withInitialOwners, requireSystemAdmin } from './console-access.js';
 import { acceptCommand, sumUnfailedAmounts } from './operations.repository.js';
@@ -903,7 +904,16 @@ export class GovernanceRepository {
         .limit(query.limit + 1);
       const more = rows.length > query.limit;
       if (more) rows.pop();
-      return { items: await withInitialOwners(tx, rows), nextCursor: more ? rows.at(-1)!.id : null };
+      const items = await withInitialOwners(tx, rows);
+      // Each application carries its own earlier rejections, whatever the page or list it is on.
+      const prior = await priorRejectionsOf(
+        tx,
+        items.filter((row) => row.requestType === 'CREATE_ORGANIZATION').map((row) => row.id),
+      );
+      return {
+        items: items.map((row) => (prior.has(row.id) ? { ...row, priorRejections: prior.get(row.id)! } : row)),
+        nextCursor: more ? rows.at(-1)!.id : null,
+      };
     });
   }
   async decide(

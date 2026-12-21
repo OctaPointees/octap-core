@@ -56,6 +56,7 @@ import { requireLicenseCapacity, requireLicenseFeature } from './license-enforce
 import { pendingPointValueText } from './program-rule-changes.js';
 import {
   applicationReady,
+  identityPhotosKept,
   organizationsOfAccount,
   requireApplicantAllowed,
   requireApplicantReady,
@@ -132,7 +133,7 @@ const PRIOR_REJECTIONS = 10;
  * decrypted) or tax ID that a System Admin rejected (decided 2026-12-21): a rejected organization
  * keeps both on file, though it holds neither. Nothing for one whose CCCD and tax ID are new.
  */
-async function priorRejectionsOf(tx: DrizzleDb, requestIds: string[]): Promise<Map<string, PriorRejection[]>> {
+export async function priorRejectionsOf(tx: DrizzleDb, requestIds: string[]): Promise<Map<string, PriorRejection[]>> {
   const byRequest = new Map<string, PriorRejection[]>(requestIds.map((id) => [id, []]));
   if (requestIds.length === 0) return byRequest;
   const rows = await tx.execute<{
@@ -145,25 +146,36 @@ async function priorRejectionsOf(tx: DrizzleDb, requestIds: string[]): Promise<M
     by_national_id: boolean;
     by_tax_id: boolean;
   }>(sql`
-    select a.id as for_id, r.id as request_id, o2.id as organization_id, o2.name as organization_name,
-      r.reviewed_at as rejected_at, r.reason,
-      coalesce(d1.national_id_lookup = d2.national_id_lookup, false) as by_national_id,
-      coalesce(o1.tax_id = o2.tax_id, false) as by_tax_id
-    from organization_change_requests a
-    join organizations o1 on o1.id = a.organization_id
-    left join organization_identity_details d1 on d1.organization_id = o1.id
-    join organization_change_requests r
-      on r.request_type = 'CREATE_ORGANIZATION' and r.status = 'REJECTED'
-      and r.id <> a.id and r.created_at < a.created_at
-    join organizations o2 on o2.id = r.organization_id and o2.id <> o1.id
-    left join organization_identity_details d2 on d2.organization_id = o2.id
-    where a.id in (${sql.join(
-      requestIds.map((id) => sql`${id}::uuid`),
-      sql`, `,
-    )})
-      and ((d1.national_id_lookup is not null and d1.national_id_lookup = d2.national_id_lookup)
-        or (o1.tax_id is not null and o1.tax_id = o2.tax_id))
-    order by r.reviewed_at desc nulls last, r.created_at desc
+    with matched as (
+      select a.id as for_id, r.id as request_id, o2.id as organization_id, o2.name as organization_name,
+        r.reviewed_at, r.created_at, r.reason,
+        -- The person: a household's CCCD on file, and the applicant's own verified CCCD (a company
+        -- keeps none, so a person refused for one company is found again behind another tax ID).
+        array_remove(array[d1.national_id_lookup, u1.identity_national_id_lookup], null)
+          && array_remove(array[d2.national_id_lookup, u2.identity_national_id_lookup], null) as by_national_id,
+        coalesce(o1.tax_id = o2.tax_id, false) as by_tax_id
+      from organization_change_requests a
+      join organizations o1 on o1.id = a.organization_id
+      left join organization_identity_details d1 on d1.organization_id = o1.id
+      left join system_users u1
+        on u1.id::text = coalesce(a.payload ->> 'initialOwnerId', a.requested_by_id::text)
+      join organization_change_requests r
+        on r.request_type = 'CREATE_ORGANIZATION' and r.status = 'REJECTED'
+        and r.id <> a.id and r.created_at < a.created_at
+      join organizations o2 on o2.id = r.organization_id and o2.id <> o1.id
+      left join organization_identity_details d2 on d2.organization_id = o2.id
+      left join system_users u2
+        on u2.id::text = coalesce(r.payload ->> 'initialOwnerId', r.requested_by_id::text)
+      where a.id in (${sql.join(
+        requestIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+    )
+    select for_id, request_id, organization_id, organization_name, reviewed_at as rejected_at, reason,
+      by_national_id, by_tax_id
+    from matched
+    where by_national_id or by_tax_id
+    order by reviewed_at desc nulls last, created_at desc
   `);
   for (const row of rows) {
     const list = byRequest.get(row.for_id)!;
@@ -498,9 +510,10 @@ export class ConsoleOrganizationsRepository {
         outcome: 'proposed',
         reason: null,
       });
-      // A verified owner's household is verified at once, its application still waiting for a System
-      // Admin; a company waits for its certificate.
-      if (!ownNationalId || !household)
+      // A verified owner's household is verified at once, while the photos of their passed try are
+      // kept for the System Admin (rule 3, 2026-12-21); past that, they verify it with eKYC again. Its
+      // application waits for a System Admin either way; a company waits for its certificate.
+      if (!ownNationalId || !household || !(await identityPhotosKept(tx, userId)))
         return { id: request.id, organizationId: org.id, verificationStatus: org.verificationStatus };
       const now = new Date();
       await tx

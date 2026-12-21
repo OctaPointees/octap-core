@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 **Breaking (applications wait for a System Admin, 2026-12-21):** `OrganizationVerification` and
 `PersonVerification` drop `attemptsLeft` and `reviewEmail` for the required `retryAt` (when the
@@ -20,8 +20,10 @@ their own list for a rejected application (System Admins still read it), and
 New: the account's own notifications (`AccountNotification`, `AccountNotifications`,
 `ACCOUNT_NOTIFICATION_KINDS`; `GET /v1/console/me/notifications`, `POST …/read`), and for a System
 Admin each application's `priorRejections` (`PriorRejection`: earlier rejected applications with the
-same CCCD or tax ID, with their reason) and `?applicant=<email>` on `GET /v1/platform/organization-requests`.
+same tax ID, or the same person's CCCD: a household's on file or the applicant's own verified one, with their reason) and `?applicant=<email>` on `GET /v1/platform/organization-requests`.
 `ORGANIZATIONS_PER_ACCOUNT` is 6 (was 5).
+`GovernanceRequest.priorRejections`: each `CREATE_ORGANIZATION` on `GET /v1/platform/change-requests`
+carries its own earlier rejections.
 The applicant may change a waiting application until its eKYC passes
 (`PUT /v1/console/organization-requests/:id`, answered with `OrganizationApplicationCreated`;
 `OrganizationApplication.editable` in their own list) or withdraw it

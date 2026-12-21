@@ -158,7 +158,10 @@ user holds against the limit.
   default) sets it. Each change is kept in `account_organization_limit_changes` (the account's, not an
   organization's audit log), and `GET /v1/console/me/onboarding` shows the person the limit that applies;
 - a CCCD and a tax ID that no other account's **approved or verified** organization holds
-  (`onboarding-rules.ts`; a CCCD also no other verified person's). An application still waiting and
+  (`onboarding-rules.ts`; a CCCD also no other verified person's). A company is unique by its tax ID
+  alone and holds no CCCD (Hiếu's rule 7, 2026-12-21): its representative's CCCD stays with its
+  papers for the System Admin, a person's CCCD is theirs on their account, and a representative may
+  sign for any number of companies. A household holds its owner's CCCD. An application still waiting and
   not verified holds nothing, so no one can squat a company's tax ID or a person's CCCD by applying
   with it and stopping there. The clash is settled when one of them is approved or verified:
   `requireClaimsFreeToVerify` refuses verifying an organization (an eKYC pass, verifying with an
@@ -190,9 +193,12 @@ application waits for a System Admin (see "Applications wait for a System Admin"
 
 **A verified person.** A pass remembers the person on `system_users` (`identity_verified_at`, the
 name read from the card, their CCCD encrypted, its last 4 and its lookup), the first time and only
-if no other account has that CCCD. From then on, their new organizations are verified with it:
-a household uses their own CCCD (a different one typed is a 409); a company needs no new eKYC, only
-its certificate (step 3).
+if no other account has that CCCD. Their new organizations are verified with it while the photos of
+one of their passed tries are still kept (`identityPhotosKept`, `VERIFICATION_EVIDENCE_RETENTION_DAYS`),
+so a System Admin has a face to compare with (Hiếu's rule 3, 2026-12-21): a household uses their own
+CCCD (a different one typed is a 409); a company needs no new eKYC, only its certificate (step 3).
+Once those photos are gone, they verify with eKYC again, with the same CCCD (another one typed is a
+400: one person, one CCCD), and the new pass's photos count from then on.
 An organization made before the pass is verified with
 `POST /v1/console/organizations/:id/verification/identity`; its verification state shows
 `verifiedIdentity` when that fits (a household whose CCCD is theirs; a company is verified by its
@@ -208,7 +214,7 @@ of the OCR check of 2026-12-19):
 
 - **The person first.** eKYC checks their own card against the CCCD they type (no name to match: it
   proves the person, not the company). A pass remembers them on their account (below); the company
-  stays `NOT_VERIFIED`. A person verified before skips this.
+  stays `NOT_VERIFIED`. A person verified before skips this while their passed try's photos are kept.
 - **Then the certificate.** The company's tax ID was checked against the national register when it
   applied (operating, "NNT đang hoạt động"). `POST /v1/console/organizations/:id/verification/certificate`
   (multipart `file`: a PDF, JPEG, PNG or WebP up to 10 MB, checked by its first bytes; nothing typed),
@@ -216,7 +222,8 @@ of the OCR check of 2026-12-19):
   to verification (no wait for eKYC tries applies), the `CERTIFICATE` consent is given, the person's
   identity is on file, and their CCCD and the company's tax ID are no other account's. Nothing reads
   it: Core keeps it, sealed (`PENDING`, in `organization_registration_certificates`, replacing any
-  earlier one), with the person as the representative (the name on their card and their CCCD), and the
+  earlier one), with the person as the representative (the name on their card and their CCCD, kept with
+  the certificate only, never as the company's), and the
   organization goes `IN_REVIEW`, audited `organization.certificate_sent`. No try is used.
 - The System Admin sees, in one place (`GET /v1/platform/verifications/:organizationId`): the company
   as the register gave it, the person's eKYC photos (from the check that proved them, on this
@@ -248,7 +255,9 @@ of the OCR check of 2026-12-19):
   `GET /v1/platform/verifications/:id/papers/:name` (`letter`, `representative-front`,
   `representative-back`; audited `platform.authorization_paper.read`, counted towards identity data
   alerts) and the certificate as below, checks the signature and the seal against the certificate and
-  the CCCD, and decides: approving verifies the company with the typed representative on file (and
+  the CCCD, and decides: approving verifies the company with the typed representative's name on file
+  (their CCCD stays with the papers: the company holds none, so the representative's own account and
+  their other companies are not affected) (and
   approves a waiting application); rejecting rejects the papers and returns the organization to
   `NOT_VERIFIED` with the reason, to send corrected ones (a waiting application stays open). The files
   go with the certificate's: `CERTIFICATE_FILE_RETENTION_DAYS` after the decision, at once when
@@ -450,7 +459,9 @@ reason. Never for a real business.
   `identity_consents` (append-only) and an `organization.identity_consent` audit entry. Withdrawing
   deletes what the purpose covered: the kept photos, or the certificates' files (and a certificate
   not decided yet, before any check). A new wording version asks again.
-- **Retention.** Photos: deleted on the decision, or after `VERIFICATION_EVIDENCE_RETENTION_DAYS`.
+- **Retention.** Photos: deleted after `VERIFICATION_EVIDENCE_RETENTION_DAYS` (30), decided or not,
+  or when the consent is withdrawn. Kept past the decision so the person's next organization can lean
+  on them (see "A verified person").
   A certificate's file: at once when replaced, `CERTIFICATE_FILE_RETENTION_DAYS` after its decision;
   what was typed from it stays. A rejected application decides its waiting certificate (`REJECTED`).
   One never sent to review (an abandoned application) is marked `REJECTED` and its file deleted

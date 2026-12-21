@@ -70,6 +70,7 @@ import { TRIES_WINDOW_MS, nextTryAt, waitMessage } from './verification-tries.js
 import { queueEmail, type NewOutboundEmail } from './outbound-emails.repository.js';
 import {
   claimClash,
+  identityPhotosKept,
   organizationsOfAccount,
   requireClaimsFreeToVerify,
   requireNationalIdFree,
@@ -466,8 +467,9 @@ export class OrganizationVerificationsRepository {
   }
 
   /**
-   * The account holder's verified identity, decrypted, when eKYC proved it for one of their
-   * organizations before; null otherwise.
+   * The account holder's verified identity, decrypted, while it stands for another organization: eKYC
+   * proved it, and the photos of a passed try are still kept (`identityPhotosKept`). Null otherwise, and
+   * once those photos are gone: the person verifies again (rule 3, 2026-12-21).
    */
   private async personIdentity(tx: Tx, userId: string) {
     const [person] = await tx
@@ -480,11 +482,25 @@ export class OrganizationVerificationsRepository {
       .from(systemUsers)
       .where(eq(systemUsers.id, userId));
     if (!person?.verifiedAt || !person.encrypted || !person.lookup) return null;
+    if (!(await identityPhotosKept(tx, userId))) return null;
     return {
       fullName: person.fullName,
       nationalId: this.cipher.decrypt(person.encrypted, userId),
       lookup: person.lookup,
     };
+  }
+
+  /**
+   * A CCCD typed for a new check, once the account has a verified one (its photos maybe gone): it must
+   * be that one. A person is one account, with one CCCD (rule 7).
+   */
+  private async requireOwnNationalId(tx: Tx, userId: string, typedNationalId: string) {
+    const [person] = await tx
+      .select({ lookup: systemUsers.identityNationalIdLookup })
+      .from(systemUsers)
+      .where(eq(systemUsers.id, userId));
+    if (person?.lookup && person.lookup !== this.cipher.lookup(typedNationalId))
+      throw new ConsoleValidationError('Use your own CCCD: the one your identity was verified with');
   }
 
   /** A company's certificate in force: the newest one not replaced, or null. */
@@ -626,6 +642,7 @@ export class OrganizationVerificationsRepository {
           );
         if (phase === 'submit') {
           if (!typedNationalId) throw new ConsoleValidationError('Type your own CCCD: 12 digits');
+          await this.requireOwnNationalId(tx, userId, typedNationalId);
           await this.requireNationalIdFree(tx, userId, typedNationalId);
         }
         return { org, application, nationalId: null, ownCard: true };
@@ -635,7 +652,10 @@ export class OrganizationVerificationsRepository {
         .from(organizationIdentityDetails)
         .where(eq(organizationIdentityDetails.organizationId, org.id));
       // A CCCD typed for the check is saved when it passes: it must be no other account's already.
-      if (typedNationalId) await this.requireNationalIdFree(tx, userId, typedNationalId);
+      if (typedNationalId) {
+        await this.requireOwnNationalId(tx, userId, typedNationalId);
+        await this.requireNationalIdFree(tx, userId, typedNationalId);
+      }
       return {
         org,
         application,
@@ -711,7 +731,10 @@ export class OrganizationVerificationsRepository {
           'A company is verified by its business registration certificate: upload the one that names you',
         );
       const identity = await this.personIdentity(tx, userId);
-      if (!identity) throw new ConsoleConflictError('Your identity is not verified yet: verify with your CCCD first');
+      if (!identity)
+        throw new ConsoleConflictError(
+          'Your identity is not verified yet, or the photos of your last check are gone: verify with eKYC',
+        );
       if (!(await this.identityFits(tx, org, identity)))
         throw new ConsoleConflictError('This household business has another CCCD on file: verify it with eKYC');
       const details = {
@@ -746,24 +769,13 @@ export class OrganizationVerificationsRepository {
     });
   }
 
-  /** The certificate's legal representative on the organization: their name, and their CCCD on file. */
-  private async fileRepresentative(
-    tx: Tx,
-    org: Organization,
-    certificate: CertificateRow,
-    nationalId: string,
-    now: Date,
-  ) {
-    const details = {
-      nationalIdEncrypted: this.cipher.encrypt(nationalId, org.id),
-      nationalIdLast4: nationalId.slice(-4),
-      nationalIdLookup: certificate.representativeNationalIdLookup,
-      updatedAt: now,
-    };
-    await tx
-      .insert(organizationIdentityDetails)
-      .values({ organizationId: org.id, ...details })
-      .onConflictDoUpdate({ target: organizationIdentityDetails.organizationId, set: details });
+  /**
+   * The certificate's legal representative on the organization: their name only. Their CCCD stays on
+   * the certificate for the System Admin, never the company's (rule 7, 2026-12-21): a company is unique
+   * by its tax ID, and a CCCD is one person's on their own account, so the representative may sign for
+   * any number of companies and verify their own.
+   */
+  private async fileRepresentative(tx: Tx, org: Organization, certificate: CertificateRow, now: Date) {
     await tx
       .update(organizations)
       .set({ representativeName: certificate.representativeName, updatedAt: now })
@@ -1509,10 +1521,7 @@ export class OrganizationVerificationsRepository {
           .update(organizationRegistrationCertificates)
           .set({ status: approve ? 'ACCEPTED' : 'REJECTED', reviewerId: adminId, reason, decidedAt: now })
           .where(eq(organizationRegistrationCertificates.id, certificate.id));
-        if (approve) {
-          const nationalId = this.cipher.decrypt(certificate.representativeNationalIdEncrypted, organizationId);
-          await this.fileRepresentative(tx, org, certificate, nationalId, now);
-        }
+        if (approve) await this.fileRepresentative(tx, org, certificate, now);
       }
       // Approval can't make a second account's verified claim on a tax ID or CCCD (B1).
       if (approve) await requireClaimsFreeToVerify(tx, organizationId);

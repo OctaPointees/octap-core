@@ -124,14 +124,16 @@ export interface OrganizationApplication {
    */
   editable?: boolean;
   /**
-   * Only in a System Admin's list: earlier applications with the same CCCD or tax ID that a System
-   * Admin rejected, newest first. Empty for an application whose CCCD and tax ID were never rejected.
+   * Only in a System Admin's list: earlier applications of the same person (CCCD) or with the same tax
+   * ID that a System Admin rejected, newest first. Empty when none was rejected.
    */
   priorRejections?: PriorRejection[];
 }
 /**
- * An earlier application a System Admin rejected that shares the CCCD (compared by its lookup, never
- * decrypted) or the tax ID of the one read (`GET /v1/platform/organization-requests`).
+ * An earlier application a System Admin rejected that shares the tax ID of the one read, or the person
+ * (`NATIONAL_ID`): a household's CCCD on file or the applicant's own verified CCCD, on either side, so a
+ * person refused for one company is found behind another tax ID. Compared by lookup, never decrypted
+ * (`GET /v1/platform/organization-requests`).
  */
 export interface PriorRejection {
   /** The rejected application's request id. */

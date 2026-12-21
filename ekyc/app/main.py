@@ -4,7 +4,8 @@
     POST /v1/liveness/challenges    a signed list of actions for the person to do
     POST /v1/selfie/check           quality and passive liveness of one selfie (multipart `image`)
     POST /v1/id-cards/read          read a CCCD (multipart `front`, `back`)
-    POST /v1/certificates/read      read a business registration certificate (multipart `file`, PDF or photo)
+    POST /v1/certificates/read      read a business registration certificate (multipart `file`, PDF or photo);
+                                    kept for later: Core no longer calls it (a System Admin checks certificates)
     POST /v1/verifications          the whole check (multipart `token`, `frames`..., `front`, `back`)
 
 Images are processed in memory and dropped with the response. Logs carry no image, number or name.
@@ -152,6 +153,8 @@ async def id_card_read(front: UploadFile = File(...), back: UploadFile = File(..
     return await run_in_threadpool(pipeline.read_card, engines(), front_image, back_image)
 
 
+# Kept for later, deliberately: since 2026-12-21 Core sends every certificate to a System Admin and
+# reads nothing in it (no OCR), so nothing calls this. Remove it with `certificate.py` if it stays unused.
 @app.post("/v1/certificates/read", dependencies=[Depends(require_key)])
 async def certificate_read(file: UploadFile = File(...)) -> dict:
     data = await read_upload(file, "file", MAX_CERTIFICATE_BYTES)

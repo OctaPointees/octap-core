@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { stripImageMetadata } from './image-metadata.js';
 import { createHash } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import {
@@ -113,7 +114,10 @@ export class FounderChangeService {
       this.founderChanges.request(userId, organizationId, {
         targetUserId,
         reason,
-        files: documents.map((document) => ({ mimetype: document.mimetype, data: document.buffer })),
+        files: documents.map((document) => ({
+          mimetype: document.mimetype,
+          data: stripImageMetadata(document.mimetype, document.buffer),
+        })),
       }),
     );
   }

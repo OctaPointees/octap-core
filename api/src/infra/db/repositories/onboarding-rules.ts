@@ -1,8 +1,13 @@
-import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { MAX_ORGANIZATIONS_PER_ACCOUNT, ORGANIZATIONS_PER_ACCOUNT } from '@octap/contracts';
 import type { DrizzleDb } from '../postgres.provider.js';
 import { organizationChangeRequests, organizationMemberships, systemUsers } from '../schema/auth.schema.js';
-import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
+import {
+  organizationIdentityDetails,
+  organizations,
+  organizationVerificationEvidence,
+  organizationVerifications,
+} from '../schema/organizations.schema.js';
 import { ConsoleConflictError, ConsoleNotFoundError } from './console-access.js';
 
 /**
@@ -15,7 +20,7 @@ export const applicationReady = or(
   inArray(organizations.verificationStatus, ['VERIFIED', 'IN_REVIEW']),
 );
 
-/** Every account's organization limit: Core's `ORGANIZATIONS_PER_ACCOUNT` setting, 5 unless set. */
+/** Every account's organization limit: Core's `ORGANIZATIONS_PER_ACCOUNT` setting, 6 unless set. */
 export function defaultOrganizationLimit(): number {
   const value = Number(process.env.ORGANIZATIONS_PER_ACCOUNT?.trim() || NaN);
   return Number.isInteger(value) && value >= 1 && value <= MAX_ORGANIZATIONS_PER_ACCOUNT
@@ -181,6 +186,31 @@ export async function requireTaxIdFree(tx: DrizzleDb, own: string[], taxId: stri
  * Whether this CCCD (by its lookup) is another account's: on an organization outside `own` that holds
  * claims (`holdsClaims`), or the verified identity of a person other than `people`. No lock.
  */
+/**
+ * Whether the person's proven identity can stand for a new organization without a new eKYC: the photos
+ * of one of their passed tries are still kept (`VERIFICATION_EVIDENCE_RETENTION_DAYS`, deleted with
+ * their row once past), so a System Admin has a face to compare with. Past that, the person verifies
+ * again (Hiếu's rule 3, 2026-12-21).
+ */
+export async function identityPhotosKept(tx: DrizzleDb, userId: string, now = new Date()): Promise<boolean> {
+  const [kept] = await tx
+    .select({ id: organizationVerificationEvidence.verificationId })
+    .from(organizationVerificationEvidence)
+    .innerJoin(
+      organizationVerifications,
+      eq(organizationVerifications.id, organizationVerificationEvidence.verificationId),
+    )
+    .where(
+      and(
+        eq(organizationVerifications.userId, userId),
+        eq(organizationVerifications.outcome, 'PASSED'),
+        gt(organizationVerificationEvidence.expiresAt, now),
+      ),
+    )
+    .limit(1);
+  return !!kept;
+}
+
 async function nationalIdHeldElsewhere(
   tx: DrizzleDb,
   own: string[],
@@ -191,7 +221,14 @@ async function nationalIdHeldElsewhere(
     .select({ id: organizationIdentityDetails.organizationId })
     .from(organizationIdentityDetails)
     .innerJoin(organizations, eq(organizations.id, organizationIdentityDetails.organizationId))
-    .where(and(eq(organizationIdentityDetails.nationalIdLookup, nationalIdLookup), holdsClaims()));
+    .where(
+      and(
+        eq(organizationIdentityDetails.nationalIdLookup, nationalIdLookup),
+        holdsClaims(),
+        // A company holds no CCCD (rule 7): one filed for an older company claims nothing.
+        or(isNull(organizations.organizationType), ne(organizations.organizationType, 'COMPANY')),
+      ),
+    );
   if (same.some((org) => !own.includes(org.id))) return true;
   const persons = await tx
     .select({ id: systemUsers.id })
@@ -227,10 +264,14 @@ export async function claimClash(
     .select({
       taxId: organizations.taxId,
       lookup: organizationIdentityDetails.nationalIdLookup,
+      organizationType: organizations.organizationType,
     })
     .from(organizations)
     .leftJoin(organizationIdentityDetails, eq(organizationIdentityDetails.organizationId, organizations.id))
     .where(eq(organizations.id, orgId));
+  // A company is unique by its tax ID alone (rule 7, 2026-12-21): its representative's CCCD is kept
+  // with the papers for the System Admin, and each CCCD is one person's on their account instead.
+  if (org?.organizationType === 'COMPANY') org.lookup = null;
   if (!org || (!org.taxId && !org.lookup)) return null;
   const { owners, own } = await organizationsOfOwners(tx, orgId);
   const [application] = await tx

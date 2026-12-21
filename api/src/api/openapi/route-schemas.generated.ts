@@ -14175,10 +14175,180 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items": {
         "type": "array",
         "items": {
-          "allOf": [
+          "anyOf": [
+            {
+              "allOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "organizationName": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "verificationStatus": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "IN_REVIEW",
+                            "NOT_VERIFIED",
+                            "REJECTED",
+                            "VERIFIED"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "requesterEmail": {
+                      "type": "string"
+                    },
+                    "reviewerEmail": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "organizationId": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "requestedById": {
+                      "type": "string"
+                    },
+                    "reviewedById": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "requestType": {
+                      "enum": [
+                        "BUDGET_TOP_UP",
+                        "CREATE_ORGANIZATION",
+                        "DEACTIVATE",
+                        "PROGRAM_CAP_CHANGE",
+                        "PROVISION_PROGRAM",
+                        "REINSTATE",
+                        "SUSPEND",
+                        "TRANSFER_OWNERSHIP",
+                        "UPDATE_EARN_RATE",
+                        "UPDATE_IDENTITY",
+                        "UPDATE_NOTICE_PERIOD",
+                        "UPDATE_POINT_EXPIRY",
+                        "UPDATE_POINT_VALUE",
+                        "UPDATE_PROFILE"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "APPROVED",
+                        "CANCELLED",
+                        "PENDING",
+                        "REJECTED"
+                      ],
+                      "type": "string"
+                    },
+                    "payload": {},
+                    "reason": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "reviewReasonCode": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "reviewNote": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "reviewedAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "createdAt",
+                    "id",
+                    "organizationId",
+                    "organizationName",
+                    "payload",
+                    "reason",
+                    "requestType",
+                    "requestedById",
+                    "requesterEmail",
+                    "reviewNote",
+                    "reviewReasonCode",
+                    "reviewedAt",
+                    "reviewedById",
+                    "reviewerEmail",
+                    "status",
+                    "updatedAt",
+                    "verificationStatus"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "initialOwnerName": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "initialOwnerEmail": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "initialOwnerEmail",
+                    "initialOwnerName"
+                  ]
+                }
+              ]
+            },
             {
               "type": "object",
               "properties": {
+                "priorRejections": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PriorRejection"
+                  }
+                },
                 "organizationName": {
                   "type": [
                     "null",
@@ -14293,31 +14463,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 "updatedAt": {
                   "type": "string",
                   "format": "date-time"
-                }
-              },
-              "required": [
-                "createdAt",
-                "id",
-                "organizationId",
-                "organizationName",
-                "payload",
-                "reason",
-                "requestType",
-                "requestedById",
-                "requesterEmail",
-                "reviewNote",
-                "reviewReasonCode",
-                "reviewedAt",
-                "reviewedById",
-                "reviewerEmail",
-                "status",
-                "updatedAt",
-                "verificationStatus"
-              ]
-            },
-            {
-              "type": "object",
-              "properties": {
+                },
                 "initialOwnerName": {
                   "type": [
                     "null",
@@ -14332,8 +14478,26 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 }
               },
               "required": [
+                "createdAt",
+                "id",
                 "initialOwnerEmail",
-                "initialOwnerName"
+                "initialOwnerName",
+                "organizationId",
+                "organizationName",
+                "payload",
+                "priorRejections",
+                "reason",
+                "requestType",
+                "requestedById",
+                "requesterEmail",
+                "reviewNote",
+                "reviewReasonCode",
+                "reviewedAt",
+                "reviewedById",
+                "reviewerEmail",
+                "status",
+                "updatedAt",
+                "verificationStatus"
               ]
             }
           ]
@@ -21509,7 +21673,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "PriorRejection": {
-    "description": "An earlier application a System Admin rejected that shares the CCCD (compared by its lookup, never\ndecrypted) or the tax ID of the one read (`GET /v1/platform/organization-requests`).",
+    "description": "An earlier application a System Admin rejected that shares the tax ID of the one read, or the person\n(`NATIONAL_ID`): a household's CCCD on file or the applicant's own verified CCCD, on either side, so a\nperson refused for one company is found behind another tax ID. Compared by lookup, never decrypted\n(`GET /v1/platform/organization-requests`).",
     "type": "object",
     "properties": {
       "requestId": {

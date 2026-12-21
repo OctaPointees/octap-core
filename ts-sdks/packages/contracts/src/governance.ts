@@ -1,5 +1,5 @@
 import type { ChangeRequestRejectReason } from './reasons.js';
-import type { OrganizationIdentityInput, OrganizationType } from './console.js';
+import type { OrganizationIdentityInput, OrganizationType, PriorRejection } from './console.js';
 import type { ProgramFlagReasons } from './program-terms.js';
 import type { OrganizationSuspensionReason } from './system-users.js';
 
@@ -135,6 +135,11 @@ export interface GovernanceRequest {
    * with no CCCD, or a tax ID or CCCD another account holds). A failed try stays with the person.
    */
   verificationStatus?: 'NOT_VERIFIED' | 'IN_REVIEW' | 'VERIFIED' | 'REJECTED' | null;
+  /**
+   * An application's earlier rejected applications of the same person or tax ID (`PriorRejection`), on
+   * `GET /v1/platform/change-requests`, for every `CREATE_ORGANIZATION` listed; absent on other types.
+   */
+  priorRejections?: PriorRejection[];
   requestType: GovernanceRequestType | 'CREATE_ORGANIZATION';
   status: string;
   payload: unknown;

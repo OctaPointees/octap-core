@@ -1,4 +1,5 @@
 import { emailApplicationDecision, emailCertificateReturned } from './application-email.js';
+import { stripImageMetadata } from './image-metadata.js';
 import { OutboundEmailsService } from '#domain/mail/outbound-emails.service.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import {
@@ -272,7 +273,7 @@ export class OrganizationVerificationService {
     const file = files?.file?.length === 1 ? files.file[0] : undefined;
     if (!file) throw new BadRequestException('Send the certificate as one file: PDF, JPEG, PNG or WebP');
     document(file, 'The certificate');
-    const upload = { mimetype: file.mimetype, data: file.buffer };
+    const upload = { mimetype: file.mimetype, data: stripImageMetadata(file.mimetype, file.buffer) };
     return await this.run(() => this.verifications.recordCertificate(userId, organizationId, upload, now));
   }
 
@@ -309,9 +310,12 @@ export class OrganizationVerificationService {
       if (sent?.length !== 1)
         throw new BadRequestException(`Send ${what.charAt(0).toLowerCase()}${what.slice(1)} as one file (${field})`);
       document(sent[0], what);
-      return { name, mimetype: sent[0].mimetype, data: sent[0].buffer };
+      return { name, mimetype: sent[0].mimetype, data: stripImageMetadata(sent[0].mimetype, sent[0].buffer) };
     });
-    const upload = { mimetype: certificate.mimetype, data: certificate.buffer };
+    const upload = {
+      mimetype: certificate.mimetype,
+      data: stripImageMetadata(certificate.mimetype, certificate.buffer),
+    };
     return await this.run(() =>
       this.verifications.recordAuthorization(
         userId,
@@ -477,11 +481,12 @@ export class OrganizationVerificationService {
     };
     // Kept only from a passed check, for the System Admin deciding the application; a failed or unsure
     // try stays the person's to retry, and its photos are not kept (decided 2026-12-21).
+    // Kept without what the phone wrote besides the picture (EXIF can hold where it was taken).
     const photos: EvidencePhoto[] = [
       { name: 'front', mimetype: front.mimetype, data: front.buffer },
       { name: 'back', mimetype: back.mimetype, data: back.buffer },
       ...frames.map((frame, index) => ({ name: `frame-${index}`, mimetype: frame.mimetype, data: frame.buffer })),
-    ];
+    ].map((photo) => ({ ...photo, data: stripImageMetadata(photo.mimetype, photo.data) }));
     return await this.run(() => this.verifications.record(userId, organizationId, record, photos, typedNationalId));
   }
 
