@@ -69,42 +69,7 @@ export class VoucherUseService {
     organizationId: string,
     request: PrepareVoucherUseRequest | PrepareVoucherUsesRequest,
   ): Promise<PrepareVoucherUseResponse | PrepareVoucherUsesResponse> {
-    const { serialCode, serialCodes } = request as PrepareRequest;
-    if (serialCode !== undefined && serialCodes !== undefined) {
-      throw new BadRequestException('Send serialCode or serialCodes, not both');
-    }
-    const single = serialCodes === undefined;
-    let serials: string[];
-    if (single) {
-      if (typeof serialCode !== 'string' || !SERIAL.test(serialCode)) {
-        throw new BadRequestException('serialCode must contain 1-100 letters, numbers, underscores or hyphens');
-      }
-      serials = [serialCode];
-    } else {
-      if (
-        !Array.isArray(serialCodes) ||
-        serialCodes.length < 1 ||
-        serialCodes.length > MAX_VOUCHERS_PER_USE ||
-        !serialCodes.every((code) => typeof code === 'string' && SERIAL.test(code))
-      ) {
-        throw new BadRequestException(
-          `serialCodes must list 1-${MAX_VOUCHERS_PER_USE} serials of 1-100 letters, numbers, underscores or hyphens`,
-        );
-      }
-      if (new Set(serialCodes).size !== serialCodes.length) {
-        throw new BadRequestException('serialCodes must not repeat a serial');
-      }
-      serials = serialCodes as string[];
-    }
-    if (typeof request.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(request.idempotencyKey)) {
-      throw new BadRequestException(
-        'idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens',
-      );
-    }
-    const { orderReference } = request;
-    if (orderReference !== undefined && (typeof orderReference !== 'string' || !ORDER_REFERENCE.test(orderReference))) {
-      throw new BadRequestException('orderReference must be 1-100 printable characters');
-    }
+    const { single, serials, orderReference } = readVoucherUseRequest(request);
 
     let prepared: Prepared;
     try {
@@ -277,4 +242,50 @@ export class VoucherUseService {
     };
     return single ? { ...vouchers[0], ...use } : use;
   }
+}
+
+/**
+ * Checks a use's request, live or sandbox: one `serialCode` or 1–`MAX_VOUCHERS_PER_USE` distinct
+ * `serialCodes`, a key, and an optional printable `orderReference`. Throws 400 otherwise.
+ */
+export function readVoucherUseRequest(request: PrepareVoucherUseRequest | PrepareVoucherUsesRequest): {
+  single: boolean;
+  serials: string[];
+  orderReference: string | undefined;
+} {
+  const { serialCode, serialCodes } = request as PrepareRequest;
+  if (serialCode !== undefined && serialCodes !== undefined) {
+    throw new BadRequestException('Send serialCode or serialCodes, not both');
+  }
+  const single = serialCodes === undefined;
+  let serials: string[];
+  if (single) {
+    if (typeof serialCode !== 'string' || !SERIAL.test(serialCode)) {
+      throw new BadRequestException('serialCode must contain 1-100 letters, numbers, underscores or hyphens');
+    }
+    serials = [serialCode];
+  } else {
+    if (
+      !Array.isArray(serialCodes) ||
+      serialCodes.length < 1 ||
+      serialCodes.length > MAX_VOUCHERS_PER_USE ||
+      !serialCodes.every((code) => typeof code === 'string' && SERIAL.test(code))
+    ) {
+      throw new BadRequestException(
+        `serialCodes must list 1-${MAX_VOUCHERS_PER_USE} serials of 1-100 letters, numbers, underscores or hyphens`,
+      );
+    }
+    if (new Set(serialCodes).size !== serialCodes.length) {
+      throw new BadRequestException('serialCodes must not repeat a serial');
+    }
+    serials = serialCodes as string[];
+  }
+  if (typeof request.idempotencyKey !== 'string' || !/^[a-zA-Z0-9:_-]{1,100}$/.test(request.idempotencyKey)) {
+    throw new BadRequestException('idempotencyKey must contain 1-100 letters, numbers, colons, underscores or hyphens');
+  }
+  const { orderReference } = request;
+  if (orderReference !== undefined && (typeof orderReference !== 'string' || !ORDER_REFERENCE.test(orderReference))) {
+    throw new BadRequestException('orderReference must be 1-100 printable characters');
+  }
+  return { single, serials, orderReference };
 }

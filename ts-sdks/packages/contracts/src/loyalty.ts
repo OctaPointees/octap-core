@@ -194,6 +194,8 @@ export interface ConsoleReverseTransactionRequest extends ReasonInput<ReversalRe
 }
 
 export interface ReverseTransactionResponse {
+  /** Present, and true, only on a sandbox reversal (role gaps). */
+  isSandbox?: true;
   reversalTransactionId: string;
   reversedTransactionId: string;
   organizationEndUserId: string;

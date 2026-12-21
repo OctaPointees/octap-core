@@ -17,6 +17,7 @@ import { authenticatedRole } from 'drizzle-orm/supabase';
 import { apiCredentials, organizations } from './organizations.schema.js';
 import { organizationCustomers } from './members.schema.js';
 import { loyaltyTxStatusEnum, loyaltyTxTypeEnum } from './credits.schema.js';
+import { voucherOwnershipStatusEnum, vouchers } from './rewards.schema.js';
 import { campaigns } from './campaigns.schema.js';
 
 const tenantPolicy = (organizationId: unknown) =>
@@ -85,6 +86,8 @@ export const sandboxLoyaltyTransactions = pgTable(
     /** The campaign applied on its own (`autoApply`), the earn having named none. */
     campaignAutoApplied: boolean('campaign_auto_applied').default(false).notNull(),
     digest: text('digest').notNull().unique(),
+    /** A REVERSAL's original (role gaps): one reversal per transaction, as on the live ledger. */
+    reversesTransactionId: uuid('reverses_transaction_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -95,7 +98,14 @@ export const sandboxLoyaltyTransactions = pgTable(
     uniqueIndex('sandbox_loyalty_tx_org_order_earn_idx')
       .on(t.organizationId, t.receiptReference)
       .where(sql`${t.transactionType} = 'EARN' and ${t.status} <> 'FAILED' and ${t.receiptReference} is not null`),
-    check('sandbox_tx_type', sql`${t.transactionType} in ('EARN', 'REDEEM')`),
+    uniqueIndex('sandbox_loyalty_tx_reverses_idx').on(t.reversesTransactionId),
+    check('sandbox_tx_type', sql`${t.transactionType} in ('EARN', 'REDEEM', 'REVERSAL')`),
+    check('sandbox_tx_reversal', sql`(${t.transactionType} = 'REVERSAL') = (${t.reversesTransactionId} is not null)`),
+    foreignKey({
+      name: 'sandbox_tx_reverses_fk',
+      columns: [t.reversesTransactionId],
+      foreignColumns: [t.id],
+    }).onDelete('cascade'),
     check('sandbox_tx_digest', sql`${t.digest} like 'sandbox\\_%'`),
     check('sandbox_tx_campaign_auto_applied', sql`not ${t.campaignAutoApplied} or ${t.campaignId} is not null`),
     // Composite, so a sandbox earn can only name a campaign of its own organization.
@@ -105,6 +115,64 @@ export const sandboxLoyaltyTransactions = pgTable(
       foreignColumns: [campaigns.organizationId, campaigns.id],
     }),
     pgPolicy('tenant_manage_sandbox_loyalty_transactions', {
+      for: 'all',
+      to: authenticatedRole,
+      using: tenantPolicy(t.organizationId),
+    }),
+  ],
+);
+
+/**
+ * SANDBOX VOUCHER COPY (role gaps, Hiếu 2026-12-21): a member's copy of one of the organization's
+ * vouchers, claimed with a sandbox key. The voucher itself is the live one, read only: a sandbox claim
+ * takes no unit from its stock and reaches no chain or webhook. A paid claim holds its points behind a
+ * PENDING sandbox REDEEM (`claimTransactionId`) that the customer's device finalizes, as live; a free
+ * one is AVAILABLE at once. A use is prepared (`useDigest`, shared by every copy of one use) and
+ * finalized with any signature, like a sandbox redemption.
+ */
+export const sandboxVoucherOwnerships = pgTable(
+  'sandbox_voucher_ownerships',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    organizationId: uuid('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    organizationCustomerId: uuid('organization_customer_id')
+      .notNull()
+      .references(() => organizationCustomers.id, { onDelete: 'cascade' }),
+    voucherId: uuid('voucher_id')
+      .notNull()
+      .references(() => vouchers.id, { onDelete: 'cascade' }),
+    credentialId: uuid('credential_id')
+      .notNull()
+      .references(() => apiCredentials.id, { onDelete: 'cascade' }),
+    /** The claim's key, idempotent per organization like the live claim. */
+    idempotencyKey: text('idempotency_key').notNull(),
+    serialCode: text('serial_code').notNull().unique(),
+    status: voucherOwnershipStatusEnum('status').notNull(),
+    pointsCost: bigint('points_cost', { mode: 'number' }).notNull(),
+    /** The paid claim's points hold, a sandbox REDEEM; null for a free claim. */
+    claimTransactionId: uuid('claim_transaction_id').references(() => sandboxLoyaltyTransactions.id, {
+      onDelete: 'cascade',
+    }),
+    refundPolicySnapshot: jsonb('refund_policy_snapshot').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    /** A prepared use: its sandbox digest, key, order and when it was prepared. Cleared when abandoned. */
+    useDigest: text('use_digest'),
+    useIdempotencyKey: text('use_idempotency_key'),
+    useOrderReference: text('use_order_reference'),
+    usePreparedAt: timestamp('use_prepared_at', { withTimezone: true }),
+    redeemedAt: timestamp('redeemed_at', { withTimezone: true }),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex('sandbox_voucher_own_org_key_idx').on(t.organizationId, t.idempotencyKey),
+    index('sandbox_voucher_own_member_idx').on(t.organizationCustomerId, t.claimedAt),
+    index('sandbox_voucher_own_use_digest_idx').on(t.useDigest),
+    check('sandbox_voucher_own_use_digest', sql`${t.useDigest} is null or ${t.useDigest} like 'sandbox\\_%'`),
+    check('sandbox_voucher_own_points_cost', sql`${t.pointsCost} >= 0`),
+    pgPolicy('tenant_manage_sandbox_voucher_ownerships', {
       for: 'all',
       to: authenticatedRole,
       using: tenantPolicy(t.organizationId),

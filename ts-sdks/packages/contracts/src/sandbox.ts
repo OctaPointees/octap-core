@@ -37,9 +37,11 @@ export interface ConsoleSandboxRedeemInput {
 export type ConsoleSandboxEarnResult = EarnPointsResponse;
 export type ConsoleSandboxRedeemResult = FinalizePosRedemptionResponse;
 
-/** `DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance and transaction, gone. */
+/** `DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance, transaction and voucher copy, gone. */
 export interface ConsoleSandboxReset {
   isSandbox: true;
   balancesCleared: number;
   transactionsCleared: number;
+  /** Sandbox voucher copies cleared (role gaps). */
+  vouchersCleared: number;
 }

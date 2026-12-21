@@ -9,7 +9,10 @@ import type {
   LoyaltyTransactionPage,
   ReservePosRedemptionRequest,
   ReservePosRedemptionResponse,
+  ReverseTransactionRequest,
+  ReverseTransactionResponse,
 } from '@octap/contracts';
+import { mapSandboxVoucherError as mapRewardsError, placeholderBytes } from './sandbox-errors.js';
 import type { TenantContext } from '#infra/auth/tenant-context.js';
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { OperationPayloadConflictError } from '#infra/db/repositories/operations.repository.js';
@@ -159,6 +162,33 @@ export class SandboxCreditsService {
     };
   }
 
+  /**
+   * Reverses a CONFIRMED sandbox earn or redemption once (role gaps), by the live rules where the
+   * sandbox can follow them: an earn only while the sandbox balance, less what is held, covers it; a
+   * voucher claim by its copy's refund policy. The same key replays.
+   */
+  async reverse(tenant: TenantContext, request: ReverseTransactionRequest): Promise<ReverseTransactionResponse> {
+    if (!request.reason?.trim()) throw new BadRequestException('A reason is required to reverse a transaction');
+    const { reversal, original, balance } = await this.sandbox
+      .reverse({
+        organizationId: tenant.organizationId,
+        credentialId: tenant.credentialId,
+        transactionId: request.transactionId,
+        idempotencyKey: request.idempotencyKey,
+        reason: request.reason,
+      })
+      .catch(mapRewardsError);
+    return {
+      reversalTransactionId: reversal.id,
+      reversedTransactionId: original.id,
+      organizationEndUserId: original.organizationCustomerId,
+      pointsAmount: reversal.pointsAmount,
+      newBalance: balance.confirmedBalance,
+      idempotencyKey: reversal.idempotencyKey,
+      isSandbox: true,
+    };
+  }
+
   async balance(organizationId: string, organizationEndUserId: string): Promise<CreditBalanceSnapshot> {
     await this.assertMember(organizationId, organizationEndUserId);
     return toBalance(organizationEndUserId, await this.sandbox.balance(organizationId, organizationEndUserId));
@@ -264,11 +294,6 @@ function mapWriteError(error: unknown): never {
   if (error instanceof OperationPayloadConflictError) throw new ConflictException(error.message);
   if (error instanceof SandboxInsufficientPointsError) throw new BadRequestException(error.message);
   throw mapMemberEligibilityError(mapOrderAlreadyEarned(error));
-}
-
-/** Base64 of a JSON marker: signable bytes for a client, plainly not a Sui transaction. */
-function placeholderBytes(digest: string): string {
-  return Buffer.from(JSON.stringify({ sandbox: true, digest })).toString('base64');
 }
 
 function toBalance(organizationEndUserId: string, balance: SandboxBalance): CreditBalanceSnapshot {

@@ -4189,6 +4189,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "ConsoleLedgerController_reverse_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on a sandbox reversal (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "reversalTransactionId": {
         "type": "string"
       },
@@ -8898,6 +8903,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "ConsoleRewardsController_give_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -9319,7 +9329,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleSandboxController_reset_Response": {
-    "description": "`DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance and transaction, gone.",
+    "description": "`DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance, transaction and voucher copy, gone.",
     "type": "object",
     "properties": {
       "isSandbox": {
@@ -9331,12 +9341,17 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "transactionsCleared": {
         "type": "number"
+      },
+      "vouchersCleared": {
+        "description": "Sandbox voucher copies cleared (role gaps).",
+        "type": "number"
       }
     },
     "required": [
       "balancesCleared",
       "isSandbox",
-      "transactionsCleared"
+      "transactionsCleared",
+      "vouchersCleared"
     ]
   },
   "ConsoleSandboxController_transactions_Query": {
@@ -11172,6 +11187,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "CreditsController_reverseTransaction_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on a sandbox reversal (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "reversalTransactionId": {
         "type": "string"
       },
@@ -18437,6 +18457,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_claimVoucher_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -18631,6 +18656,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_getClaim_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -18856,6 +18886,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_grantVoucher_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -19020,6 +19055,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "RewardsController_reissueVoucher_Response": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },
@@ -26913,6 +26953,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "vouchers": {
         "description": "Every voucher of the use, in `serialCode` order.",
         "type": "array",
@@ -26980,6 +27025,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "description": "What `POST /v1/rewards/vouchers/use` answers to `serialCodes`.",
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "vouchers": {
         "description": "Every voucher of the use, in `serialCode` order.",
         "type": "array",
@@ -27052,6 +27102,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "The customer-signed transaction that marked it used, shared by every voucher of the use.",
         "type": "string"
       },
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "vouchers": {
         "description": "Every voucher of the use, in `serialCode` order.",
         "type": "array",
@@ -27082,6 +27137,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "description": "What finalize answers for a use of several vouchers.",
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "vouchers": {
         "description": "Every voucher of the use, in `serialCode` order.",
         "type": "array",
@@ -28136,6 +28196,11 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
   "VoucherOwnershipDto": {
     "type": "object",
     "properties": {
+      "isSandbox": {
+        "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+        "const": true,
+        "type": "boolean"
+      },
       "refundPolicy": {
         "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
       },

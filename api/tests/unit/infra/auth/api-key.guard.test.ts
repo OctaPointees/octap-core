@@ -9,6 +9,7 @@ import { IS_PUBLIC_KEY, Public } from '#infra/auth/public.decorator.js';
 import { SANDBOX_NOT_SUPPORTED, SANDBOX_SUPPORTED_KEY, SandboxSupported } from '#infra/auth/sandbox.decorator.js';
 import { IdentityController } from '#api/rest/identity.controller.js';
 import { CreditsController } from '#api/rest/credits.controller.js';
+import { RewardsController } from '#api/rest/rewards.controller.js';
 import { RATE_LIMIT_MAX_REQUESTS } from '#infra/auth/rate-limit.util.js';
 import type { ApiCredentialsRepository } from '#infra/db/repositories/api-credentials.repository.js';
 import { stub } from '../../../helpers/stub.js';
@@ -263,13 +264,25 @@ describe('ApiKeyGuard: the sandbox boundary (OCT-297)', () => {
     expect(await guard(live).canActivate(writeCtx(route(Scopes('write'))))).toBe(true);
   });
 
-  it('marks exactly earn and reserve as sandbox-supported among the credits writes', () => {
+  it('marks exactly earn, reserve and reverse as sandbox-supported among the credits writes', () => {
     const reflector = new Reflector();
     const marked = (name: keyof CreditsController) =>
       reflector.get<boolean>(SANDBOX_SUPPORTED_KEY, CreditsController.prototype[name] as unknown as () => void) ??
       false;
     expect(marked('earn')).toBe(true);
     expect(marked('reservePosRedemption')).toBe(true);
-    expect(marked('reverseTransaction')).toBe(false);
+    // Role gaps (Hiếu 2026-12-21): a sandbox reversal, on the sandbox ledger.
+    expect(marked('reverseTransaction')).toBe(true);
+  });
+
+  it('marks exactly voucher claim and use as sandbox-supported among the rewards writes', () => {
+    const reflector = new Reflector();
+    const marked = (name: keyof RewardsController) =>
+      reflector.get<boolean>(SANDBOX_SUPPORTED_KEY, RewardsController.prototype[name] as unknown as () => void) ??
+      false;
+    expect(marked('claimVoucher')).toBe(true);
+    expect(marked('prepareVoucherUse')).toBe(true);
+    // No sandbox grant (Hiếu 2026-12-21), nor reissue or voucher authoring.
+    for (const name of ['grantVoucher', 'reissueVoucher', 'createVoucher'] as const) expect(marked(name)).toBe(false);
   });
 });

@@ -107,6 +107,7 @@ export class CreditsController {
 
   @Post('transactions/:transactionId/reverse')
   @Scopes('write')
+  @SandboxSupported()
   async reverseTransaction(
     @Tenant() tenant: TenantContext,
     @Param('transactionId', ParseUUIDPipe) transactionId: string,
@@ -115,6 +116,7 @@ export class CreditsController {
     if (!body.idempotencyKey || !body.reason) {
       throw new BadRequestException('idempotencyKey and reason are required');
     }
+    if (tenant.environment === 'SANDBOX') return this.sandbox.reverse(tenant, { ...body, transactionId });
     return this.reversalService.reverseTransaction(tenant.organizationId, { ...body, transactionId }, tenant);
   }
 

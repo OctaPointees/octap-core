@@ -26356,6 +26356,11 @@
       "ConsoleLedgerController_reverse_Response": {
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on a sandbox reversal (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "reversalTransactionId": {
             "type": "string"
           },
@@ -31065,6 +31070,11 @@
       "ConsoleRewardsController_give_Response": {
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "refundPolicy": {
             "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
           },
@@ -31486,7 +31496,7 @@
         ]
       },
       "ConsoleSandboxController_reset_Response": {
-        "description": "`DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance and transaction, gone.",
+        "description": "`DELETE /v1/console/organizations/{organizationId}/sandbox`: every sandbox balance, transaction and voucher copy, gone.",
         "type": "object",
         "properties": {
           "isSandbox": {
@@ -31498,12 +31508,17 @@
           },
           "transactionsCleared": {
             "type": "number"
+          },
+          "vouchersCleared": {
+            "description": "Sandbox voucher copies cleared (role gaps).",
+            "type": "number"
           }
         },
         "required": [
           "balancesCleared",
           "isSandbox",
-          "transactionsCleared"
+          "transactionsCleared",
+          "vouchersCleared"
         ]
       },
       "ConsoleSandboxController_transactions_Query": {
@@ -33339,6 +33354,11 @@
       "CreditsController_reverseTransaction_Response": {
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on a sandbox reversal (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "reversalTransactionId": {
             "type": "string"
           },
@@ -40604,6 +40624,11 @@
       "RewardsController_claimVoucher_Response": {
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "refundPolicy": {
             "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
           },
@@ -40798,6 +40823,11 @@
       "RewardsController_getClaim_Response": {
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "refundPolicy": {
             "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
           },
@@ -41023,6 +41053,11 @@
       "RewardsController_grantVoucher_Response": {
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "refundPolicy": {
             "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
           },
@@ -41187,6 +41222,11 @@
       "RewardsController_reissueVoucher_Response": {
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "refundPolicy": {
             "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
           },
@@ -49080,6 +49120,11 @@
               "string"
             ]
           },
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "vouchers": {
             "description": "Every voucher of the use, in `serialCode` order.",
             "type": "array",
@@ -49147,6 +49192,11 @@
         "description": "What `POST /v1/rewards/vouchers/use` answers to `serialCodes`.",
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "vouchers": {
             "description": "Every voucher of the use, in `serialCode` order.",
             "type": "array",
@@ -49219,6 +49269,11 @@
             "description": "The customer-signed transaction that marked it used, shared by every voucher of the use.",
             "type": "string"
           },
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "vouchers": {
             "description": "Every voucher of the use, in `serialCode` order.",
             "type": "array",
@@ -49249,6 +49304,11 @@
         "description": "What finalize answers for a use of several vouchers.",
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "vouchers": {
             "description": "Every voucher of the use, in `serialCode` order.",
             "type": "array",
@@ -50303,6 +50363,11 @@
       "VoucherOwnershipDto": {
         "type": "object",
         "properties": {
+          "isSandbox": {
+            "description": "Present, and true, only on what a sandbox key made or reads (role gaps).",
+            "const": true,
+            "type": "boolean"
+          },
           "refundPolicy": {
             "$ref": "#/components/schemas/VoucherRefundPolicySnapshot"
           },
