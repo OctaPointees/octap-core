@@ -27,7 +27,7 @@
   "dependencies": {
     "@mysten/sui": "^2.38.0",
     "@noble/hashes": "^2.3.0",
-    "@octap/contracts": "^0.7.0"
+    "@octap/contracts": "^0.8.0"
   },
   "files": [
     "dist",

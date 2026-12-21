@@ -33,7 +33,40 @@ describe('ChainSubmitWorker', () => {
     expect(recoverStaleProcessing).toHaveBeenCalledWith(
       ['CREDIT_EARN_CHAIN_SUBMIT', 'CREDIT_REVERSAL_CHAIN_SUBMIT', 'VOUCHER_TERMS_PUBLISH', 'VOUCHER_GRANT'],
       5 * 60 * 1000,
+      [],
     );
+  });
+
+  it('sweeps again before every reconcile, never flipping a command it is still carrying', async () => {
+    let finish!: () => void;
+    const process = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const recoverStaleProcessing = vi.fn(async () => []);
+    const claimNextPending = vi
+      .fn()
+      .mockResolvedValueOnce([buildOperation({ id: 'op-slow' }), buildOperation({ id: 'op-next' })])
+      .mockResolvedValue([]);
+    const reconcileOnce = vi.fn(async () => []);
+    const worker = new ChainSubmitWorker(
+      stub<OperationsRepository>({ recoverStaleProcessing, claimNextPending }),
+      stub<ChainSubmitProcessor>({ process }),
+      stub<ChainOutcomeReconciler>({ reconcileOnce }),
+    );
+
+    worker.onModuleInit();
+    await vi.advanceTimersByTimeAsync(RECONCILE_INTERVAL_MS);
+
+    // Still sending the first of its batch a minute later: both are skipped, then the sweep runs first.
+    expect(recoverStaleProcessing).toHaveBeenLastCalledWith(expect.any(Array), 5 * 60 * 1000, ['op-slow', 'op-next']);
+    expect(recoverStaleProcessing.mock.invocationCallOrder.at(-1)!).toBeLessThan(
+      reconcileOnce.mock.invocationCallOrder.at(-1)!,
+    );
+
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    finish();
+    await vi.advanceTimersByTimeAsync(RECONCILE_INTERVAL_MS);
+    worker.onModuleDestroy();
+    expect(recoverStaleProcessing).toHaveBeenLastCalledWith(expect.any(Array), 5 * 60 * 1000, []);
   });
 
   it('a failing startup recovery is logged, not fatal, and polling still starts', async () => {

@@ -32,6 +32,9 @@ import {
   type TailPosition,
 } from '#infra/db/repositories/request-logs.repository.js';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
+import { transactionsNow } from '#domain/credits/credits.service.js';
+import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
+import { TraceRepository } from '#infra/db/repositories/trace.repository.js';
 
 const DAY_MS = 86_400_000;
 const DEFAULT_WINDOW_MS = DAY_MS;
@@ -75,6 +78,8 @@ export class RequestLogsService {
   constructor(
     private readonly organizations: ConsoleOrganizationsRepository,
     private readonly logs: RequestLogsRepository,
+    private readonly trace: TraceRepository,
+    private readonly credits: CreditsRepository,
   ) {}
 
   async list(userId: string, orgId: string, input: Query): Promise<RequestLogPage> {
@@ -89,7 +94,19 @@ export class RequestLogsService {
   async detail(userId: string, orgId: string, requestId: string): Promise<RequestLogDetail> {
     const row = await this.read(userId, orgId, (tx) => this.logs.findByRequestId(tx, orgId, requestId));
     if (!row) throw new NotFoundException(`No request ${requestId} was logged for this organization`);
-    return { ...toEntry(row), errorBody: row.errorBody ?? null };
+    return { ...toEntry(row), errorBody: row.errorBody ?? null, transactions: await this.madeBy(orgId, requestId) };
+  }
+
+  /**
+   * The points transactions a call made (its audit rows name them), as they stand now: read after
+   * the log row, outside its transaction, since the request log never holds a transaction's state.
+   */
+  private async madeBy(organizationId: string, requestId: string) {
+    const subjects = await this.trace.subjectsOfRequest(organizationId, requestId);
+    const ids = subjects.filter((subject) => subject.type === 'transaction').map((subject) => subject.id);
+    if (!ids.length) return [];
+    const now = await transactionsNow(this.credits, organizationId, ids);
+    return ids.map((id) => now.get(id)).filter((state) => state !== undefined);
   }
 
   async tail(userId: string, orgId: string, input: Query): Promise<RequestLogTail> {
@@ -159,9 +176,16 @@ export class RequestLogsService {
       if (!row) return undefined;
       await recordPlatformRead(tx, row.organizationId, 'platform.request_log.read', { view: 'detail', requestId });
       const names = await this.logs.organizationNames(tx, [row.organizationId]);
-      return { ...toEntry(row), errorBody: row.errorBody ?? null, ...orgRef(row.organizationId, names) };
+      const found: PlatformRequestLogDetail = {
+        ...toEntry(row),
+        errorBody: row.errorBody ?? null,
+        transactions: [],
+        ...orgRef(row.organizationId, names),
+      };
+      return found;
     });
     if (!detail) throw new NotFoundException(`No request ${requestId} was logged`);
+    detail.transactions = await this.madeBy(detail.organizationId, requestId);
     return detail;
   }
 

@@ -1,6 +1,6 @@
 import type { EvidencePeriodStatus } from './evidence.js';
 import type { LedgerRecord } from './ledger.js';
-import type { LoyaltyTxStatus, LoyaltyTxType } from './loyalty.js';
+import type { LoyaltyTxStatus, LoyaltyTxType, TransactionFailureCode } from './loyalty.js';
 import type { VoucherOwnershipStatus } from './rewards.js';
 import type { WebhookDeliveryStatus } from './webhooks.js';
 
@@ -118,8 +118,18 @@ export type TraceSealedAbsent = 'NOT_CONFIRMED' | 'NOT_SEALED_YET' | 'NOT_IN_LED
 
 export interface TraceWrite {
   step: TraceStep;
-  /** Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet queued). */
+  /**
+   * Where the chain write stands; null when there is no chain write for it (an expiry, a grant not yet
+   * queued). A `PENDING` one says what it waits for (`record.waiting`): the customer, its turn, the
+   * chain, or budget.
+   */
   record: LedgerRecord | null;
+  /**
+   * Why a failed points write failed (an earn, a redemption, a paid claim): `NOT_SIGNED` when the
+   * customer never confirmed and the hold ran out, `REJECTED`, `BUDGET_EXHAUSTED` or `CANCELLED`.
+   * Null otherwise, and on one that failed before reasons were kept.
+   */
+  failureCode: TransactionFailureCode | null;
   request: TraceRequest | null;
   /** Set exactly when `request` is null. */
   requestAbsent: TraceRequestAbsent | null;

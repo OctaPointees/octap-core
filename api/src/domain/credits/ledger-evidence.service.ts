@@ -164,7 +164,7 @@ export class LedgerEvidenceService {
     const row = await this.ledgerRecords.voucherOwnership(organizationId, organizationEndUserId, voucherOwnershipId);
     if (!row) throw new NotFoundException(`Voucher ${voucherOwnershipId} was not found for this member`);
     const issued: LedgerRecord | null = row.claim
-      ? ledgerRecordOfTransaction(row.claim, chainOf(row.claim), null)
+      ? ledgerRecordOfTransaction(row.claim, chainOf(row.claim), null, row.claim.command)
       : row.grant && ledgerRecordOfCommand(row.grant);
     return {
       voucherOwnershipId: row.voucherOwnershipId,

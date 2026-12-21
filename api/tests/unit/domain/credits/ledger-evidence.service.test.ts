@@ -235,13 +235,24 @@ describe('LedgerEvidenceService: vouchers', () => {
       ledgerRecords: {
         voucherOwnership: async () =>
           ownershipRow({
-            claim: { transactionType: 'REDEEM', status: 'REVERSED', digest: 'ClaimD', confirmedAt: AT },
+            claim: {
+              transactionType: 'REDEEM',
+              status: 'REVERSED',
+              digest: 'ClaimD',
+              confirmedAt: AT,
+              createdAt: AT,
+              failureCode: null,
+              command: null,
+            },
             // OctaP confirms a refund at once; the chain mirror is still on its way.
             refund: {
               transactionType: 'REVERSAL',
               status: 'CONFIRMED',
               digest: null,
               confirmedAt: null,
+              createdAt: AT,
+              failureCode: null,
+              command: null,
               mirror: { status: 'PROCESSING', suiTxDigest: 'RefD', updatedAt: AT },
             },
           }),

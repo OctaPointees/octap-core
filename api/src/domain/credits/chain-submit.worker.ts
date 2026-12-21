@@ -31,6 +31,8 @@ export class ChainSubmitWorker implements OnModuleInit, OnModuleDestroy {
   private stopped = false;
   private polling = false;
   private reconciling = false;
+  /** The commands this worker is carrying right now: never swept to UNKNOWN under it. */
+  private readonly inFlight = new Set<string>();
 
   constructor(
     private readonly operationsRepo: OperationsRepository,
@@ -50,17 +52,24 @@ export class ChainSubmitWorker implements OnModuleInit, OnModuleDestroy {
     this.reconcileTimer = setInterval(() => void this.reconcileOnce(), RECONCILE_INTERVAL_MS);
   }
 
+  /**
+   * Flips commands left in PROCESSING past `STALE_PROCESSING_MS` to UNKNOWN, for the reconciler to
+   * settle by digest. At startup and then before every reconcile tick, skipping what this worker
+   * carries; a command it later finds settled is not sent (`recordBeforeSending`).
+   */
   private async recoverStaleOperations(): Promise<void> {
     try {
-      const recovered = await this.operationsRepo.recoverStaleProcessing(COMMAND_TYPES, STALE_PROCESSING_MS);
+      const recovered = await this.operationsRepo.recoverStaleProcessing(COMMAND_TYPES, STALE_PROCESSING_MS, [
+        ...this.inFlight,
+      ]);
       if (recovered.length > 0) {
         this.logger.warn(
-          `recovered ${recovered.length} operation(s) stuck in PROCESSING (likely a prior crash) -> UNKNOWN: ${recovered.map((o) => o.id).join(', ')}`,
+          `recovered ${recovered.length} operation(s) stuck in PROCESSING -> UNKNOWN: ${recovered.map((o) => o.id).join(', ')}`,
         );
       }
     } catch (err: unknown) {
       this.logger.error(
-        `failed to recover stale PROCESSING operations at startup: ${err instanceof Error ? err.message : String(err)}`,
+        `failed to recover stale PROCESSING operations: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -82,6 +91,7 @@ export class ChainSubmitWorker implements OnModuleInit, OnModuleDestroy {
     }
     this.reconciling = true;
     try {
+      await this.recoverStaleOperations();
       await this.reconciler.reconcileOnce();
     } catch (err: unknown) {
       this.logger.error(`reconcile failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -97,8 +107,14 @@ export class ChainSubmitWorker implements OnModuleInit, OnModuleDestroy {
     this.polling = true;
     try {
       const claimed = await this.operationsRepo.claimNextPending(COMMAND_TYPES, BATCH_SIZE);
+      // All of the batch counts as carried from its claim: the rest wait while the first is sent.
+      for (const operation of claimed) this.inFlight.add(operation.id);
       for (const operation of claimed) {
-        await this.processor.process(operation);
+        try {
+          await this.processor.process(operation);
+        } finally {
+          this.inFlight.delete(operation.id);
+        }
       }
     } catch (err: unknown) {
       this.logger.error(`poll failed: ${err instanceof Error ? err.message : String(err)}`);

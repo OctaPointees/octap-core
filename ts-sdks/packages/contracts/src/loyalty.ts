@@ -1,4 +1,4 @@
-import type { LedgerRecord } from './ledger.js';
+import type { LedgerRecord, LedgerWaiting } from './ledger.js';
 import type { EarnFailureCode, RedemptionFailureCode } from './webhooks.js';
 
 /**
@@ -9,6 +9,21 @@ import type { EarnFailureCode, RedemptionFailureCode } from './webhooks.js';
  * - `NOT_SIGNED`: the customer never signed a redemption or voucher claim, and its hold ran out.
  */
 export type TransactionFailureCode = EarnFailureCode | RedemptionFailureCode;
+
+/**
+ * A points transaction as it stands now, read live next to the request or the audit row that made
+ * it, so a still-pending redemption says it waits for the customer there too. The audit row itself
+ * never changes; Trace (searched by `transactionId`) has the full story.
+ */
+export interface TransactionNow {
+  transactionId: string;
+  transactionType: LoyaltyTxType;
+  status: LoyaltyTxStatus;
+  /** Set when `status` is `FAILED` and the reason was kept. */
+  failureCode: TransactionFailureCode | null;
+  /** What it waits for while its chain write is pending (`LedgerRecord.waiting`). */
+  waiting: LedgerWaiting | null;
+}
 
 /** Draft boundary types from the knowledge base; wire schemas remain to be designed. */
 export type Points = string; // Decimal u64 string; validation is not implemented.

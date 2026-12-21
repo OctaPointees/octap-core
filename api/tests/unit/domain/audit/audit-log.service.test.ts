@@ -4,7 +4,9 @@ import { AuditLogService } from '#domain/audit/audit-log.service.js';
 import type { AuditQuery, AuditRepository } from '#infra/db/repositories/audit.repository.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
 import type { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
+import type { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { stub } from '../../../helpers/stub.js';
+import { buildLoyaltyTransaction } from '../../../helpers/fixtures.js';
 
 const ORG = 'org-1';
 
@@ -42,6 +44,7 @@ function setup(denied = false, role: 'OWNER' | 'BUSINESS_DEVELOPER' = 'OWNER') {
     service: new AuditLogService(
       stub<ConsoleOrganizationsRepository>({ withEditorAccess }),
       stub<AuditRepository>({ page }),
+      stub<CreditsRepository>({ findTransactionsWithLedger: async () => [] }),
     ),
   };
 }
@@ -63,6 +66,7 @@ describe('AuditLogService', () => {
           target: { type: 'api_key', id: 'k1' },
           requestId: 'r1',
           changes: null,
+          transactionNow: null,
         },
       ],
       nextCursor: 'a1',
@@ -116,5 +120,68 @@ describe('AuditLogService', () => {
     const { service, page } = setup();
     await expect(service.list('u', ORG, input)).rejects.toBeInstanceOf(BadRequestException);
     expect(page).not.toHaveBeenCalled();
+  });
+  it('shows how a points transaction stands now next to its row, which stays as recorded', async () => {
+    const TX = '22222222-2222-4222-8222-222222222222';
+    const reservedAt = new Date('2026-12-20T11:36:57Z');
+    const page = vi.fn(async () => ({
+      rows: [
+        {
+          id: 'a2',
+          sequence: 8,
+          organizationId: ORG,
+          occurredAt: reservedAt,
+          actorType: 'CREDENTIAL',
+          actorId: 'k1',
+          actorLabel: 'Store backend',
+          action: 'credits.redemption.accepted',
+          targetType: 'loyalty_transaction',
+          targetId: TX,
+          requestId: 'r2',
+          changes: { pointsAmount: 200 },
+        },
+      ],
+      nextCursor: null,
+    }));
+    const findTransactionsWithLedger = vi.fn(async () => [
+      {
+        row: buildLoyaltyTransaction({ id: TX, transactionType: 'REDEEM', status: 'PENDING' }),
+        digest: null,
+        confirmedAt: null,
+        command: {
+          status: 'PENDING',
+          suiTxDigest: null,
+          updatedAt: reservedAt,
+          confirmedAt: null,
+          commandType: 'CREDIT_POS_REDEEM_RESERVE',
+          createdAt: reservedAt,
+        },
+      },
+    ]);
+    const service = new AuditLogService(
+      stub<ConsoleOrganizationsRepository>({
+        withEditorAccess: async (_u: string, _o: string, action: (tx: unknown, role: string) => unknown) =>
+          action({}, 'OWNER'),
+      }),
+      stub<AuditRepository>({ page }),
+      stub<CreditsRepository>({ findTransactionsWithLedger }),
+    );
+
+    const [entry] = (await service.list('u', ORG, {})).items;
+
+    expect(findTransactionsWithLedger).toHaveBeenCalledWith(ORG, [TX]);
+    expect(entry.changes).toEqual({ pointsAmount: 200 });
+    expect(entry.transactionNow).toEqual({
+      transactionId: TX,
+      transactionType: 'REDEEM',
+      status: 'PENDING',
+      failureCode: null,
+      waiting: {
+        reason: 'CUSTOMER',
+        since: reservedAt.toISOString(),
+        confirmBy: '2026-12-20T11:46:57.000Z',
+        releasableFrom: '2026-12-20T12:06:57.000Z',
+      },
+    });
   });
 });

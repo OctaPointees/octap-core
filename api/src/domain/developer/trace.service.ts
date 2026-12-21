@@ -15,6 +15,7 @@ import {
   type TraceStep,
   type TraceSubject,
   type TraceWrite,
+  type TransactionFailureCode,
 } from '@octap/contracts';
 import { formatOf } from '#domain/audit/evidence-builder.service.js';
 import {
@@ -67,6 +68,7 @@ interface SealAt {
 interface Step {
   step: TraceStep;
   record: LedgerRecord | null;
+  failureCode: TransactionFailureCode | null;
   audit: TraceAuditRow | undefined;
   sealAt: SealAt | null;
 }
@@ -153,9 +155,16 @@ export class TraceService {
         row,
         row.digest ? { digest: row.digest, confirmedAt: row.confirmedAt } : null,
         row.mirror,
+        row.command,
       );
       const steps: Step[] = [
-        { step: stepOfType(row.transactionType), record, audit: audits[0], sealAt: sealAtOf(row) },
+        {
+          step: stepOfType(row.transactionType),
+          record,
+          failureCode: failureOf(row),
+          audit: audits[0],
+          sealAt: sealAtOf(row),
+        },
       ];
       return {
         subject,
@@ -192,13 +201,17 @@ export class TraceService {
       copy.claimTransactionId
         ? {
             step: 'claim',
-            record: ledger?.claim ? ledgerRecordOfTransaction(ledger.claim, chain(ledger.claim), null) : null,
+            record: ledger?.claim
+              ? ledgerRecordOfTransaction(ledger.claim, chain(ledger.claim), null, ledger.claim.command)
+              : null,
+            failureCode: ledger?.claim ? failureOf(ledger.claim) : null,
             audit: issued,
             sealAt: ledger?.claim ? sealAtOf(ledger.claim) : null,
           }
         : {
             step: 'grant',
             record: ledger?.grant ? ledgerRecordOfCommand(ledger.grant) : null,
+            failureCode: null,
             audit: issued,
             sealAt: ledger?.grant ? commandSealAt(ledger.grant) : null,
           },
@@ -208,6 +221,7 @@ export class TraceService {
       steps.push({
         step: 'use',
         record: ledgerRecordOfCommand(ledger.use),
+        failureCode: null,
         audit: onCopy([USE_ACCEPTED]).at(-1),
         sealAt: commandSealAt(ledger.use),
       });
@@ -215,6 +229,7 @@ export class TraceService {
       steps.push({
         step: 'refund',
         record: ledgerRecordOfTransaction(ledger.refund, chain(ledger.refund), ledger.refund.mirror),
+        failureCode: null,
         audit: onTransaction(copy.refundTransactionId),
         sealAt: sealAtOf(ledger.refund),
       });
@@ -361,7 +376,7 @@ interface People {
 }
 
 function write(
-  { step, record, audit }: Step,
+  { step, record, failureCode, audit }: Step,
   calls: Map<string, TraceCallRow>,
   credentials: Map<string, TraceCredentialRow>,
   people: People,
@@ -369,12 +384,12 @@ function write(
 ): CalledWrite {
   const call = callOf(audit, calls);
   const nobody = { actor: null, via: null };
-  if (call) return { step, record, request: toRequest(call), requestAbsent: null, expiredRequest: null, ...nobody };
+  const at = { step, record, failureCode };
+  if (call) return { ...at, request: toRequest(call), requestAbsent: null, expiredRequest: null, ...nobody };
   if (expired(audit, calls, now)) {
     const key = audit!.actorId ? credentials.get(audit!.actorId) : undefined;
     return {
-      step,
-      record,
+      ...at,
       request: null,
       requestAbsent: 'EXPIRED',
       expiredRequest: key
@@ -391,12 +406,12 @@ function write(
   if (audit?.actorType === 'USER' && audit.actorId) {
     const user = { id: audit.actorId, label: people.users.get(audit.actorId) ?? null };
     const mcp = audit.requestId ? people.mcpCalls.get(audit.requestId) : undefined;
-    const base = { step, record, request: null, expiredRequest: null };
+    const base = { ...at, request: null, expiredRequest: null };
     return mcp
       ? { ...base, requestAbsent: 'MCP', actor: null, via: { clientName: mcp.clientName, tool: mcp.tool, user } }
       : { ...base, requestAbsent: 'CONSOLE', actor: user, via: null };
   }
-  return { step, record, request: null, requestAbsent: whyNoCall(audit), expiredRequest: null, ...nobody };
+  return { ...at, request: null, requestAbsent: whyNoCall(audit), expiredRequest: null, ...nobody };
 }
 
 /** Why a write that isn't a key's expired call has none to show. */
@@ -418,6 +433,11 @@ function toRequest(call: TraceCallRow): TraceRequest {
     credential: { id: call.credentialId, name: call.credentialName, keyPrefix: call.credentialKeyPrefix },
     createdAt: call.createdAt.toISOString(),
   };
+}
+
+/** Why a failed transaction failed; null for any other. */
+function failureOf(row: { status: string; failureCode: TransactionFailureCode | null }): TransactionFailureCode | null {
+  return row.status === 'FAILED' ? row.failureCode : null;
 }
 
 function stepOfType(type: TraceTransactionRow['transactionType']): TraceStep {
