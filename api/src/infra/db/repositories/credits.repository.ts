@@ -485,6 +485,18 @@ const BALANCE_COMMAND_TYPES = [
 export const ABANDONED_POS_HOLD_GRACE_MS = 30 * 60 * 1000;
 
 /**
+ * The refusal of a spend the balance can't cover. It keeps its "Insufficient points" start (stores
+ * match on it), and names the points other spends hold: a redemption still waiting for the
+ * customer's confirmation, or for the chain, holds its points until it is confirmed or released.
+ */
+export function insufficientPoints(required: number, available: number, held: number): string {
+  const base = `Insufficient points: required ${required}, available ${available}`;
+  return held > 0
+    ? `${base}; ${held} more are held by a redemption not finished yet (released if it isn't confirmed)`
+    : base;
+}
+
+/**
  * Lazy hold expiry (OCT-244), same lazy pattern as `expireDueBuckets`: releases this member's POS
  * reserves and paid voucher claims that were never finalized, so an abandoned reserve can't lock
  * points in `pendingRedemption` forever. Each is marked FAILED and its points return to the available
@@ -500,18 +512,6 @@ export const ABANDONED_POS_HOLD_GRACE_MS = 30 * 60 * 1000;
  * the same key. `graceMs` must exceed the sponsored-bytes cache TTL: a hold is then released only
  * once no cached bytes for it can still be finalized.
  */
-/**
- * The refusal of a spend the balance can't cover. It keeps its "Insufficient points" start (stores
- * match on it), and names the points other spends hold: a redemption still waiting for the
- * customer's confirmation, or for the chain, holds its points until it is confirmed or released.
- */
-export function insufficientPoints(required: number, available: number, held: number): string {
-  const base = `Insufficient points: required ${required}, available ${available}`;
-  return held > 0
-    ? `${base}; ${held} more are held by a redemption not finished yet (released if it isn't confirmed)`
-    : base;
-}
-
 export async function releaseAbandonedPosHolds(
   tx: DrizzleDb,
   member: { organizationId: string; organizationEndUserId: string },

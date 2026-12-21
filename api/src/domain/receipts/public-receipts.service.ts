@@ -262,7 +262,8 @@ export function transactionStep(
     points: pointsOf(transaction.pointsAmount ?? transaction.estimatedPoints ?? null),
     signedBy,
     at: transaction.createdAt,
-    ledger: transaction.ledger,
+    // The public receipt and the member portal: how far it got, never what OctaP waits on.
+    ledger: publicRecord(transaction.ledger ?? null),
   };
 }
 
