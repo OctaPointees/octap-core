@@ -21,7 +21,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@octap/contracts": "^0.10.0"
+    "@octap/contracts": "^0.10.1"
   },
   "files": [
     "dist",

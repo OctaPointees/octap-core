@@ -1,20 +1,21 @@
 import { EMAIL_CODE_REQUIRED, type EmailCodeRequiredError } from '@octap/contracts';
 
 /**
- * The console changes that need a code from the user's own sign-in email first: the ones that
- * affect the business's customers, or that open a way to their data (a key, a webhook, an export, a
- * site allowed to host the sign-in popup). One list, read by the console guard (a console user
- * without an open window gets `EMAIL_CODE_REQUIRED`) and by MCP (a guarded change is refused, and
- * never prepared for the user to confirm; an export is a read there, as MCP reads members anyway).
+ * The console changes that need a code from the user's own sign-in email first, or that are made
+ * in the console only: the ones that affect the business's customers, or that open a way to their
+ * data (a key, a webhook, an export, a site allowed to host the sign-in popup). One list, read by
+ * the console guard (a console user without an open window gets `EMAIL_CODE_REQUIRED`, unless the
+ * entry is `noCodeInConsole`) and by MCP (every listed change is refused, and never prepared for
+ * the user to confirm; an export is a read there, as MCP reads members anyway).
  *
  * Changes that reduce exposure stay fast, so someone cleaning up after an incident isn't slowed
  * down: suspending a Business Developer, revoking a key, pausing a campaign, turning a webhook off.
  * Changing anyone's role needs the code, and so does suspending an Owner, which the staff route
  * checks itself (this list sees only the request, not whom it suspends).
  *
- * Editing a campaign isn't listed for the same reason: it needs a code only once the campaign is
- * approved, which the request alone can't say. Its route checks under the campaign's lock
- * (`EDITING_AN_APPROVED_CAMPAIGN`), with the same answers.
+ * Editing a campaign isn't listed for the same reason: an AI app is refused it only once the campaign
+ * is approved, which the request alone can't say. Its route checks under the campaign's lock
+ * (`EDITING_AN_APPROVED_CAMPAIGN`).
  */
 interface EmailCodeChange {
   /** What the change is, for the refusal's message. */
@@ -31,10 +32,13 @@ interface EmailCodeChange {
    */
   ownerOnly?: true;
   /**
-   * Made in the console with no code, but still never through an AI app (MCP): creating an API key,
-   * live or sandbox, whose secret an AI must not receive, and inviting a Business Developer. Decided
-   * by Khánh, 2026-12-19: connecting a test system or bringing in the team shouldn't wait for an
-   * email; a live key followed on 2026-12-21, so connecting the store doesn't wait for one either.
+   * Made in the console with no code, but still never through an AI app (MCP). Decided by Khánh:
+   * creating an API key (a secret an AI must not receive) and inviting a Business Developer on
+   * 2026-12-19, a live key on 2026-12-21; on 2026-12-22 a member's block, level or dispute fix, the
+   * membership levels, what the sign-in page asks, ending, archiving or editing an approved
+   * campaign, adding a webhook or changing its secret, exports and the sign-in popup's sites. What
+   * still asks for a code: reversing a transaction, setting up the program, the budget cap, closing
+   * the organization, the team's roles and access, inviting an Owner and the founder change.
    */
   noCodeInConsole?: true;
 }
@@ -43,11 +47,12 @@ const ID = '[^/]+';
 
 export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
   {
-    // An Owner or a Business Developer (role gaps, Hiếu 2026-12-21): each confirms with a code.
+    // An Owner or a Business Developer (role gaps, Hiếu 2026-12-21).
     name: 'blocking or unblocking a member',
     method: 'PATCH',
     path: new RegExp(`^members/${ID}$`),
     when: (body) => 'status' in body,
+    noCodeInConsole: true,
   },
   {
     // Role gaps (Hiếu 2026-12-21): the Owner alone, from a member's transactions.
@@ -62,18 +67,21 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     method: 'POST',
     path: new RegExp(`^disputes/${ID}/(reverse|reissue|credit)$`),
     ownerOnly: true,
+    noCodeInConsole: true,
   },
   {
     name: "setting a member's level by hand",
     method: 'PUT',
     path: new RegExp(`^members/${ID}/level$`),
     ownerOnly: true,
+    noCodeInConsole: true,
   },
   {
     name: "removing a member's level set by hand",
     method: 'DELETE',
     path: new RegExp(`^members/${ID}/level/manual$`),
     ownerOnly: true,
+    noCodeInConsole: true,
   },
   {
     // Any Owner may set the program up; each confirms it with a code from their own email.
@@ -97,20 +105,49 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
     when: (body) => body.requestType === 'DEACTIVATE',
     ownerOnly: true,
   },
-  { name: 'changing the membership levels', method: 'PUT', path: /^membership$/, ownerOnly: true },
-  { name: 'changing what the sign-in page asks customers', method: 'PUT', path: /^sign-in-profile-fields$/ },
-  { name: 'ending a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/end$`), ownerOnly: true },
-  { name: 'archiving a campaign', method: 'POST', path: new RegExp(`^campaigns/${ID}/archive$`), ownerOnly: true },
+  {
+    name: 'changing the membership levels',
+    method: 'PUT',
+    path: /^membership$/,
+    ownerOnly: true,
+    noCodeInConsole: true,
+  },
+  {
+    name: 'changing what the sign-in page asks customers',
+    method: 'PUT',
+    path: /^sign-in-profile-fields$/,
+    noCodeInConsole: true,
+  },
+  {
+    name: 'ending a campaign',
+    method: 'POST',
+    path: new RegExp(`^campaigns/${ID}/end$`),
+    ownerOnly: true,
+    noCodeInConsole: true,
+  },
+  {
+    name: 'archiving a campaign',
+    method: 'POST',
+    path: new RegExp(`^campaigns/${ID}/archive$`),
+    ownerOnly: true,
+    noCodeInConsole: true,
+  },
   { name: 'creating an API key', method: 'POST', path: /^api-credentials$/, noCodeInConsole: true },
-  { name: 'adding a webhook endpoint', method: 'POST', path: /^webhooks\/endpoints$/ },
+  { name: 'adding a webhook endpoint', method: 'POST', path: /^webhooks\/endpoints$/, noCodeInConsole: true },
   {
     name: "changing a webhook endpoint's secret",
     method: 'POST',
     path: new RegExp(`^webhooks/endpoints/${ID}/rotate-secret$`),
+    noCodeInConsole: true,
   },
-  { name: 'exporting a CSV', method: 'POST', path: /^exports$/ },
-  { name: 'exporting a file', method: 'POST', path: /^export-jobs$/ },
-  { name: 'changing which sites may host the sign-in popup', method: 'PUT', path: /^sign-in-origins$/ },
+  { name: 'exporting a CSV', method: 'POST', path: /^exports$/, noCodeInConsole: true },
+  { name: 'exporting a file', method: 'POST', path: /^export-jobs$/, noCodeInConsole: true },
+  {
+    name: 'changing which sites may host the sign-in popup',
+    method: 'PUT',
+    path: /^sign-in-origins$/,
+    noCodeInConsole: true,
+  },
   {
     name: 'giving a staff member access again',
     method: 'PATCH',
@@ -171,7 +208,8 @@ export function emailCodeEntryOf(
 
 /**
  * Editing an ACTIVE or PAUSED campaign: moving its end can end it at once, and turning auto-apply on
- * boosts every earn, so it weighs as much as ending it. A DRAFT boosts nothing and edits freely.
+ * boosts every earn, so it weighs as much as ending it: made in the console only, as ending is (no
+ * code there since 2026-12-22). A DRAFT boosts nothing and edits freely, through an AI app too.
  */
 export const EDITING_AN_APPROVED_CAMPAIGN = 'editing an approved campaign';
 
@@ -195,3 +233,19 @@ export const emailCodeRequiredBody = (change: string): EmailCodeRequiredError =>
  */
 export const emailCodeOnlyInConsole = (change: string) =>
   `${capitalize(change)} needs a code from your sign-in email, so it can't be done through an AI app. Do it in the OctaP console.`;
+
+/** Why an MCP host can't make a change the console makes with no code (`noCodeInConsole`). */
+export const onlyInConsole = (change: string) =>
+  `${capitalize(change)} can't be done through an AI app. Do it in the OctaP console.`;
+
+/** An MCP host's refusal for a listed change, `undefined` for any other. */
+export function aiRefusalOf(
+  method: string | undefined,
+  path: string | undefined,
+  organizationId: string,
+  body: unknown,
+): string | undefined {
+  const entry = emailCodeEntryOf(method, path, organizationId, body);
+  if (entry === undefined) return undefined;
+  return entry.noCodeInConsole ? onlyInConsole(entry.name) : emailCodeOnlyInConsole(entry.name);
+}

@@ -17,7 +17,7 @@ Việc hoàn điểm không làm ở đây: server của bạn thực hiện qua
 
 ## Chặn hoặc bỏ chặn thành viên
 
-**Ai làm được:** Owner, kèm [mã xác nhận qua email](/vi/console/team-and-security/#mã-xác-nhận-qua-email).
+**Ai làm được:** Owner.
 
 1. Mở thành viên và đổi **Member status** thành **Blocked**.
 2. Bấm **Block member**.
@@ -26,7 +26,7 @@ Thành viên bị chặn không tích điểm, không dùng điểm, không nh�
 
 ## Hạng thành viên
 
-**Ai làm được:** Owner, kèm mã xác nhận qua email. Business Developer chỉ xem. Gói của bạn phải có **Membership levels**.
+**Ai làm được:** Owner. Business Developer chỉ xem. Gói của bạn phải có **Membership levels**.
 
 1. Vào **Membership levels**.
 2. Ở **Who runs the levels**, chọn **Off** (tắt), **OctaP runs the levels** (OctaP tự xếp hạng), hoặc **Your own code** (server của bạn gửi hạng của từng thành viên).
@@ -39,7 +39,7 @@ Hệ số thưởng của hạng cộng dồn với hệ số của campaign, t�
 
 ## Đăng nhập của khách hàng
 
-**Ai làm được:** Owner và Business Developer, kèm mã xác nhận qua email.
+**Ai làm được:** Owner và Business Developer.
 
 Vào **Customer sign-in**.
 

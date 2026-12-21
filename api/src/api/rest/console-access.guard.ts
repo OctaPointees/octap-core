@@ -21,12 +21,7 @@ import {
 import { ConsoleIdentityService } from '#domain/identity/console-identity.service.js';
 import { ConsoleSessionService } from '#domain/identity/console-session.service.js';
 import { ConsoleEmailCodeService } from '#domain/identity/console-email-code.service.js';
-import {
-  emailCodeChangeOf,
-  emailCodeEntryOf,
-  emailCodeOnlyInConsole,
-  emailCodeRequiredBody,
-} from '#domain/identity/email-code-changes.js';
+import { aiRefusalOf, emailCodeEntryOf, emailCodeRequiredBody } from '#domain/identity/email-code-changes.js';
 import { verificationAllows, verificationNeeded } from '#domain/identity/verification-required.js';
 import { ekycConfigured } from '#infra/clients/ekyc/ekyc.client.js';
 import {
@@ -297,11 +292,11 @@ export class ConsoleAccessGuard implements CanActivate {
     if (writing) {
       if (!writable && !flag(MCP_PREPARE_KEY)) throw new ForbiddenException('MCP access cannot make this change');
       const organizationId = request.params?.organizationId;
-      const change =
+      const refusal =
         organizationId === undefined
           ? undefined
-          : emailCodeChangeOf(request.method, request.path, organizationId, request.body);
-      if (change !== undefined) throw new ForbiddenException(emailCodeOnlyInConsole(change));
+          : aiRefusalOf(request.method, request.path, organizationId, request.body);
+      if (refusal !== undefined) throw new ForbiddenException(refusal);
       if (!token.scopes.includes(MCP_WRITE_SCOPE)) {
         if (readOnlyBecause === 'ORGANIZATION') throw new ForbiddenException(MCP_READ_ONLY_ORGANIZATION_MESSAGE);
         if (readOnlyBecause === 'PERSON') throw new ForbiddenException(MCP_READ_ONLY_PERSON_MESSAGE);

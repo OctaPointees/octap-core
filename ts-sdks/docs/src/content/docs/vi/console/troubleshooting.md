@@ -37,7 +37,7 @@ Mỗi dòng gồm thông báo bạn thấy, nguyên nhân, và cách xử lý. T
 
 | Bạn thấy | Nguyên nhân | Cách xử lý |
 | --- | --- | --- |
-| "Enter the code from your email" | Thay đổi này ảnh hưởng tới khách hàng. Xem [mã xác nhận qua email](/vi/console/team-and-security/#mã-xác-nhận-qua-email). | Nhập 6 số trong email đăng nhập. |
+| "Enter the code from your email" | Thay đổi này cần kiểm tra đúng là bạn. Xem [mã xác nhận qua email](/vi/console/team-and-security/#mã-xác-nhận-qua-email). | Nhập 6 số trong email đăng nhập. |
 | "That code is wrong or has expired. Check it, or send a new code." | Mã bị gõ sai, đã dùng, hoặc quá hạn. | Bấm **Send a new code**. |
 | "Only the Owner can create a live key with write access." | Business Developer không tạo được loại key này. | Tạo key sandbox, hoặc nhờ Owner. |
 | "You can't view this section" | Trang hoặc phần này chỉ dành cho Owner. | Nhờ Owner. Xem [ai được làm gì](/vi/console/overview/#ai-được-làm-gì). |

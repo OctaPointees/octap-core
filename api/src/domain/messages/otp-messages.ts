@@ -134,7 +134,7 @@ function emailContent(message: OtpMessage, code: string, now: Date): CodeEmailCo
             code,
             codeMeta: 'Hết hạn sau 5 phút · Chỉ dùng một lần',
             paragraphs: [
-              'Nhập mã vào bảng điều khiển OctaP. Sau khi xác nhận, bạn có 10 phút để thực hiện các thay đổi mà không cần mã mới.',
+              'Nhập mã vào bảng điều khiển OctaP. Sau khi xác nhận, bạn có 30 phút để thực hiện các thay đổi mà không cần mã mới.',
             ],
             meta: [`Yêu cầu lúc ${requestedAt('vi', now)}`],
             notes: [
@@ -167,7 +167,7 @@ function emailContent(message: OtpMessage, code: string, now: Date): CodeEmailCo
             code,
             codeMeta: 'Expires in 5 minutes · Works once',
             paragraphs: [
-              'Enter it in the OctaP console. Once confirmed, you have 10 minutes to make changes without a new code.',
+              'Enter it in the OctaP console. Once confirmed, you have 30 minutes to make changes without a new code.',
             ],
             meta: [`Requested at ${requestedAt('en', now)}`],
             notes: [

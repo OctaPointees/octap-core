@@ -31,6 +31,6 @@ Bản nháp đã qua thời gian chạy thì chỉ lưu trữ được.
 - **End now** kết thúc ngay. Campaign không chạy lại được.
 - **Archive** đóng hẳn: không nhận thêm voucher, và không voucher nào của nó được phát hành nữa.
 
-Kết thúc và lưu trữ cần [mã xác nhận qua email](/vi/console/team-and-security/#mã-xác-nhận-qua-email). Voucher đang chạy vẫn giữ ngày riêng của nó trong cả hai trường hợp.
+Kết thúc và lưu trữ chỉ làm được trong console, không qua ứng dụng AI. Voucher đang chạy vẫn giữ ngày riêng của nó trong cả hai trường hợp.
 
 **Results** hiện số lần tích điểm được thưởng, số điểm thưởng, và số voucher đã nhận, đã dùng.

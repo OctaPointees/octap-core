@@ -25,22 +25,19 @@ Click **Make Owner** next to a Business Developer, give a reason, and click **Se
 
 ## The email code
 
-Changes that affect your customers, or open a way to their data, ask for a 6-digit code sent to your sign-in email. One code covers all of these changes in that organization for 10 minutes:
+Some changes ask for a 6-digit code sent to your sign-in email. One code covers all of these changes in that organization for 30 minutes:
 
-- blocking or unblocking a member;
-- setting a member's level by hand, or removing a level set by hand;
+- reversing a transaction;
 - setting up the loyalty program (any Owner may, each with their own code);
 - changing the budget cap;
-- changing the membership levels;
-- changing what the sign-in page asks customers;
-- ending or archiving a campaign;
-- adding a webhook endpoint, or changing its secret;
-- exporting a CSV or a large export file;
-- changing which sites may host the sign-in popup;
+- closing the organization;
 - inviting an Owner, or changing a teammate's role;
-- giving a suspended staff member access again.
+- giving a suspended staff member access again, or suspending an Owner;
+- asking to change the founder.
 
-Changes that reduce exposure don't ask: suspending a teammate, revoking a key, pausing a campaign, turning a webhook off. An AI app can't make any change on this list, nor create an API key or invite someone; make it in the console.
+Changes that reduce exposure don't ask: suspending a Business Developer, revoking a key, pausing a campaign, turning a webhook off.
+
+An AI app can't make any change on this list. Nor can it make these, which the console makes with no code: blocking or unblocking a member, setting a member's level by hand or removing it, fixing a member's dispute, changing the membership levels, changing what the sign-in page asks customers, ending, archiving or editing an approved campaign, adding a webhook endpoint or changing its secret, changing which sites may host the sign-in popup, creating an API key and inviting someone. Make them in the console.
 
 ## Notifications
 

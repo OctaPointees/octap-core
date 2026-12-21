@@ -8,6 +8,8 @@ import {
   emailCodeEntryOf,
   emailCodeNeeded,
   emailCodeOnlyInConsole,
+  onlyInConsole,
+  aiRefusalOf,
 } from '#domain/identity/email-code-changes.js';
 import type { OneTimeCodesService } from '#domain/otp/one-time-codes.service.js';
 import type { AuditRepository } from '#infra/db/repositories/audit.repository.js';
@@ -64,7 +66,7 @@ describe('ConsoleEmailCodeService', () => {
     await expect(service.send(identity, 'another-org', 'vi')).rejects.toThrow('Organization access required');
   });
 
-  it('opens a 10-minute window per session and business for a right code, and audits it', async () => {
+  it('opens a 30-minute window per session and business for a right code, and audits it', async () => {
     const { service, redis, audit } = setup();
     const before = Date.now();
     const { verifiedUntil } = await service.verify(
@@ -72,11 +74,11 @@ describe('ConsoleEmailCodeService', () => {
       ORG.toUpperCase(),
       '123456',
     );
-    expect(Date.parse(verifiedUntil) - before).toBeGreaterThanOrEqual(10 * 60_000);
+    expect(Date.parse(verifiedUntil) - before).toBeGreaterThanOrEqual(30 * 60_000);
     const [key, , , ttl] = redis.set.mock.calls[0] as unknown as [string, string, string, number];
     expect(key).toMatch(new RegExp(`^email-code:session:[0-9a-f]{64}:${ORG}$`));
     expect(key).not.toContain('secret-session');
-    expect(ttl).toBe(10 * 60_000);
+    expect(ttl).toBe(30 * 60_000);
     expect(audit.recordEmailCodeVerified).toHaveBeenCalledWith(ORG, 'user-1');
 
     await service.verify({ identity }, ORG, '123456');
@@ -156,12 +158,43 @@ describe('emailCodeChangeOf', () => {
     expect(emailCodeNeeded('ending a campaign')).toBe(
       'Ending a campaign needs a code from your sign-in email first. Nothing was changed.',
     );
-    expect(emailCodeOnlyInConsole('ending a campaign')).toContain('Do it in the OctaP console.');
+    expect(emailCodeOnlyInConsole('closing the organization')).toContain('Do it in the OctaP console.');
+    expect(onlyInConsole('ending a campaign')).toBe(
+      "Ending a campaign can't be done through an AI app. Do it in the OctaP console.",
+    );
+  });
+
+  it('refuses an AI app every listed change, naming a code only where the console asks for one', () => {
+    const at = (path: string) => `/v1/console/organizations/${ORG}/${path}`;
+    expect(aiRefusalOf('POST', at('transactions/t-1/reverse'), ORG, {})).toBe(
+      emailCodeOnlyInConsole('reversing a transaction'),
+    );
+    // No code in the console since 2026-12-22, but still never through an AI app.
+    for (const [method, path, body, name] of [
+      ['PATCH', 'members/m-1', { status: 'BLOCKED' }, 'blocking or unblocking a member'],
+      ['POST', 'disputes/d-1/credit', {}, "fixing a member's dispute"],
+      ['PUT', 'members/m-1/level', { levelId: 'l-1' }, "setting a member's level by hand"],
+      ['DELETE', 'members/m-1/level/manual', {}, "removing a member's level set by hand"],
+      ['PUT', 'membership', {}, 'changing the membership levels'],
+      ['PUT', 'sign-in-profile-fields', {}, 'changing what the sign-in page asks customers'],
+      ['POST', 'campaigns/c-1/end', {}, 'ending a campaign'],
+      ['POST', 'campaigns/c-1/archive', {}, 'archiving a campaign'],
+      ['POST', 'webhooks/endpoints', {}, 'adding a webhook endpoint'],
+      ['POST', 'webhooks/endpoints/w-1/rotate-secret', {}, "changing a webhook endpoint's secret"],
+      ['POST', 'exports', {}, 'exporting a CSV'],
+      ['POST', 'export-jobs', {}, 'exporting a file'],
+      ['PUT', 'sign-in-origins', {}, 'changing which sites may host the sign-in popup'],
+      ['POST', 'api-credentials', { name: 'POS' }, 'creating an API key'],
+    ] as const) {
+      expect(emailCodeEntryOf(method, at(path), ORG, body)?.noCodeInConsole, path).toBe(true);
+      expect(aiRefusalOf(method, at(path), ORG, body), path).toBe(onlyInConsole(name));
+    }
+    expect(aiRefusalOf('PATCH', at('members/m-1'), ORG, { metadata: {} })).toBeUndefined();
   });
 
   it('marks a member’s level as the Owner’s, so a Business Developer is refused, not asked for a code', () => {
     const member = `/v1/console/organizations/${ORG}/members/m-1`;
-    // Blocking or unblocking is an Owner's or a Developer's (role gaps, Hiếu 2026-12-21): both are asked.
+    // Blocking or unblocking is an Owner's or a Developer's (role gaps, Hiếu 2026-12-21).
     const block = emailCodeEntryOf('PATCH', member, ORG, { status: 'BLOCKED' });
     expect(block?.name).toBe('blocking or unblocking a member');
     expect(block?.ownerOnly).toBeUndefined();

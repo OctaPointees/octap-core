@@ -33,7 +33,7 @@ If your company uses Google Workspace, its admin may need to allow OctaP before 
 
 ## Exports
 
-**Transactions** and, for the Owner, **Members** and **Action history** have **Export CSV**; **Vouchers** has **Export claims**. An export needs the [email code](/console/team-and-security/#the-email-code). The daily program report (points earned and redeemed each day) has no button: the Owner or a Business Developer gets it as a CSV through [Claude](/business/use-octap-with-claude/) (`export_csv`).
+**Transactions** and, for the Owner, **Members** and **Action history** have **Export CSV**; **Vouchers** has **Export claims**. The daily program report (points earned and redeemed each day) has no button: the Owner or a Business Developer gets it as a CSV through [Claude](/business/use-octap-with-claude/) (`export_csv`).
 
 A file over 100,000 rows is prepared in **Exports** instead and kept for a day. Click **Download** when it shows **Ready**.
 

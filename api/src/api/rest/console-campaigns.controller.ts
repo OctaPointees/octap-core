@@ -78,7 +78,6 @@ export class ConsoleCampaignsController {
     @Body() body: UpdateCampaignBodyDto,
   ): Promise<CampaignDto> {
     return this.campaigns.update(req.consoleIdentity.user.id, orgId, campaignId, body, {
-      holder: { identity: req.consoleIdentity, sessionId: req.consoleSessionId },
       // An MCP host's write, or one the user confirmed from the dashboard assistant (OCT-422).
       throughAi: req.mcpToken !== undefined || req.mcpConfirmation !== undefined,
     });

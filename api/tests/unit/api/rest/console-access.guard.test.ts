@@ -303,26 +303,33 @@ describe('ConsoleAccessGuard', () => {
       user: { id: 'u', systemRole: 'NONE' },
       organizations: [{ organizationId: 'org-a', persona: 'BUSINESS_OWNER' }],
     };
+    const reverse = {
+      method: 'POST',
+      path: '/v1/console/organizations/org-a/transactions/t-1/reverse',
+      params: { organizationId: 'org-a' },
+      body: { reason: 'Wrong amount' },
+    };
+    // No code in the console since 2026-12-22 (Khánh), though never through an AI app.
     const block = {
+      ...reverse,
       method: 'PATCH',
       path: '/v1/console/organizations/org-a/members/m-1',
-      params: { organizationId: 'org-a' },
       body: { status: 'BLOCKED' },
     };
 
     it('is refused without an open window, with EMAIL_CODE_REQUIRED', async () => {
       const { run, emailCodes } = setup(false, false, { identity: member });
-      const refused = await run({ ...block, headers: bearer('google') }).result.catch((error) => error);
+      const refused = await run({ ...reverse, headers: bearer('google') }).result.catch((error) => error);
       expect(refused.getStatus()).toBe(403);
       expect(refused.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
-      expect(refused.getResponse().message).toContain('Blocking or unblocking a member needs a code');
+      expect(refused.getResponse().message).toContain('Reversing a transaction needs a code');
       expect(emailCodes.isOpen).toHaveBeenCalledWith({ identity: member, sessionId: undefined }, 'org-a');
     });
 
     it('goes through with an open window, for the session it signed in with', async () => {
       const { run, emailCodes } = setup(false, false, { identity: member, emailCodeOpen: true });
       const cookie = 'octap_console_session=session-1';
-      const { result, request } = run({ ...block, headers: { cookie, 'x-octap-console': '1' } });
+      const { result, request } = run({ ...reverse, headers: { cookie, 'x-octap-console': '1' } });
       await expect(result).resolves.toBe(true);
       expect(request.consoleSessionId).toBe('session-1');
       expect(request.emailCodeVerified).toBe(true);
@@ -330,18 +337,21 @@ describe('ConsoleAccessGuard', () => {
     });
 
     it('tells the route nothing was verified for a change that needs no code', async () => {
-      const { run } = setup(false, false, { identity: member, emailCodeOpen: true });
-      const { result, request } = run({ ...block, body: { metadata: {} }, headers: bearer('google') });
-      await expect(result).resolves.toBe(true);
-      expect(request.emailCodeVerified).toBeUndefined();
+      const { run, emailCodes } = setup(false, false, { identity: member, emailCodeOpen: true });
+      for (const body of [{ metadata: {} }, { status: 'BLOCKED' }]) {
+        const { result, request } = run({ ...block, body, headers: bearer('google') });
+        await expect(result).resolves.toBe(true);
+        expect(request.emailCodeVerified).toBeUndefined();
+      }
+      expect(emailCodes.isOpen).not.toHaveBeenCalled();
     });
 
     it('leaves an Owner-only change to the route for a Business Developer, but asks the Owner for a code', async () => {
       const levels = {
-        method: 'PUT',
-        path: '/v1/console/organizations/org-a/membership',
+        method: 'POST',
+        path: '/v1/console/organizations/org-a/change-requests',
         params: { organizationId: 'org-a' },
-        body: { enabled: false },
+        body: { requestType: 'PROGRAM_CAP_CHANGE', payload: { budgetCap: 1 }, reason: 'x' },
         headers: bearer('google'),
       };
       const developer = {
@@ -375,25 +385,23 @@ describe('ConsoleAccessGuard', () => {
         { name: 'POS', environment: 'LIVE' },
       ])
         await expect(asOwner.run({ ...key, body }).result).resolves.toBe(true);
-      // Blocking a member both may do (role gaps, Hiếu 2026-12-21): a Developer is asked for a code too.
-      const blocked = await asDeveloper.run({ ...block, headers: bearer('google') }).result.catch((error) => error);
-      expect(blocked.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
-      // A change both may make still asks a Developer for a code.
+      // Blocking a member and adding a webhook, which both may do, ask neither for a code (2026-12-22).
+      await expect(asDeveloper.run({ ...block, headers: bearer('google') }).result).resolves.toBe(true);
       const webhook = {
         ...invite,
         path: '/v1/console/organizations/org-a/webhooks/endpoints',
         body: { url: 'https://merchant.example/hooks' },
       };
-      const asked = await asDeveloper.run(webhook).result.catch((error) => error);
-      expect(asked.getResponse()).toMatchObject({ code: 'EMAIL_CODE_REQUIRED' });
+      await expect(asDeveloper.run(webhook).result).resolves.toBe(true);
+      expect(asDeveloper.emailCodes.isOpen).not.toHaveBeenCalled();
     });
 
     it('is left to the route for someone outside the business, and for other changes', async () => {
       const { run, emailCodes } = setup(false, false, { identity: member });
       await expect(
         run({
-          ...block,
-          path: '/v1/console/organizations/org-b/members/m-1',
+          ...reverse,
+          path: '/v1/console/organizations/org-b/transactions/t-1/reverse',
           params: { organizationId: 'org-b' },
           headers: bearer('google'),
         }).result,
@@ -407,7 +415,14 @@ describe('ConsoleAccessGuard', () => {
 
     it('is refused to an MCP token, which is sent to the console', async () => {
       const { run, emailCodes } = setup(false, false, { writable: true, token: writeToken });
-      await expect(run({ ...block, headers: mcpHeaders() }).result).rejects.toThrow('Do it in the OctaP console');
+      await expect(run({ ...reverse, headers: mcpHeaders() }).result).rejects.toThrow(
+        'Reversing a transaction needs a code from your sign-in email',
+      );
+      // No code in the console, but still never through an AI app, and the refusal names no code.
+      const refused = await run({ ...block, headers: mcpHeaders() }).result.catch((error) => error);
+      expect(refused.message).toBe(
+        "Blocking or unblocking a member can't be done through an AI app. Do it in the OctaP console.",
+      );
       expect(emailCodes.isOpen).not.toHaveBeenCalled();
     });
   });

@@ -28,7 +28,7 @@ export const ONE_TIME_CODES_PER_HOUR = 5;
  * How long a right email code lets the same person, in the same console session and business, make
  * changes that need one (`EMAIL_CODE_REQUIRED`) without another code.
  */
-export const EMAIL_CODE_WINDOW_MS = 10 * 60 * 1000;
+export const EMAIL_CODE_WINDOW_MS = 30 * 60 * 1000;
 
 /**
  * The 403 `code` of a console change that needs a code from the user's own sign-in email first:

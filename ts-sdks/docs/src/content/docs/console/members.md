@@ -17,7 +17,7 @@ Reversals aren't made here: your server makes them through the API. See [Earn an
 
 ## Block or unblock a member
 
-**Who can do this:** the Owner, with the [email code](/console/team-and-security/#the-email-code).
+**Who can do this:** the Owner.
 
 1. Open the member and set **Member status** to **Blocked**.
 2. Click **Block member**.
@@ -26,7 +26,7 @@ A blocked member can't earn or redeem points, or claim or use vouchers. Their po
 
 ## Membership levels
 
-**Who can do this:** the Owner, with the email code. A Business Developer can read them. Your plan must include **Membership levels**.
+**Who can do this:** the Owner. A Business Developer can read them. Your plan must include **Membership levels**.
 
 1. Go to **Membership levels**.
 2. Under **Who runs the levels**, pick **Off**, **OctaP runs the levels**, or **Your own code** (your server sends each member's level).
@@ -39,7 +39,7 @@ A level's extra points add to a campaign's, up to 10x. To set one member's level
 
 ## Customer sign-in
 
-**Who can do this:** Owner and Business Developer, with the email code.
+**Who can do this:** Owner and Business Developer.
 
 Go to **Customer sign-in**.
 

@@ -9,8 +9,6 @@ Webhooks tell your server when something settles, so you don't have to poll.
 
 The organization's Owner registers the endpoint in the console: **Webhooks**, then **Add endpoint**, with an `http` or `https` URL. No API key can register or change one.
 
-Adding an endpoint and rotating its secret need a code from the Owner's sign-in email. The console emails a 6-digit code and asks for it before saving. One code covers the Owner's changes in that organization for 10 minutes.
-
 The console shows the signing secret once, right after registering, and again only when the Owner rotates it. Store it where your receiver can read it, such as a secret manager. The Owner can also choose which event types the endpoint receives; by default it receives every type. Your server can check what is registered:
 
 ```ts
@@ -85,7 +83,7 @@ Every event is queued in the same database transaction as the change it reports,
 
 ## Manage endpoints
 
-The Owner disables, enables and rotates the secret of an endpoint in the console. Rotating asks for the email code; disabling and enabling don't. After a rotation OctaP signs with both secrets for 24 hours, so update your receiver's secret within a day. Your server can follow deliveries:
+The Owner disables, enables and rotates the secret of an endpoint in the console. Rotating, like adding an endpoint, can't be done through an AI app; disabling and enabling can. After a rotation OctaP signs with both secrets for 24 hours, so update your receiver's secret within a day. Your server can follow deliveries:
 
 ```ts
 const deliveries = await client.listWebhookDeliveries();
