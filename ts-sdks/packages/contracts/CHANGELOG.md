@@ -2,6 +2,13 @@
 
 ## 0.11.1
 
+**What an organization has set up so far.** `ConsoleSetupSummary`
+(`GET /v1/console/organizations/{organizationId}/setup`, Owner or Business Developer): one
+`ConsoleSetupItem` per `CONSOLE_SETUP_ITEMS` entry (points rules, API key, webhook, membership levels,
+voucher, campaign, team, sign-in origin), each `done` once the organization has ever had one, whether
+the license in force includes it, and `upgradeTo`, the lowest plan on sale that does. For the console's
+"Get started" strip. Additive.
+
 **Disputes: one record for both sides, and nobody stalls unseen.** `MemberDisputeEvidence`
 (`GET /v1/me/programs/{membershipId}/disputes/{disputeId}/evidence`): the member reads the timeline the
 Owner reads in Trace for what the dispute is about, each step with its `MemberDisputeChannel` (the

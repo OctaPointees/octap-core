@@ -264,6 +264,7 @@ export type ConsoleOrganizationsController_changeSlug_Response = Awaited<ReturnT
 export type ConsoleOrganizationsController_changeSlug_Body = Parameters<ConsoleOrganizationsController['changeSlug']>[2];
 export type ConsoleOrganizationsController_settings_Response = Awaited<ReturnType<ConsoleOrganizationsController['settings']>>;
 export type ConsoleOrganizationsController_settings_Body = Parameters<ConsoleOrganizationsController['settings']>[2];
+export type ConsoleOrganizationsController_setupSummary_Response = Awaited<ReturnType<ConsoleOrganizationsController['setupSummary']>>;
 export type ConsoleOrganizationsController_signInOrigins_Response = Awaited<ReturnType<ConsoleOrganizationsController['signInOrigins']>>;
 export type ConsoleOrganizationsController_setSignInOrigins_Response = Awaited<ReturnType<ConsoleOrganizationsController['setSignInOrigins']>>;
 export type ConsoleOrganizationsController_setSignInOrigins_Body = Parameters<ConsoleOrganizationsController['setSignInOrigins']>[2];

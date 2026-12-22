@@ -15,6 +15,7 @@ import {
   SLUG_CHANGES_PER_WINDOW,
   SLUG_CHANGE_WINDOW_DAYS,
   type ConsoleIdentity,
+  type ConsoleSetupSummary,
   type OrganizationApplicationInput,
   type OrganizationProfileInput,
   type OrganizationSettingsInput,
@@ -52,6 +53,7 @@ import {
   withInitialOwners,
 } from './console-access.js';
 import { grantTrialLicense } from './licenses.repository.js';
+import { readSetupSummary } from './setup-summary.js';
 import { requireLicenseCapacity, requireLicenseFeature } from './license-enforcement.js';
 import { pendingPointValueText } from './program-rule-changes.js';
 import {
@@ -1201,6 +1203,13 @@ export class ConsoleOrganizationsRepository {
         changes: { userId, access: { from, to: access } },
       });
       return { from, to: access };
+    });
+  }
+  /** What the organization has set up so far (`readSetupSummary`). Owner or Business Developer. */
+  async setupSummary(userId: string, organizationId: string): Promise<ConsoleSetupSummary> {
+    return this.db.transaction(async (tx) => {
+      const { org } = await this.member(tx, userId, organizationId, false, false);
+      return readSetupSummary(tx, org);
     });
   }
   /** The origins allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */

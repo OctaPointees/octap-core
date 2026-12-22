@@ -28,7 +28,11 @@ import type {
   ReviewDecisionBodyDto,
 } from '../dto/console.dto.js';
 import type { SignInOriginsBodyDto, SignInProfileFieldsBodyDto } from '../dto/identity.dto.js';
-import type { OrganizationApplicationCreated, OrganizationApplicationWithdrawn } from '@octap/contracts';
+import type {
+  ConsoleSetupSummary,
+  OrganizationApplicationCreated,
+  OrganizationApplicationWithdrawn,
+} from '@octap/contracts';
 
 @Public()
 @UseGuards(ConsoleAccessGuard)
@@ -103,6 +107,18 @@ export class ConsoleOrganizationsController {
     @Body() body: OrganizationSettingsBodyDto,
   ) {
     return this.organizations.settings(request.consoleIdentity.user.id, orgId, body);
+  }
+  /**
+   * What the organization has set up so far (points rules, API key, webhook, levels, voucher,
+   * campaign, team, sign-in origin), each with whether its plan includes it. Owner or Business Developer.
+   */
+  @Get('organizations/:organizationId/setup')
+  @Header('Cache-Control', 'no-store')
+  setupSummary(
+    @Req() request: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+  ): Promise<ConsoleSetupSummary> {
+    return this.organizations.setupSummary(request.consoleIdentity.user.id, orgId);
   }
   /** The pages allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */
   @Get('organizations/:organizationId/sign-in-origins')
