@@ -3,6 +3,10 @@ import {
   CAMPAIGN_MAX_DESCRIPTION_LENGTH,
   CAMPAIGN_MAX_MULTIPLIER_BPS,
   CAMPAIGN_MAX_NAME_LENGTH,
+  CAMPAIGN_METADATA_KEY_PATTERN,
+  CAMPAIGN_METADATA_MAX_KEY_LENGTH,
+  CAMPAIGN_METADATA_MAX_KEYS,
+  CAMPAIGN_METADATA_MAX_VALUE_LENGTH,
   CAMPAIGN_VOUCHERS_MAX,
   type CampaignDetailDto,
   type CampaignDto,
@@ -289,6 +293,7 @@ export function toCampaignDto(campaign: Campaign, now: Date = new Date()): Campa
     endsAt: campaign.endsAt.toISOString(),
     multiplierBps: campaign.multiplierBps,
     autoApply: campaign.autoApply,
+    metadata: campaign.metadata ?? {},
     earnBoostLive:
       campaign.status === 'ACTIVE' &&
       campaign.multiplierBps !== null &&
@@ -302,13 +307,13 @@ export function toCampaignDto(campaign: Campaign, now: Date = new Date()): Campa
   };
 }
 
-const CREATE_FIELDS = new Set(['name', 'description', 'startsAt', 'endsAt', 'multiplierBps', 'autoApply']);
+const CREATE_FIELDS = new Set(['name', 'description', 'startsAt', 'endsAt', 'multiplierBps', 'autoApply', 'metadata']);
 
 /** A `CreateCampaignRequest`, checked field by field; any problem is a 400. */
 export function parseCreate(
   body: unknown,
   now = Date.now(),
-): Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps' | 'autoApply'> {
+): Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps' | 'autoApply' | 'metadata'> {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw new BadRequestException('Campaign body must be an object');
   const input = body as Partial<Record<keyof CreateCampaignRequest, unknown>>;
@@ -326,7 +331,8 @@ export function parseCreate(
   const autoApply = flagOf(input.autoApply ?? false, 'autoApply');
   if (autoApply && multiplierBps === null)
     throw new BadRequestException('Only a campaign with a multiplier can apply on its own');
-  return { name, description, startsAt, endsAt, multiplierBps, autoApply };
+  const metadata = metadataOf(input.metadata ?? {});
+  return { name, description, startsAt, endsAt, multiplierBps, autoApply, metadata };
 }
 
 /**
@@ -350,6 +356,7 @@ export function parseUpdate(body: unknown, now = Date.now()): CampaignEdit {
   if (input.endsAt !== undefined) edit.endsAt = isoDate(input.endsAt, 'endsAt');
   if (input.multiplierBps !== undefined) edit.multiplierBps = multiplierOf(input.multiplierBps);
   if (input.autoApply !== undefined) edit.autoApply = flagOf(input.autoApply, 'autoApply');
+  if (input.metadata !== undefined) edit.metadata = metadataOf(input.metadata);
   if (Object.keys(edit).length === 0) throw new BadRequestException('Send at least one field to change');
   return edit;
 }
@@ -384,6 +391,29 @@ function descriptionOf(value: unknown): string | null {
       `description must be a string of at most ${CAMPAIGN_MAX_DESCRIPTION_LENGTH} characters`,
     );
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/**
+ * The store's own labels: an object of up to `CAMPAIGN_METADATA_MAX_KEYS` string values, keys matching
+ * `CAMPAIGN_METADATA_KEY_PATTERN`. OctaP keeps them as sent and never reads them.
+ */
+export function metadataOf(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new BadRequestException('metadata must be an object of string values');
+  const entries = Object.entries(value);
+  if (entries.length > CAMPAIGN_METADATA_MAX_KEYS)
+    throw new BadRequestException(`metadata can have at most ${CAMPAIGN_METADATA_MAX_KEYS} keys`);
+  for (const [key, item] of entries) {
+    if (!CAMPAIGN_METADATA_KEY_PATTERN.test(key))
+      throw new BadRequestException(
+        `metadata key "${key.slice(0, 60)}" must be 1 to ${CAMPAIGN_METADATA_MAX_KEY_LENGTH} letters, digits, _, - or .`,
+      );
+    if (typeof item !== 'string' || item.length > CAMPAIGN_METADATA_MAX_VALUE_LENGTH)
+      throw new BadRequestException(
+        `metadata "${key}" must be a string of at most ${CAMPAIGN_METADATA_MAX_VALUE_LENGTH} characters`,
+      );
+  }
+  return Object.fromEntries(entries) as Record<string, string>;
 }
 
 function multiplierOf(value: unknown): number | null {

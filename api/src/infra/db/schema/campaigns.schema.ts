@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgPolicy,
   pgTable,
@@ -50,6 +51,11 @@ export const campaigns = pgTable(
      * the highest multiplier wins (then the one ending first). Only a campaign with a multiplier.
      */
     autoApply: boolean('auto_apply').default(false).notNull(),
+    /**
+     * The store's own labels, read by its own systems (which customers or orders it targets, say).
+     * OctaP never reads them, members never see them, and they never go on-chain.
+     */
+    metadata: jsonb('metadata').$type<Record<string, string>>().default({}).notNull(),
     createdByUserId: uuid('created_by_user_id').references(() => systemUsers.id, { onDelete: 'set null' }),
     /** The Owner whose first activation approved it; null while DRAFT, or once that user is deleted. */
     approvedByUserId: uuid('approved_by_user_id').references(() => systemUsers.id, { onDelete: 'set null' }),

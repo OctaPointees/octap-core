@@ -10,6 +10,13 @@ export type CampaignStatus = 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'ENDED' | 'ARCHIVED
 export const CAMPAIGN_MAX_MULTIPLIER_BPS = 100_000;
 export const CAMPAIGN_MAX_NAME_LENGTH = 160;
 export const CAMPAIGN_MAX_DESCRIPTION_LENGTH = 2000;
+/** A campaign's `metadata`: at most this many keys. */
+export const CAMPAIGN_METADATA_MAX_KEYS = 20;
+/** A `metadata` key: 1 to 40 letters, digits, `_`, `-` or `.`. */
+export const CAMPAIGN_METADATA_MAX_KEY_LENGTH = 40;
+export const CAMPAIGN_METADATA_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,40}$/;
+/** A `metadata` value: a string of at most this many characters. */
+export const CAMPAIGN_METADATA_MAX_VALUE_LENGTH = 500;
 
 /**
  * A named, time-boxed promotion (OCT-340). It may boost earn, group vouchers, or both:
@@ -35,6 +42,13 @@ export interface CampaignDto {
    * live, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.
    */
   autoApply: boolean;
+  /**
+   * The store's own labels for its own systems, such as which customers or orders it means the
+   * campaign for: `{ "segment": "gold", "min_order": "200000" }`. OctaP never reads them (an earn
+   * naming the campaign is boosted whatever they say), members never see them, and they never go
+   * on-chain. `{}` when none.
+   */
+  metadata: Record<string, string>;
   /** Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier. */
   earnBoostLive: boolean;
   createdByUserId: string | null;
@@ -71,13 +85,19 @@ export interface CreateCampaignRequest {
   multiplierBps?: number | null;
   /** Also boost earns that name no campaign, while it is live. Needs `multiplierBps`. Defaults to `false`. */
   autoApply?: boolean;
+  /**
+   * The store's own labels (`CampaignDto.metadata`): up to `CAMPAIGN_METADATA_MAX_KEYS` keys matching
+   * `CAMPAIGN_METADATA_KEY_PATTERN`, each value a string of at most `CAMPAIGN_METADATA_MAX_VALUE_LENGTH`
+   * characters. Defaults to `{}`.
+   */
+  metadata?: Record<string, string>;
 }
 
 /**
  * Changes to a campaign; send only what changes. Who may change what follows its status:
  * - DRAFT: everything, by the Owner or a Business Developer. Nothing has been approved yet.
  * - ACTIVE or PAUSED: only the Owner, who approved it. `name`, `description`, `autoApply` and a later or
- *   earlier `endsAt` (still in the future). `startsAt` and `multiplierBps` were approved and earned with,
+ *   earlier `endsAt` (still in the future), and `metadata`. `startsAt` and `multiplierBps` were approved and earned with,
  *   so they stay: end the campaign and create another instead.
  * - ENDED or ARCHIVED: nothing.
  * Every change is in the audit log with its old and new values.
@@ -95,6 +115,8 @@ export interface UpdateCampaignRequest {
    */
   multiplierBps?: number | null;
   autoApply?: boolean;
+  /** Replaces the whole `metadata`; `{}` clears it. */
+  metadata?: Record<string, string>;
 }
 
 /** The most vouchers one add or remove call takes. */

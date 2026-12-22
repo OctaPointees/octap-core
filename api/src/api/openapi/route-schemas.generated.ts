@@ -1512,6 +1512,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are\nlive, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.",
         "type": "boolean"
       },
+      "metadata": {
+        "$ref": "#/components/schemas/Record_string_string",
+        "description": "The store's own labels for its own systems, such as which customers or orders it means the\ncampaign for: `{ \"segment\": \"gold\", \"min_order\": \"200000\" }`. OctaP never reads them (an earn\nnaming the campaign is boosted whatever they say), members never see them, and they never go\non-chain. `{}` when none."
+      },
       "earnBoostLive": {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
@@ -1552,6 +1556,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "earnBoostLive",
       "endsAt",
       "id",
+      "metadata",
       "multiplierBps",
       "name",
       "organizationId",
@@ -1614,6 +1619,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "autoApply": {
         "description": "Also boost earns that name no campaign, while it is live. Needs `multiplierBps`. Defaults to `false`.",
         "type": "boolean"
+      },
+      "metadata": {
+        "description": "The store's own labels (`CampaignDto.metadata`): up to `CAMPAIGN_METADATA_MAX_KEYS` keys matching\n`CAMPAIGN_METADATA_KEY_PATTERN`, each value a string of at most `CAMPAIGN_METADATA_MAX_VALUE_LENGTH`\ncharacters. Defaults to `{}`.",
+        "$ref": "#/components/schemas/Record_string_string"
       }
     },
     "required": [
@@ -1671,6 +1680,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are\nlive, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.",
         "type": "boolean"
       },
+      "metadata": {
+        "$ref": "#/components/schemas/Record_string_string",
+        "description": "The store's own labels for its own systems, such as which customers or orders it means the\ncampaign for: `{ \"segment\": \"gold\", \"min_order\": \"200000\" }`. OctaP never reads them (an earn\nnaming the campaign is boosted whatever they say), members never see them, and they never go\non-chain. `{}` when none."
+      },
       "earnBoostLive": {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
@@ -1711,6 +1724,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "earnBoostLive",
       "endsAt",
       "id",
+      "metadata",
       "multiplierBps",
       "name",
       "organizationId",
@@ -1825,6 +1839,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are\nlive, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.",
         "type": "boolean"
       },
+      "metadata": {
+        "$ref": "#/components/schemas/Record_string_string",
+        "description": "The store's own labels for its own systems, such as which customers or orders it means the\ncampaign for: `{ \"segment\": \"gold\", \"min_order\": \"200000\" }`. OctaP never reads them (an earn\nnaming the campaign is boosted whatever they say), members never see them, and they never go\non-chain. `{}` when none."
+      },
       "earnBoostLive": {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
@@ -1865,6 +1883,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "earnBoostLive",
       "endsAt",
       "id",
+      "metadata",
       "multiplierBps",
       "name",
       "organizationId",
@@ -1926,6 +1945,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       },
       "autoApply": {
         "type": "boolean"
+      },
+      "metadata": {
+        "description": "Replaces the whole `metadata`; `{}` clears it.",
+        "$ref": "#/components/schemas/Record_string_string"
       }
     }
   },
@@ -21485,6 +21508,10 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "description": "Its boost also applies to an earn that names no campaign. When several auto-applied campaigns are\nlive, the earn gets the highest multiplier (then the one ending first). Never without a multiplier.",
         "type": "boolean"
       },
+      "metadata": {
+        "$ref": "#/components/schemas/Record_string_string",
+        "description": "The store's own labels for its own systems, such as which customers or orders it means the\ncampaign for: `{ \"segment\": \"gold\", \"min_order\": \"200000\" }`. OctaP never reads them (an earn\nnaming the campaign is boosted whatever they say), members never see them, and they never go\non-chain. `{}` when none."
+      },
       "earnBoostLive": {
         "description": "Whether an earn naming it is boosted right now: ACTIVE, within its window, with a multiplier.",
         "type": "boolean"
@@ -21525,6 +21552,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "earnBoostLive",
       "endsAt",
       "id",
+      "metadata",
       "multiplierBps",
       "name",
       "organizationId",
