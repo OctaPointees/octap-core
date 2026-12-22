@@ -345,7 +345,7 @@ export class NotificationsRepository {
     }));
   }
 
-  /** Members' disputes still open, for the Owner and Business Developers: answered, they leave. */
+  /** Members' disputes still open (the oldest 200), for the Owner and Business Developers: answered, they leave. */
   async openDisputes(tx: DrizzleDb, organizationId: string): Promise<OpenItem[]> {
     // On the access-checked transaction, as the disputes inbox reads them (the member's name is the
     // console's to read; the tenant's own policy does not cover it).
@@ -359,7 +359,9 @@ export class NotificationsRepository {
       .from(memberDisputes)
       .innerJoin(organizationCustomers, eq(organizationCustomers.id, memberDisputes.organizationCustomerId))
       .where(and(eq(memberDisputes.organizationId, organizationId), eq(memberDisputes.status, 'OPEN')))
-      .orderBy(asc(memberDisputes.createdAt));
+      .orderBy(asc(memberDisputes.createdAt))
+      // The oldest first, as many as the inbox lists: enough to act on, bounded on every bell refresh.
+      .limit(200);
     return rows.map((row) => ({
       kind: 'memberDispute' as const,
       organizationId,
