@@ -514,11 +514,11 @@ export class ConsoleOrganizationsService {
       return { updated: true };
     });
   }
-  /** Where a customer's sign-in may be delivered (OCT-394). Owner or Business Developer. */
   /** What the organization has set up so far, for the console's "Get started" strip. */
   setupSummary(userId: string, orgId: string): Promise<ConsoleSetupSummary> {
     return this.run(() => this.organizations.setupSummary(userId, orgId));
   }
+  /** Where a customer's sign-in may be delivered (OCT-394). Owner or Business Developer. */
   signInOrigins(userId: string, orgId: string): Promise<SignInOriginsDto> {
     return this.run(async () => ({ origins: await this.organizations.signInOrigins(userId, orgId) }));
   }

@@ -1205,7 +1205,6 @@ export class ConsoleOrganizationsRepository {
       return { from, to: access };
     });
   }
-  /** The origins allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */
   /** What the organization has set up so far (`readSetupSummary`). Owner or Business Developer. */
   async setupSummary(userId: string, organizationId: string): Promise<ConsoleSetupSummary> {
     return this.db.transaction(async (tx) => {
@@ -1213,6 +1212,7 @@ export class ConsoleOrganizationsRepository {
       return readSetupSummary(tx, org);
     });
   }
+  /** The origins allowed to receive a customer's sign-in (OCT-394). Owner or Business Developer. */
   async signInOrigins(userId: string, organizationId: string): Promise<string[]> {
     return this.db.transaction(async (tx) => {
       const { org } = await this.member(tx, userId, organizationId, false, false);
