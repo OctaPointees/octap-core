@@ -231,6 +231,15 @@ describe('member disputes', () => {
       .from(schema.loyaltyTransactions)
       .where(eq(schema.loyaltyTransactions.id, sent.resultTransactionId));
     expect(earn).toMatchObject({ transactionType: 'EARN', receiptReference: 'HD-77', purchaseAmount: 200_000 });
+    // The store sending the same order later, spelled its own way, earns nothing twice.
+    await expect(
+      ctx.app.get(EarnService).executeEarn(orgId, {
+        organizationEndUserId: member.memberId,
+        purchaseAmount: 200_000,
+        idempotencyKey: 'store-late',
+        receiptReference: 'hd 77',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
 
     await ctx.app.get(CreditsRepository).confirmEarnOnChain({
       loyaltyTransactionId: earn.id,

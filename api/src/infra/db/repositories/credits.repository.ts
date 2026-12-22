@@ -25,7 +25,7 @@ import {
   lockIdempotencyKey,
   OperationPayloadConflictError,
 } from './operations.repository.js';
-import { closeCreditedDisputes, closeDisputesFixedElsewhere } from './disputes.repository.js';
+import { closeCreditedDisputes, closeDisputesFixedElsewhere, orderKey } from './disputes.repository.js';
 import { recordEvent } from './events.repository.js';
 import { deadlineBeforeClosing, requireNotClosing } from './organization-closures.repository.js';
 import { recordAudit } from './audit.repository.js';
@@ -503,6 +503,23 @@ export async function requireOrderFree(
   if (!receiptReference) return;
   const holder = await findOrderEarn(db, table, organizationId, receiptReference);
   if (holder) throw new OrderAlreadyEarnedError(receiptReference, holder);
+  // An earn sent from a member's dispute carries the order as the member typed it ("hd 0012"): the
+  // store's own "HD-0012" arriving later is that order, matched as disputes match it. Live only.
+  if (table !== loyaltyTransactions) return;
+  const [fromDispute] = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(
+      and(
+        eq(table.organizationId, organizationId),
+        eq(table.transactionType, 'EARN'),
+        ne(table.status, 'FAILED'),
+        sql`${table.metadata} ->> 'disputeId' is not null`,
+        eq(orderKey(table.receiptReference), orderKey(receiptReference)),
+      ),
+    )
+    .limit(1);
+  if (fromDispute) throw new OrderAlreadyEarnedError(receiptReference, fromDispute.id);
 }
 
 /**

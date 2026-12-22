@@ -10,7 +10,8 @@ already holds for that order number, by which member), plus `resultTransactionSt
 `closedByName`. `DISPUTE_REJECT_REASONS_BY_KIND`: the reject reasons that fit each kind (another is a
 400). `DISPUTE_POINTS_ON_THE_WAY`: reject and resolve wait while points for the order are on their way.
 `DISPUTE_SHOP_NOT_ACTIVE` joins `DISPUTE_FILE_CONFLICTS`: a paused or closed shop takes no disputes.
-Order numbers in disputes match on their letters and digits, ignoring case. The Owner's fixes from a dispute ask for the
+Order numbers in disputes match on their letters and digits, ignoring case. A store's earn for an order
+the Owner already earned for from a dispute is refused the same way (409 `ORDER_ALREADY_EARNED`). The Owner's fixes from a dispute ask for the
 email code again, like reversing from the transactions page. Additive.
 
 ## 0.11.0

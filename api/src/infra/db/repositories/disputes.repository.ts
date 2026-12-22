@@ -602,6 +602,19 @@ export class DisputesRepository {
           )
           .orderBy(desc(loyaltyTransactions.createdAt))
       : [];
+    // The disputes' own keys from the same SQL as the earns', so both sides normalise one way.
+    const keys = orders.length
+      ? await this.db
+          .select({ id: memberDisputes.id, key: orderKey(memberDisputes.orderReference).mapWith(String) })
+          .from(memberDisputes)
+          .where(
+            inArray(
+              memberDisputes.id,
+              orders.map((row) => row.id),
+            ),
+          )
+      : [];
+    const keyOf = new Map(keys.map((row) => [row.id, row.key]));
     const closers = closerIds.length
       ? await this.db
           .select({ id: systemUsers.id, fullName: systemUsers.fullName })
@@ -613,16 +626,13 @@ export class DisputesRepository {
     const copyOf = new Map(copies.map((copy) => [copy.id, copy]));
     const replacementOf = new Map(replacements.map((copy) => [copy.from!, copy.id]));
     const nameOf = new Map(closers.map((user) => [user.id, user.fullName]));
-    const normalise = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     const context = new Map<string, DisputeContext>();
     for (const row of rows) {
       const line = row.transactionId ? lineOf.get(row.transactionId) : undefined;
       const copy = row.voucherOwnershipId ? copyOf.get(row.voucherOwnershipId) : undefined;
       // Several earns may share a key ("HD-1", "hd-1"): the member's own first, else the newest.
       const matching =
-        row.kind === 'NOT_CREDITED' && row.orderReference
-          ? earns.filter((earn) => earn.key === normalise(row.orderReference!))
-          : [];
+        row.kind === 'NOT_CREDITED' && row.orderReference ? earns.filter((earn) => earn.key === keyOf.get(row.id)) : [];
       const earn =
         matching.find((candidate) => candidate.organizationEndUserId === row.organizationCustomerId) ?? matching[0];
       context.set(row.id, {
