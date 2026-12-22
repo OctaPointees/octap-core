@@ -12,7 +12,7 @@ export const CAMPAIGN_MAX_NAME_LENGTH = 160;
 export const CAMPAIGN_MAX_DESCRIPTION_LENGTH = 2000;
 /** A campaign's `metadata`: at most this many keys. */
 export const CAMPAIGN_METADATA_MAX_KEYS = 20;
-/** A `metadata` key: 1 to 40 letters, digits, `_`, `-` or `.`. */
+/** A `metadata` key: 1 to 40 letters, digits, `_`, `-` or `.`; not `__proto__`, `constructor` or `prototype`. */
 export const CAMPAIGN_METADATA_MAX_KEY_LENGTH = 40;
 export const CAMPAIGN_METADATA_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,40}$/;
 /** A `metadata` value: a string of at most this many characters. */

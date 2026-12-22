@@ -404,6 +404,9 @@ export function metadataOf(value: unknown): Record<string, string> {
   if (entries.length > CAMPAIGN_METADATA_MAX_KEYS)
     throw new BadRequestException(`metadata can have at most ${CAMPAIGN_METADATA_MAX_KEYS} keys`);
   for (const [key, item] of entries) {
+    // A client that spreads the labels into an object of its own would set its prototype with these.
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype')
+      throw new BadRequestException(`metadata key "${key}" is reserved`);
     if (!CAMPAIGN_METADATA_KEY_PATTERN.test(key))
       throw new BadRequestException(
         `metadata key "${key.slice(0, 60)}" must be 1 to ${CAMPAIGN_METADATA_MAX_KEY_LENGTH} letters, digits, _, - or .`,

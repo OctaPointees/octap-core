@@ -1,6 +1,6 @@
 {
   "name": "@octap/sdk",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Server-side Node.js SDK for the Octap Core loyalty API.",
   "license": "MIT",
   "repository": {

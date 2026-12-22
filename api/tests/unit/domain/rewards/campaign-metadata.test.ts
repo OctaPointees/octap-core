@@ -39,6 +39,11 @@ describe("campaign metadata: the store's own labels", () => {
     expect(metadataOf({ ['k'.repeat(40)]: 'x', 'a-b_c.d': '' })).toEqual({ ['k'.repeat(40)]: 'x', 'a-b_c.d': '' });
   });
 
+  it('refuses keys that would set an object prototype in a client', () => {
+    for (const key of ['__proto__', 'constructor', 'prototype'])
+      expect(() => metadataOf(JSON.parse(`{"${key}": "x"}`))).toThrow(/reserved/);
+  });
+
   it('takes at most 20 keys', () => {
     const keys = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 'x']));
     expect(Object.keys(metadataOf(keys(20)))).toHaveLength(20);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.10.2
+
+Widens the `@octap/contracts` range to `^0.11.0`. No code change.
+
 ## 0.10.1
 
 - Widens the `@octap/contracts` range to `^0.10.0`. No code change.
