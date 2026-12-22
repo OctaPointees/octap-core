@@ -7,7 +7,9 @@ import {
 } from '@nestjs/common';
 import {
   DISPUTE_KINDS,
+  DISPUTE_POINTS_ON_THE_WAY,
   DISPUTE_REJECT_REASONS,
+  DISPUTE_REJECT_REASONS_BY_KIND,
   DISPUTE_REJECT_REASONS_SHOWN,
   MEMBER_DISPUTE_NOTE_MAX_LENGTH,
   type ConsoleDispute,
@@ -24,10 +26,12 @@ import {
   closeDispute,
   DisputeFileError,
   DisputesRepository,
+  type DisputeContext,
   type DisputeFiling,
   type DisputeRow,
 } from '#infra/db/repositories/disputes.repository.js';
 import { EarnService } from '../credits/earn.service.js';
+import { ORDER_ALREADY_EARNED } from '../credits/order-earn-error.js';
 import { ReversalService } from '../credits/reversal.service.js';
 import { readNote, readReason } from '../reasons/reason-input.js';
 import { RewardsService } from '../rewards/rewards.service.js';
@@ -44,9 +48,11 @@ const REISSUE_REASON: Record<'VOUCHER_BROKEN' | 'NOT_ME', string> = {
   NOT_ME: "Used by someone else (member's dispute)",
 };
 
+/** A 409 told apart by its `code`. */
+const conflictCode = (code: string, message: string) =>
+  new ConflictException({ statusCode: 409, error: 'Conflict', code, message });
 /** A 409 the portal tells apart by `code` (`DISPUTE_` + the problem). */
-const conflict = (code: string, message: string) =>
-  new ConflictException({ statusCode: 409, error: 'Conflict', code: `DISPUTE_${code}`, message });
+const conflict = (code: string, message: string) => conflictCode(`DISPUTE_${code}`, message);
 
 const FILE_PROBLEM: Record<DisputeFileError['problem'], () => Error> = {
   NOT_MEMBER: () => new NotFoundException('Membership not found'),
@@ -57,6 +63,7 @@ const FILE_PROBLEM: Record<DisputeFileError['problem'], () => Error> = {
   ALREADY_CREDITED: () => conflict('ALREADY_CREDITED', 'This order already earned points'),
   ALREADY_OPEN: () => conflict('ALREADY_OPEN', 'A dispute about this is already open'),
   LIMIT: () => conflict('LIMIT', 'You have 5 open disputes at this shop: wait for an answer first'),
+  SHOP_NOT_ACTIVE: () => conflict('SHOP_NOT_ACTIVE', 'This shop is paused or closed, so it can’t answer a dispute'),
 };
 
 const iso = (value: Date | null) => (value ? value.toISOString() : null);
@@ -82,7 +89,8 @@ function toMember(row: DisputeRow): MemberPortalDispute {
   };
 }
 
-function toConsole(row: DisputeRow, memberName: string | null): ConsoleDispute {
+function toConsole(row: DisputeRow, memberName: string | null, context?: DisputeContext): ConsoleDispute {
+  const { transaction, voucher, orderEarn } = context ?? {};
   return {
     ...toMember(row),
     organizationEndUserId: row.organizationCustomerId,
@@ -92,7 +100,12 @@ function toConsole(row: DisputeRow, memberName: string | null): ConsoleDispute {
     resolveNote: row.resolveNote,
     resultTransactionId: row.resultTransactionId,
     resultVoucherOwnershipId: row.resultVoucherOwnershipId,
+    resultTransactionStatus: context?.resultTransactionStatus ?? null,
     closedBy: row.closedById,
+    closedByName: context?.closedByName ?? null,
+    transaction: transaction ? { ...transaction, createdAt: transaction.createdAt.toISOString() } : null,
+    voucher: voucher ? { ...voucher, redeemedAt: iso(voucher.redeemedAt) } : null,
+    orderEarn: orderEarn ? { ...orderEarn, createdAt: orderEarn.createdAt.toISOString() } : null,
   };
 }
 
@@ -168,6 +181,11 @@ function readIdempotencyKey(input: unknown) {
   return key;
 }
 
+/** A membership id from the path: anything but a UUID is no membership of theirs. */
+function requireMembershipId(membershipId: string) {
+  if (!UUID.test(membershipId)) throw new NotFoundException('Membership not found');
+}
+
 /**
  * Members' disputes (role gaps, Hiếu 2026-12-21): filed on the member portal, answered in the console.
  * The Owner and Business Developers see the inbox, reject with a reason and mark one handled; the fixes
@@ -185,6 +203,7 @@ export class DisputesService {
   ) {}
 
   async file(endUserId: string, membershipId: string, input: unknown): Promise<MemberPortalDispute> {
+    requireMembershipId(membershipId);
     const filing = readFiling(input);
     try {
       return toMember(await this.repo.file(endUserId, membershipId, filing));
@@ -195,6 +214,7 @@ export class DisputesService {
   }
 
   async forMember(endUserId: string, membershipId: string): Promise<MemberPortalDisputesResponse> {
+    requireMembershipId(membershipId);
     const rows = await this.repo.forMember(endUserId, membershipId);
     if (!rows) throw new NotFoundException('Membership not found');
     return { disputes: rows.map(toMember) };
@@ -238,7 +258,11 @@ export class DisputesService {
       organizationId,
       (tx) => this.repo.forOrganization(tx, organizationId, statuses),
     );
-    return { items: rows.map((row) => toConsole(row.dispute, row.memberName)) };
+    const context = await this.repo.context(
+      organizationId,
+      rows.map((row) => row.dispute),
+    );
+    return { items: rows.map((row) => toConsole(row.dispute, row.memberName, context.get(row.dispute.id))) };
   }
 
   private async open(organizationId: string, disputeId: string) {
@@ -257,22 +281,33 @@ export class DisputesService {
     disputeId: string,
     closing: Parameters<typeof closeDispute>[3],
   ): Promise<ConsoleDispute> {
-    const closed = await this.as<DisputeRow | undefined>(kind, userId, organizationId, (tx) =>
-      closeDispute(tx, organizationId, disputeId, { ...closing, closedById: userId }),
-    );
+    const closed = await this.as<DisputeRow | undefined>(kind, userId, organizationId, async (tx) => {
+      // Points for the order on their way close it themselves once confirmed: a "rejected" dispute
+      // whose points then arrive would tell the member two things.
+      if (await this.repo.pointsOnTheWay(tx, organizationId, disputeId))
+        throw conflictCode(
+          DISPUTE_POINTS_ON_THE_WAY,
+          'Points for this order are on their way: it closes itself once they are confirmed. To answer it another way, cancel that earn first.',
+        );
+      return closeDispute(tx, organizationId, disputeId, { ...closing, closedById: userId });
+    });
     if (!closed) throw new ConflictException('This dispute is already closed');
     return this.view(organizationId, disputeId);
   }
 
   private async view(organizationId: string, disputeId: string): Promise<ConsoleDispute> {
     const row = (await this.repo.find(organizationId, disputeId))!;
-    return toConsole(row.dispute, row.memberName);
+    const context = await this.repo.context(organizationId, [row.dispute]);
+    return toConsole(row.dispute, row.memberName, context.get(row.dispute.id));
   }
 
   async reject(userId: string, organizationId: string, disputeId: string, input: unknown) {
     const reason = readReason(input, DISPUTE_REJECT_REASONS);
     await this.as('editor', userId, organizationId, async () => undefined);
-    await this.open(organizationId, disputeId);
+    const dispute = await this.open(organizationId, disputeId);
+    const fitting: readonly string[] = DISPUTE_REJECT_REASONS_BY_KIND[dispute.kind];
+    if (!fitting.includes(reason.reasonCode))
+      throw new BadRequestException(`A ${dispute.kind} dispute is rejected for one of ${fitting.join(', ')}`);
     return this.closeAs('editor', userId, organizationId, disputeId, {
       status: 'REJECTED',
       rejectReason: reason.reasonCode,
@@ -361,6 +396,19 @@ export class DisputesService {
     const dispute = await this.open(organizationId, disputeId);
     if (dispute.kind !== 'NOT_CREDITED')
       throw new ConflictException('Only a purchase that earned nothing is earned for');
+    // One earn per order, matched as the member may have typed it ("hd 0012" is the store's "HD-0012"):
+    // the earn itself only refuses the exact text. A retry under the same key replays as usual.
+    // The exact text is the earn's own check, which also replays a retry under the same key.
+    const holder = await this.repo.orderEarn(organizationId, dispute.orderReference!);
+    if (holder && holder.receiptReference !== dispute.orderReference)
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        code: ORDER_ALREADY_EARNED,
+        message: `Order "${holder.receiptReference}" already earned points in transaction ${holder.id}`,
+        receiptReference: holder.receiptReference,
+        transactionId: holder.id,
+      });
     const earned = await this.earn.executeEarn(organizationId, {
       organizationEndUserId: dispute.organizationCustomerId,
       purchaseAmount,

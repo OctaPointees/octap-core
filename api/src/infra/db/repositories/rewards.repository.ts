@@ -26,6 +26,7 @@ import { organizations } from '../schema/organizations.schema.js';
 import { campaigns } from '../schema/campaigns.schema.js';
 import { organizationCustomers, customers } from '../schema/members.schema.js';
 import { recordEvent } from './events.repository.js';
+import { closeDisputesFixedElsewhere } from './disputes.repository.js';
 import { recordAudit } from './audit.repository.js';
 import {
   recordVoucherEvent,
@@ -948,6 +949,11 @@ export class RewardsRepository {
         changes: { reissuedFromOwnershipId: used.id, voucherId: voucher.id },
       });
       await inTransaction?.(tx, ownership.id);
+      // Reissued outside its dispute (from the member's vouchers): that dispute is fixed too.
+      await closeDisputesFixedElsewhere(tx, organizationId, {
+        voucherOwnershipId: used.id,
+        newOwnershipId: ownership.id,
+      });
       return this.queueClaimCommand(tx, operation.id, ownership, 0);
     });
   }

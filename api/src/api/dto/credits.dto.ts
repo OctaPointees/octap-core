@@ -6,7 +6,8 @@ export interface EarnPointsBodyDto {
    * The store's order number. One earn per order number: an earn with another key for an order that
    * already earned (pending, confirmed or reversed) is a 409 `ORDER_ALREADY_EARNED` naming that
    * transaction (`transactionId`). Only a FAILED earn frees it. The same `idempotencyKey` still
-   * replays the first earn.
+   * replays the first earn. An order the Owner already earned for from a member's dispute counts
+   * whatever its case, spaces or punctuation ("hd 0012" holds "HD-0012").
    */
   receiptReference?: string;
   metadata?: Record<string, unknown>;

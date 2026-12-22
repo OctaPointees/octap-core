@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.1
+
+**Members' disputes, checked before they are answered.** `ConsoleDispute` gains what OctaP holds about
+what was disputed: `transaction` (`ConsoleDisputeTransaction`: the spend or claim, its points, status
+and voucher), `voucher` (`ConsoleDisputeVoucher`: the used copy, its status and the copy that replaced
+it) and `orderEarn` (`ConsoleDisputeOrderEarn`: for a purchase that earned nothing, the earn the shop
+already holds for that order number, by which member), plus `resultTransactionStatus` and
+`closedByName`. `DISPUTE_REJECT_REASONS_BY_KIND`: the reject reasons that fit each kind (another is a
+400). `DISPUTE_POINTS_ON_THE_WAY`: reject and resolve wait while points for the order are on their way.
+`DISPUTE_SHOP_NOT_ACTIVE` joins `DISPUTE_FILE_CONFLICTS`: a paused or closed shop takes no disputes.
+Order numbers in disputes match on their letters and digits, ignoring case. A store's earn for an order
+the Owner already earned for from a dispute is refused the same way (409 `ORDER_ALREADY_EARNED`). The Owner's fixes from a dispute ask for the
+email code again, like reversing from the transactions page. Additive.
+
 ## 0.11.0
 
 New: a campaign's `metadata`, the store's own labels for its own systems (which customers or orders

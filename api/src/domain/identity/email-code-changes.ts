@@ -34,11 +34,12 @@ interface EmailCodeChange {
   /**
    * Made in the console with no code, but still never through an AI app (MCP). Decided by Khánh:
    * creating an API key (a secret an AI must not receive) and inviting a Business Developer on
-   * 2026-12-19, a live key on 2026-12-21; on 2026-12-22 a member's block, level or dispute fix, the
+   * 2026-12-19, a live key on 2026-12-21; on 2026-12-22 a member's block or level, the
    * membership levels, what the sign-in page asks, ending, archiving or editing an approved
    * campaign, adding a webhook or changing its secret, exports and the sign-in popup's sites. What
-   * still asks for a code: reversing a transaction, setting up the program, the budget cap, closing
-   * the organization, the team's roles and access, inviting an Owner and the founder change.
+   * still asks for a code: reversing a transaction (from a dispute too, Hiếu 2026-12-22), setting up
+   * the program, the budget cap, closing the organization, the team's roles and access, inviting an
+   * Owner and the founder change.
    */
   noCodeInConsole?: true;
 }
@@ -63,11 +64,11 @@ export const EMAIL_CODE_CHANGES: readonly EmailCodeChange[] = [
   },
   {
     // Role gaps (Hiếu 2026-12-21): a fix that gives a member something, from their dispute: the Owner alone.
+    // With the code, like reversing from the transactions page: the same reversal by either door (Hiếu 2026-12-22).
     name: "fixing a member's dispute",
     method: 'POST',
     path: new RegExp(`^disputes/${ID}/(reverse|reissue|credit)$`),
     ownerOnly: true,
-    noCodeInConsole: true,
   },
   {
     name: "setting a member's level by hand",

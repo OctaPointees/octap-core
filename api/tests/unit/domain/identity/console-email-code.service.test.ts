@@ -169,10 +169,13 @@ describe('emailCodeChangeOf', () => {
     expect(aiRefusalOf('POST', at('transactions/t-1/reverse'), ORG, {})).toBe(
       emailCodeOnlyInConsole('reversing a transaction'),
     );
+    // The same reversal from a dispute asks for the code too (Hiếu 2026-12-22).
+    expect(aiRefusalOf('POST', at('disputes/d-1/credit'), ORG, {})).toBe(
+      emailCodeOnlyInConsole("fixing a member's dispute"),
+    );
     // No code in the console since 2026-12-22, but still never through an AI app.
     for (const [method, path, body, name] of [
       ['PATCH', 'members/m-1', { status: 'BLOCKED' }, 'blocking or unblocking a member'],
-      ['POST', 'disputes/d-1/credit', {}, "fixing a member's dispute"],
       ['PUT', 'members/m-1/level', { levelId: 'l-1' }, "setting a member's level by hand"],
       ['DELETE', 'members/m-1/level/manual', {}, "removing a member's level set by hand"],
       ['PUT', 'membership', {}, 'changing the membership levels'],

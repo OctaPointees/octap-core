@@ -25,7 +25,7 @@ import {
   lockIdempotencyKey,
   OperationPayloadConflictError,
 } from './operations.repository.js';
-import { closeCreditedDisputes } from './disputes.repository.js';
+import { closeCreditedDisputes, closeDisputesFixedElsewhere, orderKey } from './disputes.repository.js';
 import { recordEvent } from './events.repository.js';
 import { deadlineBeforeClosing, requireNotClosing } from './organization-closures.repository.js';
 import { recordAudit } from './audit.repository.js';
@@ -503,6 +503,23 @@ export async function requireOrderFree(
   if (!receiptReference) return;
   const holder = await findOrderEarn(db, table, organizationId, receiptReference);
   if (holder) throw new OrderAlreadyEarnedError(receiptReference, holder);
+  // An earn sent from a member's dispute carries the order as the member typed it ("hd 0012"): the
+  // store's own "HD-0012" arriving later is that order, matched as disputes match it. Live only.
+  if (table !== loyaltyTransactions) return;
+  const [fromDispute] = await db
+    .select({ id: table.id })
+    .from(table)
+    .where(
+      and(
+        eq(table.organizationId, organizationId),
+        eq(table.transactionType, 'EARN'),
+        ne(table.status, 'FAILED'),
+        sql`${table.metadata} ->> 'disputeId' is not null`,
+        eq(orderKey(table.receiptReference), orderKey(receiptReference)),
+      ),
+    )
+    .limit(1);
+  if (fromDispute) throw new OrderAlreadyEarnedError(receiptReference, fromDispute.id);
 }
 
 /**
@@ -895,6 +912,16 @@ export class CreditsRepository {
             levelMultiplierBps: params.level?.multiplierBps ?? null,
           })
           .returning();
+        // Confirmed at once, never on chain, so the confirm never closes the member's open "not
+        // credited" dispute for the order: close it here. One sent from a dispute is closed by its sender.
+        if (params.receiptReference)
+          await closeCreditedDisputes(tx, {
+            organizationId: params.organizationId,
+            organizationCustomerId: params.organizationEndUserId,
+            orderReference: params.receiptReference,
+            transactionId: transaction.id,
+            ...(typeof params.metadata?.disputeId === 'string' ? { exceptDisputeId: params.metadata.disputeId } : {}),
+          });
         // No event to audit it, so its own row: who recorded the purchase, in which call. A retry
         // returns above, so it is recorded once.
         if (hasRequestActor())
@@ -2250,6 +2277,11 @@ export class CreditsRepository {
       });
 
       await params.inTransaction?.(tx, reversal.id);
+      // Reversed outside its dispute (the transactions page, the API, a refund): that dispute is fixed too.
+      await closeDisputesFixedElsewhere(tx, params.organizationId, {
+        transactionId: params.original.id,
+        reversalId: reversal.id,
+      });
       return { reversal, reversedOriginal, newBalance: newConfirmedBalance };
     });
   }

@@ -23,6 +23,7 @@ describe('a code from the sign-in email before sensitive changes', () => {
   /** Every change that needs a code, as the console sends it. */
   const guarded = (): Change[] => [
     { method: 'post', path: `transactions/${SOME_ID}/reverse`, body: { reason: 'x' } },
+    { method: 'post', path: `disputes/${SOME_ID}/credit`, body: { amount: 1 } },
     {
       method: 'post',
       path: 'change-requests',
@@ -37,7 +38,6 @@ describe('a code from the sign-in email before sensitive changes', () => {
   /** Made in the console with no code since 2026-12-22 (Khánh), though never through an AI app. */
   const consoleOnly = (): Change[] => [
     { method: 'patch', path: `members/${memberId}`, body: { status: 'BLOCKED' } },
-    { method: 'post', path: `disputes/${SOME_ID}/credit`, body: { amount: 1 } },
     { method: 'put', path: `members/${memberId}/level`, body: { levelId: SOME_ID } },
     { method: 'delete', path: `members/${memberId}/level/manual` },
     { method: 'put', path: 'membership', body: { enabled: false } },

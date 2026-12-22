@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, count, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, ne, notInArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import {
   MEMBER_DISPUTE_OPEN_LIMIT,
   type DisputeKind,
@@ -9,10 +9,12 @@ import {
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { auditLog } from '../schema/audit.schema.js';
+import { systemUsers } from '../schema/auth.schema.js';
 import { loyaltyTransactions } from '../schema/credits.schema.js';
 import { memberDisputes } from '../schema/disputes.schema.js';
 import { organizationCustomers } from '../schema/members.schema.js';
-import { voucherOwnerships } from '../schema/rewards.schema.js';
+import { organizations } from '../schema/organizations.schema.js';
+import { voucherOwnerships, vouchers } from '../schema/rewards.schema.js';
 import { unrecognisedActivities } from '../schema/unrecognised-activity.schema.js';
 import { recordEvent } from './events.repository.js';
 
@@ -23,9 +25,43 @@ function isUniqueViolation(error: unknown): boolean {
 
 export type DisputeRow = typeof memberDisputes.$inferSelect;
 
+/**
+ * An order number as disputes compare it: its letters and digits, lower case. A member types "hd 0012"
+ * or "HD0012" for the store's "HD-0012". Earns themselves still match exactly.
+ */
+export const orderKey = (value: AnyColumn | SQL | string): SQL =>
+  sql`regexp_replace(lower(${value}), '[^[:alnum:]]', '', 'g')`;
+
+/** An earn for an order that may still credit it: not failed, confirmed or reversed yet. */
+const ON_THE_WAY = ['PENDING', 'AWAITING_BUDGET'] as const;
+
+/** The earn (that didn't fail) holding an order number at a shop, matched as disputes do. */
+async function findDisputedOrderEarn(db: DrizzleDb, organizationId: string, orderReference: string) {
+  const [row] = await db
+    .select({ id: loyaltyTransactions.id, receiptReference: loyaltyTransactions.receiptReference })
+    .from(loyaltyTransactions)
+    .where(
+      and(
+        eq(loyaltyTransactions.organizationId, organizationId),
+        eq(loyaltyTransactions.transactionType, 'EARN'),
+        eq(orderKey(loyaltyTransactions.receiptReference), orderKey(orderReference)),
+        ne(loyaltyTransactions.status, 'FAILED'),
+      ),
+    )
+    .limit(1);
+  return row;
+}
+
 /** Why a member can't file a dispute. */
 export type DisputeFileProblem =
-  'NOT_MEMBER' | 'NO_SUBJECT' | 'NOT_DISPUTABLE' | 'ALREADY_RETURNED' | 'ALREADY_CREDITED' | 'ALREADY_OPEN' | 'LIMIT';
+  | 'NOT_MEMBER'
+  | 'NO_SUBJECT'
+  | 'NOT_DISPUTABLE'
+  | 'ALREADY_RETURNED'
+  | 'ALREADY_CREDITED'
+  | 'ALREADY_OPEN'
+  | 'LIMIT'
+  | 'SHOP_NOT_ACTIVE';
 
 export class DisputeFileError extends Error {
   constructor(readonly problem: DisputeFileProblem) {
@@ -129,7 +165,14 @@ export async function closeDispute(
  */
 export async function closeCreditedDisputes(
   tx: DrizzleDb,
-  params: { organizationId: string; organizationCustomerId: string; orderReference: string; transactionId: string },
+  params: {
+    organizationId: string;
+    organizationCustomerId: string;
+    orderReference: string;
+    transactionId: string;
+    /** The dispute the earn was sent from, which its sender closes itself (as the Owner who fixed it). */
+    exceptDisputeId?: string;
+  },
 ) {
   const open = await tx
     .select({ id: memberDisputes.id })
@@ -140,7 +183,8 @@ export async function closeCreditedDisputes(
         eq(memberDisputes.organizationCustomerId, params.organizationCustomerId),
         eq(memberDisputes.kind, 'NOT_CREDITED'),
         eq(memberDisputes.status, 'OPEN'),
-        eq(memberDisputes.orderReference, params.orderReference),
+        eq(orderKey(memberDisputes.orderReference), orderKey(params.orderReference)),
+        ...(params.exceptDisputeId ? [ne(memberDisputes.id, params.exceptDisputeId)] : []),
       ),
     );
   for (const { id } of open)
@@ -151,6 +195,72 @@ export async function closeCreditedDisputes(
       { status: 'RESOLVED', resolution: 'CREDITED', resultTransactionId: params.transactionId },
       { auditAlways: true },
     );
+}
+
+/**
+ * The line was reversed, or the used voucher reissued, outside its dispute (the transactions page, the
+ * API, a refund): the member's open dispute about it is fixed too, on the fix's own transaction. Runs
+ * after a dispute's own fix closed that one, so it only finds the others.
+ */
+export async function closeDisputesFixedElsewhere(
+  tx: DrizzleDb,
+  organizationId: string,
+  fixed: { transactionId: string; reversalId: string } | { voucherOwnershipId: string; newOwnershipId: string },
+) {
+  const open = await tx
+    .select({ id: memberDisputes.id })
+    .from(memberDisputes)
+    .where(
+      and(
+        eq(memberDisputes.organizationId, organizationId),
+        eq(memberDisputes.status, 'OPEN'),
+        'transactionId' in fixed
+          ? eq(memberDisputes.transactionId, fixed.transactionId)
+          : eq(memberDisputes.voucherOwnershipId, fixed.voucherOwnershipId),
+      ),
+    );
+  for (const { id } of open)
+    await closeDispute(
+      tx,
+      organizationId,
+      id,
+      'transactionId' in fixed
+        ? { status: 'RESOLVED', resolution: 'REVERSED', resultTransactionId: fixed.reversalId }
+        : { status: 'RESOLVED', resolution: 'REISSUED', resultVoucherOwnershipId: fixed.newOwnershipId },
+      { auditAlways: true },
+    );
+}
+
+/** What OctaP holds about what a dispute is about, for the console to check before answering. */
+export interface DisputeContext {
+  transaction: {
+    id: string;
+    pointsAmount: number;
+    status: (typeof loyaltyTransactions.$inferSelect)['status'];
+    receiptReference: string | null;
+    voucherTitle: string | null;
+    createdAt: Date;
+  } | null;
+  voucher: {
+    id: string;
+    title: string;
+    serialCode: string;
+    status: (typeof voucherOwnerships.$inferSelect)['status'];
+    redeemedAt: Date | null;
+    reissuedOwnershipId: string | null;
+  } | null;
+  orderEarn: {
+    transactionId: string;
+    organizationEndUserId: string;
+    memberName: string | null;
+    sameMember: boolean;
+    status: (typeof loyaltyTransactions.$inferSelect)['status'];
+    pointsAmount: number;
+    receiptReference: string;
+    createdAt: Date;
+  } | null;
+  resultTransactionStatus: (typeof loyaltyTransactions.$inferSelect)['status'] | null;
+  closedByName: string | null;
 }
 
 @Injectable()
@@ -180,9 +290,18 @@ export class DisputesRepository {
         // Locked, so two filings by one member count their open disputes one after the other.
         const membership = await this.membership(tx, endUserId, membershipId);
         if (!membership) throw new DisputeFileError('NOT_MEMBER');
+        // A paused or closed shop answers nobody: its staff can't act there (OCT-439, #19).
+        const [shop] = await tx
+          .select({ status: organizations.status })
+          .from(organizations)
+          .where(eq(organizations.id, membership.organizationId));
+        if (shop?.status !== 'ACTIVE') throw new DisputeFileError('SHOP_NOT_ACTIVE');
         if (filing.transactionId) await this.requireDisputableTransaction(tx, membershipId, filing.transactionId);
         if (filing.voucherOwnershipId) await this.requireDisputableVoucher(tx, membershipId, filing.voucherOwnershipId);
-        if (filing.orderReference) await this.requireOrderNotEarned(tx, membershipId, filing.orderReference);
+        if (filing.orderReference) {
+          await this.requireOrderNotEarned(tx, membershipId, filing.orderReference);
+          await this.requireNoOpenOrderDispute(tx, membershipId, filing.orderReference);
+        }
         const [open] = await tx
           .select({ n: count() })
           .from(memberDisputes)
@@ -252,12 +371,29 @@ export class DisputesRepository {
         and(
           eq(loyaltyTransactions.organizationCustomerId, membershipId),
           eq(loyaltyTransactions.transactionType, 'EARN'),
-          eq(loyaltyTransactions.receiptReference, orderReference),
+          eq(orderKey(loyaltyTransactions.receiptReference), orderKey(orderReference)),
           ne(loyaltyTransactions.status, 'FAILED'),
         ),
       )
       .limit(1);
     if (earn) throw new DisputeFileError('ALREADY_CREDITED');
+  }
+
+  /** One open dispute per order, "HD-1" and "hd 1" alike (the unique index only sees the exact text). */
+  private async requireNoOpenOrderDispute(tx: DrizzleDb, membershipId: string, orderReference: string) {
+    const [open] = await tx
+      .select({ id: memberDisputes.id })
+      .from(memberDisputes)
+      .where(
+        and(
+          eq(memberDisputes.organizationCustomerId, membershipId),
+          eq(memberDisputes.kind, 'NOT_CREDITED'),
+          eq(memberDisputes.status, 'OPEN'),
+          eq(orderKey(memberDisputes.orderReference), orderKey(orderReference)),
+        ),
+      )
+      .limit(1);
+    if (open) throw new DisputeFileError('ALREADY_OPEN');
   }
 
   /** A used voucher of this member's that has no replacement yet (a reissue, or OctaP's own after T-L2). */
@@ -341,7 +477,10 @@ export class DisputesRepository {
     return row;
   }
 
-  /** Records the earn the Owner sent from a dispute, which stays open until that earn is confirmed. */
+  /**
+   * Records the earn the Owner sent from a dispute, which stays open until that earn is confirmed. A
+   * later one replaces it: a second earn for the order is refused, so it only follows one that failed.
+   */
   async noteCreditSent(organizationId: string, disputeId: string, transactionId: string) {
     await this.db
       .update(memberDisputes)
@@ -351,8 +490,188 @@ export class DisputesRepository {
           eq(memberDisputes.id, disputeId),
           eq(memberDisputes.organizationId, organizationId),
           eq(memberDisputes.status, 'OPEN'),
-          isNull(memberDisputes.resultTransactionId),
         ),
       );
+  }
+
+  /** The earn holding a disputed order number at the shop, case, spaces and punctuation ignored. */
+  orderEarn(organizationId: string, orderReference: string) {
+    return findDisputedOrderEarn(this.db, organizationId, orderReference);
+  }
+
+  /**
+   * A not-credited dispute's order has points on their way to its member (an earn pending or waiting
+   * for budget, sent from the dispute or by the store): it closes itself when they are confirmed, so
+   * nobody rejects or resolves it meanwhile. On the closing transaction, with the dispute locked.
+   */
+  async pointsOnTheWay(tx: DrizzleDb, organizationId: string, disputeId: string): Promise<boolean> {
+    const dispute = await this.lock(tx, organizationId, disputeId);
+    if (!dispute || dispute.kind !== 'NOT_CREDITED' || !dispute.orderReference) return false;
+    const [earn] = await tx
+      .select({ id: loyaltyTransactions.id })
+      .from(loyaltyTransactions)
+      .where(
+        and(
+          eq(loyaltyTransactions.organizationCustomerId, dispute.organizationCustomerId),
+          eq(loyaltyTransactions.transactionType, 'EARN'),
+          eq(orderKey(loyaltyTransactions.receiptReference), orderKey(dispute.orderReference)),
+          inArray(loyaltyTransactions.status, [...ON_THE_WAY]),
+        ),
+      )
+      .limit(1);
+    return !!earn;
+  }
+
+  /** What OctaP holds about each dispute's line, voucher or order, read in a few queries for the list. */
+  async context(organizationId: string, rows: DisputeRow[]): Promise<Map<string, DisputeContext>> {
+    const ids = <K extends keyof DisputeRow>(key: K) =>
+      [...new Set(rows.map((row) => row[key]).filter((v): v is NonNullable<DisputeRow[K]> => !!v))] as string[];
+    const transactionIds = [...new Set([...ids('transactionId'), ...ids('resultTransactionId')])];
+    const copyIds = ids('voucherOwnershipId');
+    const closerIds = ids('closedById');
+    const orders = rows.filter((row) => row.kind === 'NOT_CREDITED' && row.orderReference);
+
+    const lines = transactionIds.length
+      ? await this.db
+          .select({
+            id: loyaltyTransactions.id,
+            pointsAmount: loyaltyTransactions.pointsAmount,
+            status: loyaltyTransactions.status,
+            receiptReference: loyaltyTransactions.receiptReference,
+            createdAt: loyaltyTransactions.createdAt,
+            voucherTitle: vouchers.title,
+          })
+          .from(loyaltyTransactions)
+          .leftJoin(voucherOwnerships, eq(voucherOwnerships.loyaltyTransactionId, loyaltyTransactions.id))
+          .leftJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+          .where(
+            and(
+              eq(loyaltyTransactions.organizationId, organizationId),
+              inArray(loyaltyTransactions.id, transactionIds),
+            ),
+          )
+      : [];
+    const copies = copyIds.length
+      ? await this.db
+          .select({
+            id: voucherOwnerships.id,
+            title: vouchers.title,
+            serialCode: voucherOwnerships.serialCode,
+            status: voucherOwnerships.status,
+            redeemedAt: voucherOwnerships.redeemedAt,
+          })
+          .from(voucherOwnerships)
+          .innerJoin(vouchers, eq(vouchers.id, voucherOwnerships.voucherId))
+          .where(and(eq(vouchers.organizationId, organizationId), inArray(voucherOwnerships.id, copyIds)))
+      : [];
+    const replacements = copyIds.length
+      ? await this.db
+          .select({ id: voucherOwnerships.id, from: voucherOwnerships.reissuedFromOwnershipId })
+          .from(voucherOwnerships)
+          .where(
+            and(
+              inArray(voucherOwnerships.reissuedFromOwnershipId, copyIds),
+              notInArray(voucherOwnerships.status, ['CANCELLED']),
+            ),
+          )
+      : [];
+    const earns = orders.length
+      ? await this.db
+          .select({
+            transactionId: loyaltyTransactions.id,
+            organizationEndUserId: loyaltyTransactions.organizationCustomerId,
+            memberName: organizationCustomers.displayName,
+            status: loyaltyTransactions.status,
+            pointsAmount: loyaltyTransactions.pointsAmount,
+            receiptReference: loyaltyTransactions.receiptReference,
+            createdAt: loyaltyTransactions.createdAt,
+            key: orderKey(loyaltyTransactions.receiptReference).mapWith(String),
+          })
+          .from(loyaltyTransactions)
+          .innerJoin(organizationCustomers, eq(organizationCustomers.id, loyaltyTransactions.organizationCustomerId))
+          .where(
+            and(
+              eq(loyaltyTransactions.organizationId, organizationId),
+              eq(loyaltyTransactions.transactionType, 'EARN'),
+              ne(loyaltyTransactions.status, 'FAILED'),
+              inArray(
+                orderKey(loyaltyTransactions.receiptReference),
+                orders.map((row) => orderKey(row.orderReference!)),
+              ),
+            ),
+          )
+          .orderBy(desc(loyaltyTransactions.createdAt))
+      : [];
+    // The disputes' own keys from the same SQL as the earns', so both sides normalise one way.
+    const keys = orders.length
+      ? await this.db
+          .select({ id: memberDisputes.id, key: orderKey(memberDisputes.orderReference).mapWith(String) })
+          .from(memberDisputes)
+          .where(
+            inArray(
+              memberDisputes.id,
+              orders.map((row) => row.id),
+            ),
+          )
+      : [];
+    const keyOf = new Map(keys.map((row) => [row.id, row.key]));
+    const closers = closerIds.length
+      ? await this.db
+          .select({ id: systemUsers.id, fullName: systemUsers.fullName })
+          .from(systemUsers)
+          .where(inArray(systemUsers.id, closerIds))
+      : [];
+
+    const lineOf = new Map(lines.map((line) => [line.id, line]));
+    const copyOf = new Map(copies.map((copy) => [copy.id, copy]));
+    const replacementOf = new Map(replacements.map((copy) => [copy.from!, copy.id]));
+    const nameOf = new Map(closers.map((user) => [user.id, user.fullName]));
+    const context = new Map<string, DisputeContext>();
+    for (const row of rows) {
+      const line = row.transactionId ? lineOf.get(row.transactionId) : undefined;
+      const copy = row.voucherOwnershipId ? copyOf.get(row.voucherOwnershipId) : undefined;
+      // Several earns may share a key ("HD-1", "hd-1"): the member's own first, else the newest.
+      const matching =
+        row.kind === 'NOT_CREDITED' && row.orderReference ? earns.filter((earn) => earn.key === keyOf.get(row.id)) : [];
+      const earn =
+        matching.find((candidate) => candidate.organizationEndUserId === row.organizationCustomerId) ?? matching[0];
+      context.set(row.id, {
+        transaction: line
+          ? {
+              id: line.id,
+              pointsAmount: Number(line.pointsAmount),
+              status: line.status,
+              receiptReference: line.receiptReference,
+              voucherTitle: line.voucherTitle ?? null,
+              createdAt: line.createdAt,
+            }
+          : null,
+        voucher: copy
+          ? {
+              id: copy.id,
+              title: copy.title,
+              serialCode: copy.serialCode,
+              status: copy.status,
+              redeemedAt: copy.redeemedAt,
+              reissuedOwnershipId: replacementOf.get(copy.id) ?? null,
+            }
+          : null,
+        orderEarn: earn
+          ? {
+              transactionId: earn.transactionId,
+              organizationEndUserId: earn.organizationEndUserId,
+              memberName: earn.memberName,
+              sameMember: earn.organizationEndUserId === row.organizationCustomerId,
+              status: earn.status,
+              pointsAmount: Number(earn.pointsAmount),
+              receiptReference: earn.receiptReference ?? '',
+              createdAt: earn.createdAt,
+            }
+          : null,
+        resultTransactionStatus: row.resultTransactionId ? (lineOf.get(row.resultTransactionId)?.status ?? null) : null,
+        closedByName: row.closedById ? (nameOf.get(row.closedById) ?? null) : null,
+      });
+    }
+    return context;
   }
 }
