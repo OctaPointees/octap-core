@@ -8158,6 +8158,21 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "updated"
     ]
   },
+  "ConsoleOrganizationsController_setupSummary_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/setup`: what the organization has set up so far,\nfor its Owner and Business Developers. Read-only.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConsoleSetupItem"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
   "ConsoleOrganizationsController_signInOrigins_Response": {
     "description": "The web origins whose pages may receive a customer's sign-in for one organization (OCT-394).",
     "type": "object",
@@ -9722,6 +9737,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "items",
       "nextCursor"
     ]
+  },
+  "ConsoleSetupItemKey": {
+    "enum": [
+      "apiKey",
+      "campaign",
+      "membershipLevels",
+      "pointsRules",
+      "signInOrigin",
+      "team",
+      "voucher",
+      "webhook"
+    ],
+    "type": "string"
   },
   "ConsoleTraceController_trace_Query": {
     "type": "object",
@@ -27158,6 +27186,45 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "representativeNationalIdLast4",
       "sentAt",
       "status"
+    ]
+  },
+  "ConsoleSetupItem": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "$ref": "#/components/schemas/ConsoleSetupItemKey"
+      },
+      "done": {
+        "description": "The organization has ever had one: a key or an endpoint still counts once revoked or disabled.\nThe points rules count once the program is live; the team once someone besides the founder is in it.",
+        "type": "boolean"
+      },
+      "included": {
+        "description": "The license in force includes it. Always true without a license: Core limits nothing then.",
+        "type": "boolean"
+      },
+      "upgradeTo": {
+        "description": "When it isn't included: the lowest plan on sale that includes it, for \"Choose a plan\".",
+        "anyOf": [
+          {
+            "enum": [
+              "ENTERPRISE",
+              "GROWTH",
+              "STARTER",
+              "TRIAL"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [
+      "done",
+      "included",
+      "key",
+      "upgradeTo"
     ]
   },
   "IdentityConsent": {

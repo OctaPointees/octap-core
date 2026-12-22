@@ -2,6 +2,7 @@
  * Business onboarding: the console user's phone number, the organization limit, and the eKYC check
  * of the person behind an organization (their CCCD, a liveness check and a face match).
  */
+import type { LicenseTier } from './licensing.js';
 
 /**
  * How many organizations one account may own or have waiting for approval at once, by default. Core's
@@ -705,4 +706,42 @@ export interface AccountNotifications {
   unreadCount: number;
   /** When the account last marked them read (`POST /v1/console/me/notifications/read`), or null. */
   readAt: string | null;
+}
+
+/**
+ * What the console's "Get started" strip lists, in its order: the points rules, an API key, a webhook
+ * endpoint, membership levels, a voucher, a campaign, a second person in the team, a sign-in origin.
+ * Each is optional; none waits for another.
+ */
+export const CONSOLE_SETUP_ITEMS = [
+  'pointsRules',
+  'apiKey',
+  'webhook',
+  'membershipLevels',
+  'voucher',
+  'campaign',
+  'team',
+  'signInOrigin',
+] as const;
+export type ConsoleSetupItemKey = (typeof CONSOLE_SETUP_ITEMS)[number];
+
+export interface ConsoleSetupItem {
+  key: ConsoleSetupItemKey;
+  /**
+   * The organization has ever had one: a key or an endpoint still counts once revoked or disabled.
+   * The points rules count once the program is live; the team once someone besides the founder is in it.
+   */
+  done: boolean;
+  /** The license in force includes it. Always true without a license: Core limits nothing then. */
+  included: boolean;
+  /** When it isn't included: the lowest plan on sale that includes it, for "Choose a plan". */
+  upgradeTo: LicenseTier | null;
+}
+
+/**
+ * `GET /v1/console/organizations/{organizationId}/setup`: what the organization has set up so far,
+ * for its Owner and Business Developers. Read-only.
+ */
+export interface ConsoleSetupSummary {
+  items: ConsoleSetupItem[];
 }
