@@ -1,3 +1,4 @@
+import type { DisputeKind } from './disputes.js';
 import type { GovernanceRequestType } from './governance.js';
 import type { LicenseState, LicenseTier, PaymentTransferStatus } from './licensing.js';
 import type { OrganizationEventData, OrganizationEventType } from './organization-events.js';
@@ -31,6 +32,7 @@ export type OpenItemKind =
   | 'voucherPublishFailed'
   | 'licenseRenewal'
   | 'paymentUnderpaid'
+  | 'memberDispute'
   // Platform
   | 'organizationApplication'
   | 'changeRequest'
@@ -113,8 +115,11 @@ export const NOTIFICATION_RULES: { [T in OrganizationEventType]: NotificationRul
   'membership.settings.changed': null,
   'member.created': null,
   // The Owner or a Business Developer answers it in the console's disputes inbox.
-  'member.dispute.opened': { console: { audience: 'MEMBER', severity: always('ACTION') } },
-  'member.dispute.resolved': null,
+  'member.dispute.opened': {
+    console: { audience: 'MEMBER', severity: always('ACTION') },
+    resolves: ['memberDispute'],
+  },
+  'member.dispute.resolved': { resolves: ['memberDispute'] },
   // The customer sees it at the till or in the claim; a hold that ran out is routine.
   'credits.redemption.failed': null,
   'budget.low': { console: { audience: 'OWNER', severity: always('WARNING') } },
@@ -337,6 +342,19 @@ export type OpenItem =
       orderExpiresAt: string;
     }
   | {
+      /**
+       * A member's dispute nobody answered yet: it stays until it is rejected, marked handled or
+       * fixed, so it can't be ignored by reading the bell. `createdAt` is when it was filed.
+       */
+      kind: 'memberDispute';
+      /** The dispute. */
+      id: string;
+      organizationId: string;
+      createdAt: string;
+      disputeKind: DisputeKind;
+      memberName: string | null;
+    }
+  | {
       kind: 'organizationApplication';
       /** The change request. */
       id: string;
@@ -401,6 +419,7 @@ export interface OpenItemCountsByKind {
   voucherPublishFailed?: number;
   licenseRenewal?: number;
   paymentUnderpaid?: number;
+  memberDispute?: number;
   organizationApplication?: number;
   changeRequest?: number;
   paymentTransfer?: number;

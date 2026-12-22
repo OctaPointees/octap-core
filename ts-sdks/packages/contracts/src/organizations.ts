@@ -53,6 +53,16 @@ export interface PlatformOrganization {
   program: ProgramTerms | null;
   createdAt: string;
   provisioning: OrganizationProvisioningStatus | null;
+  /**
+   * Its members' disputes still open, and when the oldest was filed (null with none), so a System
+   * Admin sees a business that leaves them unanswered. Read-only: OctaP never answers one for it.
+   */
+  openDisputes: PlatformOpenDisputes;
+}
+/** How many of an organization's members' disputes are open, and since when. */
+export interface PlatformOpenDisputes {
+  count: number;
+  oldestOpenedAt: string | null;
 }
 /** `GET /v1/platform/organizations` query. */
 export interface PlatformOrganizationListQuery {

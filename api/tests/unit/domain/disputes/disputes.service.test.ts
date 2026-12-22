@@ -50,6 +50,7 @@ function service(found = dispute(), access: { deny?: boolean } = {}) {
     noteCreditSent: vi.fn(),
     context: vi.fn(async () => new Map()),
     pointsOnTheWay: vi.fn(async () => false),
+    findForMember: vi.fn(async () => found.dispute),
     orderEarn: vi.fn(async (): Promise<{ id: string; receiptReference: string | null } | undefined> => undefined),
   };
   const organizations = {
@@ -59,8 +60,16 @@ function service(found = dispute(), access: { deny?: boolean } = {}) {
   };
   const rewards = { reissueVoucher: vi.fn(async () => ({ voucherOwnershipId: ID })) };
   const earn = { executeEarn: vi.fn(async () => ({ transactionId: ID, status: 'PENDING' })) };
-  const svc = new DisputesService(repo as never, organizations as never, {} as never, rewards as never, earn as never);
-  return { svc, repo, rewards, earn };
+  const trace = { writesOf: vi.fn(async (): Promise<unknown[] | null> => null) };
+  const svc = new DisputesService(
+    repo as never,
+    organizations as never,
+    {} as never,
+    rewards as never,
+    earn as never,
+    trace as never,
+  );
+  return { svc, repo, rewards, earn, trace };
 }
 
 describe('readFiling, the shapes it refuses', () => {
@@ -192,5 +201,43 @@ describe('DisputesService', () => {
     await expect(svc.file('u', 'nope', { kind: 'RETURNED', transactionId: ID })).rejects.toThrow(NotFoundException);
     expect(repo.forMember).not.toHaveBeenCalled();
     expect(repo.file).not.toHaveBeenCalled();
+  });
+
+  it('gives the member the timeline field by field, with the channel and never the call behind it', async () => {
+    const { svc, trace } = service(dispute({ kind: 'RETURNED', transactionId: ID, orderReference: null }));
+    const at = '2026-12-21T10:00:00.000Z';
+    trace.writesOf.mockResolvedValueOnce([
+      {
+        step: 'redeem',
+        timeline: [
+          { kind: 'HELD', at },
+          { kind: 'CANCELLED', at, by: 'CUSTOMER' },
+        ],
+        record: { status: 'CONFIRMED', digest: '0xsecret', confirmedAt: at },
+        request: { requestId: 'r-1', credential: { id: 'k-1', name: 'POS', keyPrefix: 'ok_live' } },
+        requestAbsent: null,
+        actor: null,
+        via: null,
+      },
+      { step: 'use', timeline: [], record: null, request: null, requestAbsent: 'MCP', actor: null, via: {} },
+    ]);
+    const evidence = await svc.evidence('u', ID, ID);
+    expect(trace.writesOf).toHaveBeenCalledWith(ORG, { transactionId: ID });
+    expect(evidence).toEqual({
+      disputeId: ID,
+      steps: [
+        {
+          step: 'redeem',
+          timeline: [
+            { kind: 'HELD', at },
+            { kind: 'CANCELLED', at, by: 'CUSTOMER' },
+          ],
+          channel: 'STORE_SYSTEM',
+          verified: true,
+        },
+        { step: 'use', timeline: [], channel: 'AI_APP', verified: false },
+      ],
+    });
+    await expect(svc.evidence('u', ID, 'nope')).rejects.toThrow(NotFoundException);
   });
 });

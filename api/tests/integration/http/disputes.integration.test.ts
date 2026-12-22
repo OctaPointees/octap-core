@@ -16,7 +16,7 @@ import {
   setOwnership,
 } from '../support/db.js';
 
-const ACTORS = ['owner', 'developer', 'stranger'] as const;
+const ACTORS = ['owner', 'developer', 'stranger', 'admin'] as const;
 type Actor = (typeof ACTORS)[number];
 const DAY = 24 * 60 * 60 * 1000;
 const portalKey = () => Buffer.from(process.env.MEMBER_PORTAL_TOKEN_SIGNING_KEY!, 'base64');
@@ -103,6 +103,10 @@ describe('member disputes', () => {
     const ids = {} as Record<Actor, string>;
     for (const actor of ACTORS)
       ids[actor] = (await ctx.http().post('/v1/console/auth/google').send({ idToken: actor }).expect(201)).body.user.id;
+    await ctx.db
+      .update(schema.systemUsers)
+      .set({ systemRole: 'SYSTEM_ADMIN' })
+      .where(eq(schema.systemUsers.id, ids.admin));
     await ctx.db.insert(schema.organizationMemberships).values([
       { organizationId: orgId, systemUserId: ids.owner, role: 'OWNER' },
       { organizationId: orgId, systemUserId: ids.developer, role: 'BUSINESS_DEVELOPER' },
@@ -389,5 +393,63 @@ describe('member disputes', () => {
     expect((await file(notCredited()).expect(409)).body.code).toBe('DISPUTE_SHOP_NOT_ACTIVE');
     await ctx.http().post('/v1/me/programs/not-a-uuid/disputes').set(portal()).send(notCredited()).expect(404);
     await ctx.http().get('/v1/me/programs/not-a-uuid/disputes').set(portal()).expect(404);
+  });
+
+  it('shows the member the timeline the Owner reads, with only what the member may see', async () => {
+    const line = await spend(120);
+    const filed = (await file({ kind: 'RETURNED', transactionId: line.id }).expect(201)).body;
+    const evidence = (
+      await ctx.http().get(`/v1/me/programs/${member.memberId}/disputes/${filed.id}/evidence`).set(portal()).expect(200)
+    ).body;
+    expect(evidence.disputeId).toBe(filed.id);
+    expect(evidence.steps).toHaveLength(1);
+    const [step] = evidence.steps;
+    expect(step).toMatchObject({ step: 'redeem', verified: false });
+    // Picked field by field: no request, key, person, tool, record or digest.
+    expect(Object.keys(step).sort()).toEqual(['channel', 'step', 'timeline', 'verified']);
+    for (const moment of step.timeline)
+      expect(Object.keys(moment).every((key) => ['kind', 'at', 'by'].includes(key))).toBe(true);
+    // Never another member's dispute, and nothing for an id that isn't one.
+    await ctx
+      .http()
+      .get(`/v1/me/programs/${member.memberId}/disputes/${filed.id}/evidence`)
+      .set(portal(other))
+      .expect(404);
+    await ctx.http().get(`/v1/me/programs/${member.memberId}/disputes/not-a-uuid/evidence`).set(portal()).expect(404);
+    // A purchase that earned nothing has nothing to follow yet.
+    const order = (await file(notCredited('HD-EV')).expect(201)).body;
+    expect(
+      (
+        await ctx
+          .http()
+          .get(`/v1/me/programs/${member.memberId}/disputes/${order.id}/evidence`)
+          .set(portal())
+          .expect(200)
+      ).body.steps,
+    ).toEqual([]);
+  });
+
+  it('keeps an open dispute in the team’s notifications until it is answered, and counts it for a System Admin', async () => {
+    const filed = (await file(notCredited('HD-N1')).expect(201)).body;
+    const openItems = async (actor: Actor) =>
+      (
+        await ctx
+          .http()
+          .get(`/v1/console/organizations/${orgId}/notifications/open-items`)
+          .set({ Authorization: `Bearer ${actor}` })
+          .expect(200)
+      ).body.items as Array<{ kind: string; id: string }>;
+    for (const actor of ['owner', 'developer'] as const)
+      expect(await openItems(actor)).toContainEqual(
+        expect.objectContaining({ kind: 'memberDispute', id: filed.id, disputeKind: 'NOT_CREDITED' }),
+      );
+    const platform = async () =>
+      (await ctx.http().get(`/v1/platform/organizations/${orgId}`).set({ Authorization: 'Bearer admin' }).expect(200))
+        .body.openDisputes;
+    expect(await platform()).toMatchObject({ count: 1, oldestOpenedAt: filed.createdAt });
+
+    await console_(`/${filed.id}/reject`, 'developer').post({ reasonCode: 'ORDER_NOT_FOUND' }).expect(200);
+    expect((await openItems('owner')).some((item) => item.kind === 'memberDispute')).toBe(false);
+    expect(await platform()).toEqual({ count: 0, oldestOpenedAt: null });
   });
 });

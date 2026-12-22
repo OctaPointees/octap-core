@@ -16,8 +16,11 @@ import {
   type ConsoleDisputesResponse,
   type DisputeKind,
   type DisputeStatus,
+  type MemberDisputeChannel,
+  type MemberDisputeEvidence,
   type MemberPortalDispute,
   type MemberPortalDisputesResponse,
+  type TraceWrite,
 } from '@octap/contracts';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
 import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
@@ -31,6 +34,7 @@ import {
   type DisputeRow,
 } from '#infra/db/repositories/disputes.repository.js';
 import { EarnService } from '../credits/earn.service.js';
+import { TraceService } from '../developer/trace.service.js';
 import { ORDER_ALREADY_EARNED } from '../credits/order-earn-error.js';
 import { ReversalService } from '../credits/reversal.service.js';
 import { readNote, readReason } from '../reasons/reason-input.js';
@@ -181,6 +185,23 @@ function readIdempotencyKey(input: unknown) {
   return key;
 }
 
+/** Where a write came from, as a member may know it: never which key, which person or which tool. */
+function channelOf(write: TraceWrite): MemberDisputeChannel | null {
+  if (write.request || write.requestAbsent === 'EXPIRED') return 'STORE_SYSTEM';
+  switch (write.requestAbsent) {
+    case 'MCP':
+      return 'AI_APP';
+    case 'CONSOLE':
+      return 'SHOP_TEAM';
+    case 'PORTAL':
+      return 'YOU';
+    case 'WORKER':
+      return 'OCTAP';
+    default:
+      return null;
+  }
+}
+
 /** A membership id from the path: anything but a UUID is no membership of theirs. */
 function requireMembershipId(membershipId: string) {
   if (!UUID.test(membershipId)) throw new NotFoundException('Membership not found');
@@ -200,6 +221,7 @@ export class DisputesService {
     private readonly reversal: ReversalService,
     private readonly rewards: RewardsService,
     private readonly earn: EarnService,
+    private readonly trace: TraceService,
   ) {}
 
   async file(endUserId: string, membershipId: string, input: unknown): Promise<MemberPortalDispute> {
@@ -218,6 +240,38 @@ export class DisputesService {
     const rows = await this.repo.forMember(endUserId, membershipId);
     if (!rows) throw new NotFoundException('Membership not found');
     return { disputes: rows.map(toMember) };
+  }
+
+  /**
+   * The timeline of what the member's dispute is about, the one the Owner reads in Trace: the line,
+   * the voucher copy, or the earn sent for the order. Fields are picked one by one: no request,
+   * key, person, tool, digest or waiting reason reaches the member.
+   */
+  async evidence(endUserId: string, membershipId: string, disputeId: string): Promise<MemberDisputeEvidence> {
+    requireMembershipId(membershipId);
+    if (!UUID.test(disputeId)) throw new NotFoundException('Dispute not found');
+    const dispute = await this.repo.findForMember(endUserId, membershipId, disputeId);
+    if (!dispute) throw new NotFoundException('Dispute not found');
+    const transactionId = dispute.transactionId ?? dispute.resultTransactionId;
+    const subject = dispute.voucherOwnershipId
+      ? { voucherOwnershipId: dispute.voucherOwnershipId }
+      : transactionId
+        ? { transactionId }
+        : null;
+    const writes = subject ? await this.trace.writesOf(dispute.organizationId, subject) : null;
+    return {
+      disputeId: dispute.id,
+      steps: (writes ?? []).map((write) => ({
+        step: write.step,
+        timeline: write.timeline.map((moment) => ({
+          kind: moment.kind,
+          at: moment.at,
+          ...(moment.by ? { by: moment.by } : {}),
+        })),
+        channel: channelOf(write),
+        verified: write.record?.status === 'CONFIRMED',
+      })),
+    };
   }
 
   /** An Owner's or Business Developer's step on the organization, mapping a refused access to 403. */

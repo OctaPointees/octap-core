@@ -2,6 +2,15 @@
 
 ## 0.11.1
 
+**Disputes: one record for both sides, and nobody stalls unseen.** `MemberDisputeEvidence`
+(`GET /v1/me/programs/{membershipId}/disputes/{disputeId}/evidence`): the member reads the timeline the
+Owner reads in Trace for what the dispute is about, each step with its `MemberDisputeChannel` (the
+store's systems, an AI app, the store's team, the member, OctaP) and whether it is Verified, never a key,
+person, tool or digest. The `memberDispute` open item (`OpenItem`, `OpenItemCountsByKind`) keeps each open
+dispute in the Owner's and Business Developers' notifications until it is answered; `member.dispute.opened`
+and `member.dispute.resolved` resolve it. `PlatformOrganization.openDisputes` (`PlatformOpenDisputes`):
+how many are open and since when, for a System Admin, read-only. Additive.
+
 **Members' disputes, checked before they are answered.** `ConsoleDispute` gains what OctaP holds about
 what was disputed: `transaction` (`ConsoleDisputeTransaction`: the spend or claim, its points, status
 and voucher), `voucher` (`ConsoleDisputeVoucher`: the used copy, its status and the copy that replaced

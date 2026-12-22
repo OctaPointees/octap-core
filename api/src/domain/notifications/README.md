@@ -22,6 +22,7 @@ invitations), so a notification email would be one more kind of queued email.
   | `voucherApproval` | Owner | the approval request is PENDING | approve, reject, withdraw |
   | `campaignApproval` | Owner | a campaign a Business Developer drafted is a DRAFT and its window has not passed | activating it (its approval), archiving it, its window passing |
   | `voucherPublishFailed` | Owner, Business Developer | the voucher's publish FAILED and it is not archived or expired | activating it again, archiving |
+  | `memberDispute` | Owner, Business Developer | a member's dispute is OPEN | rejecting it, marking it handled, a fix (from the dispute or elsewhere) |
   | `licenseRenewal` | Owner | the license in force is in grace or expired, and the organization isn't closing | a renewal or an upgrade |
   | `paymentUnderpaid` | Owner | short transfers paid part of an order still open | paying the rest, the order expiring or being canceled |
   | `organizationApplication` | System Admin | a `CREATE_ORGANIZATION` request is PENDING | approve, reject |

@@ -24,6 +24,8 @@ import { organizationEvents } from '../schema/events.schema.js';
 import { notificationReadMarks } from '../schema/notifications.schema.js';
 import { organizationChangeRequests, organizationMemberships } from '../schema/auth.schema.js';
 import { campaigns } from '../schema/campaigns.schema.js';
+import { memberDisputes } from '../schema/disputes.schema.js';
+import { organizationCustomers } from '../schema/members.schema.js';
 import { organizations } from '../schema/organizations.schema.js';
 import { licenseOrders, paymentTransfers } from '../schema/licensing.schema.js';
 import { voucherApprovalRequests, vouchers } from '../schema/rewards.schema.js';
@@ -340,6 +342,29 @@ export class NotificationsRepository {
       createdAt: row.createdAt.toISOString(),
       startsAt: row.startsAt.toISOString(),
       endsAt: row.endsAt.toISOString(),
+    }));
+  }
+
+  /** Members' disputes still open, for the Owner and Business Developers: answered, they leave. */
+  async openDisputes(tx: DrizzleDb, organizationId: string): Promise<OpenItem[]> {
+    // On the access-checked transaction, as the disputes inbox reads them (the member's name is the
+    // console's to read; the tenant's own policy does not cover it).
+    const rows = await tx
+      .select({
+        id: memberDisputes.id,
+        createdAt: memberDisputes.createdAt,
+        disputeKind: memberDisputes.kind,
+        memberName: organizationCustomers.displayName,
+      })
+      .from(memberDisputes)
+      .innerJoin(organizationCustomers, eq(organizationCustomers.id, memberDisputes.organizationCustomerId))
+      .where(and(eq(memberDisputes.organizationId, organizationId), eq(memberDisputes.status, 'OPEN')))
+      .orderBy(asc(memberDisputes.createdAt));
+    return rows.map((row) => ({
+      kind: 'memberDispute' as const,
+      organizationId,
+      ...row,
+      createdAt: row.createdAt.toISOString(),
     }));
   }
 

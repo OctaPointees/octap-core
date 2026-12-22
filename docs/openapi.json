@@ -669,6 +669,60 @@
         }
       }
     },
+    "/v1/me/programs/{membershipId}/disputes/{disputeId}/evidence": {
+      "get": {
+        "operationId": "MemberPortalController_disputeEvidence",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "disputeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberPortalController_disputeEvidence_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Member Portal"
+        ],
+        "security": [],
+        "x-octap-auth": {
+          "kind": "public",
+          "rateLimited": true
+        },
+        "description": "**Auth:** none (public), rate limited per client IP."
+      }
+    },
     "/v1/me/programs/{membershipId}/marketing": {
       "put": {
         "operationId": "MemberPortalController_setMarketing",
@@ -32450,14 +32504,6 @@
           "title": {
             "type": "string"
           },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "DRAFT",
-              "PAUSED"
-            ],
-            "type": "string"
-          },
           "description": {
             "type": "string"
           },
@@ -32518,6 +32564,14 @@
               "null",
               "number"
             ]
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "DRAFT",
+              "PAUSED"
+            ],
+            "type": "string"
           },
           "expectedUpdatedAt": {
             "type": "string"
@@ -35677,6 +35731,25 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "MemberPortalController_disputeEvidence_Response": {
+        "description": "`GET /v1/me/programs/{membershipId}/disputes/{disputeId}/evidence`: the same timeline the store's\nOwner reads in Trace for what the dispute is about (the spend or claim, the voucher copy, or the\nearn sent for the order), so both sides look at one record. Empty `steps` when there is nothing to\nfollow yet (a purchase that earned nothing, before any earn).",
+        "type": "object",
+        "properties": {
+          "disputeId": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberDisputeEvidenceStep"
+            }
+          }
+        },
+        "required": [
+          "disputeId",
+          "steps"
         ]
       },
       "MemberPortalController_fileDispute_Body": {
@@ -40684,6 +40757,24 @@
               "updatedAt"
             ]
           },
+          "openDisputes": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "number"
+              },
+              "oldestOpenedAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "count",
+              "oldestOpenedAt"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -40826,6 +40917,7 @@
           "logoUrl",
           "name",
           "nationalIdLast4",
+          "openDisputes",
           "organizationType",
           "program",
           "programControlId",
@@ -40911,6 +41003,24 @@
                     {
                       "type": "null"
                     }
+                  ]
+                },
+                "openDisputes": {
+                  "type": "object",
+                  "properties": {
+                    "count": {
+                      "type": "number"
+                    },
+                    "oldestOpenedAt": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "oldestOpenedAt"
                   ]
                 },
                 "id": {
@@ -41002,6 +41112,7 @@
                 "legalName",
                 "logoUrl",
                 "name",
+                "openDisputes",
                 "organizationType",
                 "program",
                 "programControlId",
@@ -42957,14 +43068,6 @@
           "title": {
             "type": "string"
           },
-          "status": {
-            "enum": [
-              "ACTIVE",
-              "DRAFT",
-              "PAUSED"
-            ],
-            "type": "string"
-          },
           "description": {
             "type": "string"
           },
@@ -43025,6 +43128,14 @@
               "null",
               "number"
             ]
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "DRAFT",
+              "PAUSED"
+            ],
+            "type": "string"
           }
         }
       },
@@ -45090,12 +45201,6 @@
               }
             ]
           },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/DisputeKind"
-          },
           "status": {
             "$ref": "#/components/schemas/DisputeStatus"
           },
@@ -45105,13 +45210,19 @@
               "string"
             ]
           },
-          "voucherOwnershipId": {
+          "orderReference": {
             "type": [
               "null",
               "string"
             ]
           },
-          "orderReference": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DisputeKind"
+          },
+          "voucherOwnershipId": {
             "type": [
               "null",
               "string"
@@ -45316,6 +45427,50 @@
           "serialCode",
           "status",
           "title"
+        ]
+      },
+      "MemberDisputeEvidenceStep": {
+        "description": "One step of the disputed line, as the store's Trace shows it, with only what the member may see.",
+        "type": "object",
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/TraceStep"
+          },
+          "timeline": {
+            "description": "Held, asked, signed or sent, then confirmed, released, cancelled or failed, oldest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceMoment"
+            }
+          },
+          "channel": {
+            "description": "Null when nothing recorded where it came from.",
+            "anyOf": [
+              {
+                "enum": [
+                  "AI_APP",
+                  "OCTAP",
+                  "SHOP_TEAM",
+                  "STORE_SYSTEM",
+                  "YOU"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verified": {
+            "description": "Verified: the step is confirmed in OctaP's tamper-evident record.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel",
+          "step",
+          "timeline",
+          "verified"
         ]
       },
       "MemberPortalDispute": {
@@ -45601,12 +45756,6 @@
           "manifest": {
             "$ref": "#/components/schemas/EvidenceManifestV3"
           },
-          "vouchers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/EvidenceVoucherFact"
-            }
-          },
           "ledger": {
             "type": "array",
             "items": {
@@ -45617,6 +45766,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EvidenceAuditFact"
+            }
+          },
+          "vouchers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EvidenceVoucherFact"
             }
           },
           "manifestHash": {
@@ -45850,9 +46005,6 @@
           "organizationId": {
             "type": "string"
           },
-          "vouchers": {
-            "$ref": "#/components/schemas/EvidenceSection"
-          },
           "periodStart": {
             "type": "string"
           },
@@ -45871,6 +46023,9 @@
               "null",
               "string"
             ]
+          },
+          "vouchers": {
+            "$ref": "#/components/schemas/EvidenceSection"
           }
         },
         "required": [
@@ -46478,10 +46633,27 @@
           "name": {
             "type": "string"
           },
-          "status": {
+          "organizationId": {
             "type": "string"
           },
-          "organizationId": {
+          "vouchers": {
+            "type": "object",
+            "properties": {
+              "live": {
+                "description": "Vouchers customers can claim now.",
+                "type": "number"
+              },
+              "heldUnused": {
+                "description": "Vouchers customers hold and haven't used.",
+                "type": "number"
+              }
+            },
+            "required": [
+              "heldUnused",
+              "live"
+            ]
+          },
+          "status": {
             "type": "string"
           },
           "customers": {
@@ -46516,23 +46688,6 @@
             "required": [
               "held",
               "valueVnd"
-            ]
-          },
-          "vouchers": {
-            "type": "object",
-            "properties": {
-              "live": {
-                "description": "Vouchers customers can claim now.",
-                "type": "number"
-              },
-              "heldUnused": {
-                "description": "Vouchers customers hold and haven't used.",
-                "type": "number"
-              }
-            },
-            "required": [
-              "heldUnused",
-              "live"
             ]
           },
           "campaigns": {
@@ -48384,12 +48539,12 @@
               "label"
             ]
           },
-          "id": {
-            "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
-            "type": "string"
-          },
           "expiresAt": {
             "description": "ISO 8601. The host has to sign in again after this.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
             "type": "string"
           },
           "clientName": {
@@ -49804,6 +49959,43 @@
             "type": "object",
             "properties": {
               "kind": {
+                "description": "A member's dispute nobody answered yet: it stays until it is rejected, marked handled or\nfixed, so it can't be ignored by reading the bell. `createdAt` is when it was filed.",
+                "type": "string",
+                "const": "memberDispute"
+              },
+              "id": {
+                "description": "The dispute.",
+                "type": "string"
+              },
+              "organizationId": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "disputeKind": {
+                "$ref": "#/components/schemas/DisputeKind"
+              },
+              "memberName": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "createdAt",
+              "disputeKind",
+              "id",
+              "kind",
+              "memberName",
+              "organizationId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
                 "type": "string",
                 "const": "organizationApplication"
               },
@@ -50021,6 +50213,9 @@
             "type": "number"
           },
           "paymentUnderpaid": {
+            "type": "number"
+          },
+          "memberDispute": {
             "type": "number"
           },
           "organizationApplication": {

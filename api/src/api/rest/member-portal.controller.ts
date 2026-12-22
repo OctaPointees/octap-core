@@ -17,6 +17,7 @@ import {
 import type {
   MemberPortalDispute,
   MemberPortalDisputesResponse,
+  MemberDisputeEvidence,
   MemberPortalActivityResponse,
   MemberPortalMarketing,
   MemberPortalPhoneSharing,
@@ -125,6 +126,21 @@ export class MemberPortalController {
     @Param('membershipId') membershipId: string,
   ): Promise<MemberPortalDisputesResponse> {
     return this.disputes.forMember(req.memberPortal!.endUserId, membershipId);
+  }
+
+  /**
+   * The timeline of what one of the customer's disputes is about (the spend or claim, the voucher,
+   * or the earn sent for the order), as the shop's Owner reads it in Trace: when it was held, asked,
+   * signed and confirmed, where it came from, and whether it is Verified.
+   */
+  @Get('programs/:membershipId/disputes/:disputeId/evidence')
+  @Header('Cache-Control', 'no-store')
+  disputeEvidence(
+    @Req() req: MemberPortalRequest,
+    @Param('membershipId') membershipId: string,
+    @Param('disputeId') disputeId: string,
+  ): Promise<MemberDisputeEvidence> {
+    return this.disputes.evidence(req.memberPortal!.endUserId, membershipId, disputeId);
   }
 
   /**
