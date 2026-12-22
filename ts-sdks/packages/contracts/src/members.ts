@@ -68,3 +68,35 @@ export interface MemberDirectoryPage {
 export interface MemberDetail extends MemberProfile {
   balance: CreditBalanceSnapshot;
 }
+
+/**
+ * `GET /v1/platform/people?q=`: a System Admin finds one person across OctaP by their exact email or
+ * phone number, and sees which organizations they are a member of. Exact matches only, never a
+ * partial search. Each organization in the answer records the lookup in its audit log
+ * (`platform.members.read`, view `lookup`). A lookup with no membership in the answer has no
+ * organization to record it in: only Core's own log keeps it (the admin and how many it found, never
+ * what was searched).
+ */
+export interface PlatformPersonLookup {
+  people: PlatformPerson[];
+}
+export interface PlatformPerson {
+  /** The OctaP customer account, the same across organizations. */
+  customerId: string;
+  email: string | null;
+  status: string;
+  createdAt: string;
+  /** Every organization they are a member of, newest first. */
+  memberships: PlatformPersonMembership[];
+}
+export interface PlatformPersonMembership {
+  organizationId: string;
+  organizationName: string;
+  organizationStatus: string;
+  /** The member's id in that organization: open it with `GET /v1/platform/organizations/:id/members/:memberId`. */
+  memberId: string;
+  /** The name they gave that organization. */
+  displayName: string | null;
+  status: string;
+  joinedAt: string;
+}

@@ -10,6 +10,10 @@ at most `CAMPAIGN_METADATA_MAX_VALUE_LENGTH` (500) characters. OctaP never reads
 campaign is boosted whatever it says. It never goes on-chain and members never see it. An approved
 campaign's metadata is the Owner's to change, in the console only, like its name.
 
+**Find one person across OctaP (#306).** `PlatformPersonLookup`, `PlatformPerson`,
+`PlatformPersonMembership`: `GET /v1/platform/people?q=` gives a System Admin the people with an exact
+email or phone number, each with every organization they are a member of. Additive.
+
 ## 0.10.1
 
 `EMAIL_CODE_WINDOW_MS` is 30 minutes (was 10): one email code covers the user's changes in that

@@ -1,5 +1,6 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { MemberDirectoryQuery, MemberProfile, MemberProfilePatch } from '@octap/contracts';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { MemberDirectoryQuery, MemberProfile, MemberProfilePatch, PlatformPersonLookup } from '@octap/contracts';
+import { customerPhoneNumber } from '#domain/identity/customer-phone.js';
 import { MembersRepository } from '#infra/db/repositories/members.repository.js';
 import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-organizations.repository.js';
 import { CreditsService } from '../credits/credits.service.js';
@@ -8,6 +9,7 @@ import { RewardsService } from '../rewards/rewards.service.js';
 import { UUID_PATTERN as uuid } from '#infra/db/repositories/console-access.js';
 @Injectable()
 export class MembersService {
+  private readonly logger = new Logger(MembersService.name);
   constructor(
     private readonly members: MembersRepository,
     private readonly credits: CreditsService,
@@ -49,6 +51,28 @@ export class MembersService {
         this.credits.listTransactions(orgId, memberId, query),
       ),
     );
+  }
+  /**
+   * Platform: find one person across OctaP by their exact email or phone number (`0912…` or `+84…`),
+   * with every organization they are a member of. Never a partial search.
+   */
+  async platformPeople(userId: string, q: unknown): Promise<PlatformPersonLookup> {
+    const text = typeof q === 'string' ? q.trim() : '';
+    if (!text || text.length > 254) throw new BadRequestException('Enter an email address or a phone number');
+    const match = text.includes('@') ? { email: text.toLowerCase() } : { phoneNumber: customerPhoneNumber(text) };
+    const people = await this.platform(() => this.members.platformPeople(userId, match));
+    // A lookup that finds no membership has no organization's audit log to go in: Core's log keeps
+    // who looked and how many it found, never what was searched.
+    this.logger.log(
+      {
+        adminId: userId,
+        by: 'email' in match ? 'email' : 'phone',
+        people: people.length,
+        memberships: people.reduce((sum, person) => sum + person.memberships.length, 0),
+      },
+      'platform person lookup',
+    );
+    return { people };
   }
   private async platform<T>(action: () => Promise<T>) {
     try {

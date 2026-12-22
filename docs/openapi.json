@@ -13575,6 +13575,54 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
+    "/v1/platform/people": {
+      "get": {
+        "operationId": "PlatformPeopleController_findPeople",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformPeopleController_findPeople_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform People"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
     "/v1/platform/organizations/{organizationId}/api-credentials": {
       "get": {
         "operationId": "PlatformApiCredentialsController_list",
@@ -23031,6 +23079,9 @@
     },
     {
       "name": "Platform Payment Transfers"
+    },
+    {
+      "name": "Platform People"
     },
     {
       "name": "Platform Test Messages"
@@ -41636,6 +41687,30 @@
           "transferType"
         ]
       },
+      "PlatformPeopleController_findPeople_Query": {
+        "type": "object",
+        "properties": {
+          "q": {}
+        },
+        "required": [
+          "q"
+        ]
+      },
+      "PlatformPeopleController_findPeople_Response": {
+        "description": "`GET /v1/platform/people?q=`: a System Admin finds one person across OctaP by their exact email or\nphone number, and sees which organizations they are a member of. Exact matches only, never a\npartial search. Each organization in the answer records the lookup in its audit log\n(`platform.members.read`, view `lookup`). A lookup with no membership in the answer has no\norganization to record it in: only Core's own log keeps it (the admin and how many it found, never\nwhat was searched).",
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformPerson"
+            }
+          }
+        },
+        "required": [
+          "people"
+        ]
+      },
       "PlatformTestMessagesController_list_Query": {
         "type": "object",
         "properties": {
@@ -48930,6 +49005,81 @@
           "occupation",
           "phoneNumber",
           "phoneVerifiedAt",
+          "status"
+        ]
+      },
+      "PlatformPerson": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "description": "The OctaP customer account, the same across organizations.",
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "memberships": {
+            "description": "Every organization they are a member of, newest first.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformPersonMembership"
+            }
+          }
+        },
+        "required": [
+          "createdAt",
+          "customerId",
+          "email",
+          "memberships",
+          "status"
+        ]
+      },
+      "PlatformPersonMembership": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "organizationStatus": {
+            "type": "string"
+          },
+          "memberId": {
+            "description": "The member's id in that organization: open it with `GET /v1/platform/organizations/:id/members/:memberId`.",
+            "type": "string"
+          },
+          "displayName": {
+            "description": "The name they gave that organization.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "joinedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "displayName",
+          "joinedAt",
+          "memberId",
+          "organizationId",
+          "organizationName",
+          "organizationStatus",
           "status"
         ]
       },

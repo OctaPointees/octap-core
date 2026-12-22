@@ -58,7 +58,8 @@ Three audit layers: the audit log (OCT-333, below), ledger verification (OCT-328
   - `platform.verification.read`: a System Admin opened the organization's identity check (every
     attempt, the card's name, the decisions), whatever its state
   - `platform.members.read`: a System Admin read the organization's members (`changes.view`: `list`
-    with its filters, `detail` or `transactions` of one `memberId`), whatever its status
+    with its filters, `detail` or `transactions` of one `memberId`, or `lookup` with the `memberIds`
+    a search across OctaP found here, never what was searched), whatever its status
 
   A change that changes nothing (disabling a disabled endpoint, suspending a suspended member)
   writes no row. Decisions made before OCT-352 are only in `organization_change_requests`.

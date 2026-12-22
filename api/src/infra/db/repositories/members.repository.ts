@@ -1,17 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, ilike, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, ne, or, sql } from 'drizzle-orm';
 import type {
   MemberDirectoryQuery,
   MemberProfile,
   MemberProfilePatch,
   MembershipLevelSource,
   MembershipMode,
+  PlatformPerson,
 } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 
 type Tx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 import { ConsoleNotFoundError, ConsoleOrganizationsRepository } from './console-organizations.repository.js';
 import { customers, organizationCustomers } from '../schema/members.schema.js';
+import { organizations } from '../schema/organizations.schema.js';
 import { membershipCustomerLevels, membershipLevels, membershipSettings } from '../schema/membership.schema.js';
 import { levelColumns, levelJoins, toCustomerLevel } from './membership.repository.js';
 import { recordAudit, recordPlatformRead } from './audit.repository.js';
@@ -142,6 +144,84 @@ export class MembersRepository {
         ...(view === 'transactions' ? { filters } : {}),
       });
       return result;
+    });
+  }
+  /**
+   * Platform: the people with this exact email (their OctaP account) or this exact phone number (one
+   * they gave a business), each with every organization they are a member of. Each organization in
+   * the answer records the lookup in its audit log, never the email or number itself.
+   */
+  platformPeople(userId: string, match: { email?: string; phoneNumber?: string }): Promise<PlatformPerson[]> {
+    return this.access.withPlatformAdmin(userId, null, async (tx) => {
+      const byEmail = match.email
+        ? await tx
+            .select({ id: customers.id })
+            .from(customers)
+            .where(sql`lower(${customers.email}) = ${match.email}`)
+        : [];
+      const byPhone = match.phoneNumber
+        ? await tx
+            .selectDistinct({ id: organizationCustomers.customerId })
+            .from(organizationCustomers)
+            .where(eq(organizationCustomers.phoneNumber, match.phoneNumber))
+        : [];
+      const ids = [...new Set([...byEmail, ...byPhone].map((row) => row.id))];
+      if (!ids.length) return [];
+      const rows = await tx
+        .select({
+          customerId: customers.id,
+          email: customers.email,
+          customerStatus: customers.status,
+          createdAt: customers.createdAt,
+          organizationId: organizations.id,
+          organizationName: organizations.name,
+          organizationStatus: organizations.status,
+          memberId: organizationCustomers.id,
+          displayName: organizationCustomers.displayName,
+          status: organizationCustomers.status,
+          joinedAt: organizationCustomers.joinedAt,
+        })
+        .from(customers)
+        .leftJoin(organizationCustomers, eq(organizationCustomers.customerId, customers.id))
+        .leftJoin(organizations, eq(organizations.id, organizationCustomers.organizationId))
+        .where(inArray(customers.id, ids))
+        .orderBy(asc(customers.createdAt), desc(organizationCustomers.joinedAt));
+      const people = new Map<string, PlatformPerson>();
+      for (const row of rows) {
+        const person =
+          people.get(row.customerId) ??
+          people
+            .set(row.customerId, {
+              customerId: row.customerId,
+              email: row.email,
+              status: row.customerStatus,
+              createdAt: row.createdAt.toISOString(),
+              memberships: [],
+            })
+            .get(row.customerId)!;
+        if (row.memberId && row.organizationId)
+          person.memberships.push({
+            organizationId: row.organizationId,
+            organizationName: row.organizationName!,
+            organizationStatus: row.organizationStatus!,
+            memberId: row.memberId,
+            displayName: row.displayName,
+            status: row.status!,
+            joinedAt: row.joinedAt!.toISOString(),
+          });
+      }
+      const found = [...people.values()];
+      // Every organization that learns OctaP looked: which of its members, never what was searched.
+      const seen = new Map<string, string[]>();
+      for (const person of found)
+        for (const membership of person.memberships)
+          seen.set(membership.organizationId, [...(seen.get(membership.organizationId) ?? []), membership.memberId]);
+      for (const [organizationId, memberIds] of seen)
+        await recordPlatformRead(tx as unknown as DrizzleDb, organizationId, 'platform.members.read', {
+          view: 'lookup',
+          memberIds,
+        });
+      return found;
     });
   }
   private async page(tx: Tx, organizationId: string, query: MemberDirectoryQuery) {
