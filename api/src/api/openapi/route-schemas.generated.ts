@@ -18553,7 +18553,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "transferType"
     ]
   },
-  "PlatformPeopleController_find_Query": {
+  "PlatformPeopleController_findPeople_Query": {
     "type": "object",
     "properties": {
       "q": {}
@@ -18562,7 +18562,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "q"
     ]
   },
-  "PlatformPeopleController_find_Response": {
+  "PlatformPeopleController_findPeople_Response": {
     "description": "`GET /v1/platform/people?q=`: a System Admin finds one person across OctaP by their exact email or\nphone number, and sees which organizations they are a member of. Exact matches only, never a\npartial search. Each organization in the answer records the lookup in its audit log\n(`platform.members.read`, view `lookup`).",
     "type": "object",
     "properties": {

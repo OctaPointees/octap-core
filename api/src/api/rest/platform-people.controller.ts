@@ -19,7 +19,7 @@ export class PlatformPeopleController {
   /** The people with this exact email or phone number, each with the organizations they belong to. */
   @Get()
   @Header('Cache-Control', 'no-store')
-  find(@Req() req: ConsoleRequest, @Query('q') q: unknown): Promise<PlatformPersonLookup> {
+  findPeople(@Req() req: ConsoleRequest, @Query('q') q: unknown): Promise<PlatformPersonLookup> {
     return this.members.platformPeople(req.consoleIdentity.user.id, q);
   }
 }
