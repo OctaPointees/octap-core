@@ -202,11 +202,11 @@ export class MembersRepository {
         if (row.memberId && row.organizationId)
           person.memberships.push({
             organizationId: row.organizationId,
-            organizationName: row.organizationName ?? '',
-            organizationStatus: row.organizationStatus ?? '',
+            organizationName: row.organizationName!,
+            organizationStatus: row.organizationStatus!,
             memberId: row.memberId,
             displayName: row.displayName,
-            status: row.status ?? '',
+            status: row.status!,
             joinedAt: row.joinedAt!.toISOString(),
           });
       }

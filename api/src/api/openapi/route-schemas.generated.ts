@@ -18563,7 +18563,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "PlatformPeopleController_findPeople_Response": {
-    "description": "`GET /v1/platform/people?q=`: a System Admin finds one person across OctaP by their exact email or\nphone number, and sees which organizations they are a member of. Exact matches only, never a\npartial search. Each organization in the answer records the lookup in its audit log\n(`platform.members.read`, view `lookup`).",
+    "description": "`GET /v1/platform/people?q=`: a System Admin finds one person across OctaP by their exact email or\nphone number, and sees which organizations they are a member of. Exact matches only, never a\npartial search. Each organization in the answer records the lookup in its audit log\n(`platform.members.read`, view `lookup`). A lookup with no membership in the answer has no\norganization to record it in: only Core's own log keeps it (the admin and how many it found, never\nwhat was searched).",
     "type": "object",
     "properties": {
       "people": {
