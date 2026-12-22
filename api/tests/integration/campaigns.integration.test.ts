@@ -165,6 +165,7 @@ describe('campaigns', () => {
         endsAt: draft.endsAt,
         multiplierBps: 20_000,
         autoApply: false,
+        metadata: {},
       });
     });
 
@@ -515,6 +516,23 @@ describe('campaigns', () => {
       expect((await ctx.http().get(`/v1/campaigns/${weekend}`).set(key).expect(200)).body.name).toBe('Weekend 2x');
       await ctx.http().get(`/v1/campaigns/${theirs}`).set(key).expect(404);
 
+      // The store's own labels come back to its till, for it to pick the campaign an order gets.
+      const tagged = (
+        await create({
+          name: 'Gold weekend',
+          startsAt: at(0),
+          endsAt: at(48),
+          multiplierBps: 20_000,
+          metadata: { segment: 'gold', min_order: '200000' },
+        }).expect(201)
+      ).body;
+      expect(tagged.metadata).toEqual({ segment: 'gold', min_order: '200000' });
+      expect((await ctx.http().get(`/v1/campaigns/${tagged.id}`).set(key).expect(200)).body.metadata).toEqual({
+        segment: 'gold',
+        min_order: '200000',
+      });
+      expect((await ctx.http().get(`/v1/campaigns/${weekend}`).set(key).expect(200)).body.metadata).toEqual({});
+
       // A sandbox key reads the same campaigns, to test the till's picker.
       const sandbox = {
         Authorization: `Bearer ${(await seedCredential(ctx.db, orgId, { environment: 'SANDBOX' })).rawKey}`,
@@ -672,6 +690,8 @@ describe('campaigns', () => {
         [{ multiplierBps: 10_000 }, /above 10000/],
         [{ autoApply: 'yes' }, /autoApply must be true or false/],
         [{ autoApply: true }, /Only a campaign with a multiplier/],
+        [{ metadata: { tier: 2 } }, /metadata "tier" must be a string/],
+        [{ metadata: { 'bad key': 'x' } }, /metadata key/],
       ] as const) {
         expect((await edit(draft.id, body, 'developer').expect(400)).body.message).toMatch(message);
       }
@@ -725,6 +745,16 @@ describe('campaigns', () => {
       expect(longer).toMatchObject({ name: 'Long weekend', status: 'ACTIVE', autoApply: true, earnBoostLive: true });
       await act(campaignId, 'pause').expect(201);
       await edit(campaignId, { description: 'Paused for now' }).expect(200);
+      // The store's own labels move too, replaced whole; the same labels in another order change nothing.
+      expect((await edit(campaignId, { metadata: { segment: 'gold', b: '2' } }).expect(200)).body.metadata).toEqual({
+        segment: 'gold',
+        b: '2',
+      });
+      const before = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, campaignId));
+      await edit(campaignId, { metadata: { b: '2', segment: 'gold' } }).expect(200);
+      const after = await ctx.db.select().from(schema.auditLog).where(eq(schema.auditLog.targetId, campaignId));
+      expect(after).toHaveLength(before.length);
+      expect((await edit(campaignId, { metadata: {} }).expect(200)).body.metadata).toEqual({});
       await act(campaignId, 'end').expect(201);
       expect((await edit(campaignId, { name: 'Again' }).expect(409)).body.message).toMatch(/can no longer be changed/);
     });
@@ -737,6 +767,9 @@ describe('campaigns', () => {
       await edit(campaignId, { multiplierBps: 30_000 }).expect(409);
       // A Business Developer gets the route's own refusal.
       expect((await edit(campaignId, { name: 'x' }, 'developer').expect(403)).body.message).toMatch(/Only an Owner/);
+      // The store's own labels too: no code, and the Owner's alone.
+      await edit(campaignId, { metadata: { a: 'b' } }, 'developer').expect(403);
+      expect((await edit(campaignId, { metadata: { a: 'b' } }).expect(200)).body.metadata).toEqual({ a: 'b' });
       expect((await edit(campaignId, { autoApply: true }).expect(200)).body.autoApply).toBe(true);
     });
 

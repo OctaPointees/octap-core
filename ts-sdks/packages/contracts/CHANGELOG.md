@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+New: a campaign's `metadata`, the store's own labels for its own systems (which customers or orders
+it means the campaign for, say). `CampaignDto.metadata` (`{}` when none), and `metadata` on
+`CreateCampaignRequest` and `UpdateCampaignRequest` (an edit replaces it whole). Up to
+`CAMPAIGN_METADATA_MAX_KEYS` (20) keys matching `CAMPAIGN_METADATA_KEY_PATTERN`, each value a string of
+at most `CAMPAIGN_METADATA_MAX_VALUE_LENGTH` (500) characters. OctaP never reads it: an earn naming the
+campaign is boosted whatever it says. It never goes on-chain and members never see it. An approved
+campaign's metadata is the Owner's to change, in the console only, like its name.
+
 ## 0.10.1
 
 `EMAIL_CODE_WINDOW_MS` is 30 minutes (was 10): one email code covers the user's changes in that

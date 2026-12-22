@@ -12,18 +12,18 @@ export type Campaign = typeof campaigns.$inferSelect;
 export type CampaignStatus = Campaign['status'];
 /** The fields an edit may set; which ones a status allows is `EDITABLE`. */
 export type CampaignEdit = Partial<
-  Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps' | 'autoApply'>
+  Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps' | 'autoApply' | 'metadata'>
 >;
 
 /**
  * What can still change, by status. A DRAFT is unapproved, so everything. Once approved (ACTIVE or
  * PAUSED) its start and multiplier are the terms earns were boosted with, sealed in the audit log, so
- * they stay; its name, description, end and auto-apply can still move. ENDED and ARCHIVED are final.
+ * they stay; its name, description, end, auto-apply and metadata can still move. ENDED and ARCHIVED are final.
  */
 const EDITABLE: Partial<Record<CampaignStatus, (keyof CampaignEdit)[]>> = {
-  DRAFT: ['name', 'description', 'startsAt', 'endsAt', 'multiplierBps', 'autoApply'],
-  ACTIVE: ['name', 'description', 'endsAt', 'autoApply'],
-  PAUSED: ['name', 'description', 'endsAt', 'autoApply'],
+  DRAFT: ['name', 'description', 'startsAt', 'endsAt', 'multiplierBps', 'autoApply', 'metadata'],
+  ACTIVE: ['name', 'description', 'endsAt', 'autoApply', 'metadata'],
+  PAUSED: ['name', 'description', 'endsAt', 'autoApply', 'metadata'],
 };
 
 /** The statuses whose edit is the Owner's alone: the approved campaigns. */
@@ -40,6 +40,9 @@ const TRANSITIONS: Record<CampaignTransition, { from: CampaignStatus[]; to: Camp
   end: { from: ['ACTIVE', 'PAUSED'], to: 'ENDED', audit: 'campaign.ended' },
   archive: { from: ['DRAFT', 'ACTIVE', 'PAUSED', 'ENDED'], to: 'ARCHIVED', audit: 'campaign.archived' },
 };
+
+const sortedJson = (value: object) =>
+  JSON.stringify(Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))));
 
 /** Campaigns one close pass ends in a transaction. */
 export const CAMPAIGN_CLOSE_BATCH_SIZE = 500;
@@ -101,7 +104,10 @@ export class CampaignsRepository {
 
   async create(
     organizationId: string,
-    values: Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'> & { autoApply?: boolean },
+    values: Pick<Campaign, 'name' | 'description' | 'startsAt' | 'endsAt' | 'multiplierBps'> & {
+      autoApply?: boolean;
+      metadata?: Record<string, string>;
+    },
     createdByUserId: string,
     db: DrizzleDb = this.db,
   ): Promise<Campaign> {
@@ -125,6 +131,7 @@ export class CampaignsRepository {
           endsAt: campaign.endsAt.toISOString(),
           multiplierBps: campaign.multiplierBps,
           autoApply: campaign.autoApply,
+          metadata: campaign.metadata,
         },
       });
       return campaign;
@@ -243,8 +250,13 @@ export class CampaignsRepository {
         throw new RewardsRuleError('INVALID', 'Only a campaign with a multiplier can apply on its own');
       const changes: Record<string, { from: unknown; to: unknown }> = {};
       const shown = (value: unknown) => (value instanceof Date ? value.toISOString() : value);
+      // Metadata is an object: compared as JSON with its keys in order, so the same labels are no change.
+      const same = (a: unknown, b: unknown) =>
+        a && b && typeof a === 'object' && typeof b === 'object' && !(a instanceof Date)
+          ? sortedJson(a) === sortedJson(b)
+          : shown(a) === shown(b);
       for (const field of fields) {
-        if (shown(current[field]) !== shown(next[field]))
+        if (!same(current[field], next[field]))
           changes[field] = { from: shown(current[field]), to: shown(next[field]) };
       }
       if (Object.keys(changes).length === 0) return current;
