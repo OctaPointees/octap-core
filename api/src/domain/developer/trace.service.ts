@@ -118,6 +118,24 @@ export class TraceService {
     return trace ? { status: 'FOUND', key, matchedAs, trace } : { status: 'NOT_FOUND', key };
   }
 
+  /**
+   * The writes of one transaction or voucher copy of the organization, as Trace builds them, for a
+   * caller that already checked who may see them (a member's own dispute). Null when it isn't there.
+   */
+  async writesOf(
+    organizationId: string,
+    subject: { transactionId: string } | { voucherOwnershipId: string },
+  ): Promise<TraceWrite[] | null> {
+    const trace = await this.build(
+      organizationId,
+      'transactionId' in subject
+        ? { type: 'transaction', id: subject.transactionId }
+        : // The copy is read by its id; its voucher comes back with it.
+          { type: 'voucherCopy', id: subject.voucherOwnershipId, voucherId: '' },
+    );
+    return trace?.ledger ?? null;
+  }
+
   private async match(organizationId: string, key: string) {
     const lookups: Array<[TraceKeyKind, Lookup]> = UUID.test(key)
       ? [

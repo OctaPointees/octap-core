@@ -15,6 +15,7 @@
  */
 import type { ReasonInput } from './reasons.js';
 import type { ConsoleReverseTransactionRequest } from './loyalty.js';
+import type { TraceMoment, TraceStep } from './trace.js';
 
 export const DISPUTE_KINDS = ['NOT_CREDITED', 'RETURNED', 'VOUCHER_BROKEN', 'NOT_ME'] as const;
 export type DisputeKind = (typeof DISPUTE_KINDS)[number];
@@ -119,6 +120,35 @@ export interface MemberPortalDispute {
   rejectReason: DisputeRejectReason | null;
   createdAt: string;
   closedAt: string | null;
+}
+
+/**
+ * Where a step of the disputed line came from, at the level the member may know: the store's website
+ * or systems (an API key: which one is the store's), an AI app the store's team used, the store's team
+ * in its console, the member themselves, or OctaP on its own (an expiry, a refund it sent).
+ */
+export type MemberDisputeChannel = 'STORE_SYSTEM' | 'AI_APP' | 'SHOP_TEAM' | 'YOU' | 'OCTAP';
+
+/** One step of the disputed line, as the store's Trace shows it, with only what the member may see. */
+export interface MemberDisputeEvidenceStep {
+  step: TraceStep;
+  /** Held, asked, signed or sent, then confirmed, released, cancelled or failed, oldest first. */
+  timeline: TraceMoment[];
+  /** Null when nothing recorded where it came from. */
+  channel: MemberDisputeChannel | null;
+  /** Verified: the step is confirmed in OctaP's tamper-evident record. */
+  verified: boolean;
+}
+
+/**
+ * `GET /v1/me/programs/{membershipId}/disputes/{disputeId}/evidence`: the same timeline the store's
+ * Owner reads in Trace for what the dispute is about (the spend or claim, the voucher copy, or the
+ * earn sent for the order), so both sides look at one record. Empty `steps` when there is nothing to
+ * follow yet (a purchase that earned nothing, before any earn).
+ */
+export interface MemberDisputeEvidence {
+  disputeId: string;
+  steps: MemberDisputeEvidenceStep[];
 }
 
 /** `GET /v1/me/programs/{membershipId}/disputes`: newest first. */

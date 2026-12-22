@@ -233,7 +233,10 @@ export class NotificationsService {
     userId: string,
     role: Role,
   ): Promise<OpenItem[]> {
-    const items = await this.notifications.failedVoucherPublishes(tx, organizationId);
+    const items = [
+      ...(await this.notifications.failedVoucherPublishes(tx, organizationId)),
+      ...(await this.notifications.openDisputes(tx, organizationId)),
+    ];
     if (role === 'OWNER') {
       const now = new Date();
       items.push(

@@ -446,6 +446,22 @@ export class DisputesRepository {
       .limit(100);
   }
 
+  /** One of this customer's disputes at one shop; undefined when it, or the membership, isn't theirs. */
+  async findForMember(endUserId: string, membershipId: string, disputeId: string): Promise<DisputeRow | undefined> {
+    const [row] = await this.db
+      .select({ dispute: memberDisputes })
+      .from(memberDisputes)
+      .innerJoin(organizationCustomers, eq(organizationCustomers.id, memberDisputes.organizationCustomerId))
+      .where(
+        and(
+          eq(memberDisputes.id, disputeId),
+          eq(memberDisputes.organizationCustomerId, membershipId),
+          eq(organizationCustomers.customerId, endUserId),
+        ),
+      );
+    return row?.dispute;
+  }
+
   /** The organization's disputes, newest first, on the caller's access-checked transaction. */
   async forOrganization(tx: DrizzleDb, organizationId: string, statuses: DisputeStatus[]) {
     return tx

@@ -1,9 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, lt, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, lt, min, or } from 'drizzle-orm';
 import { describeExpiryMs, type ProgramChangeFailureOutcome, type ProgramTerms } from '@octap/contracts';
 import { DRIZZLE_DB, type DrizzleDb } from '../postgres.provider.js';
 import { organizationIdentityDetails, organizations } from '../schema/organizations.schema.js';
 import { programs } from '../schema/programs.schema.js';
+import { memberDisputes } from '../schema/disputes.schema.js';
 import { systemUsers } from '../schema/auth.schema.js';
 import { operations } from '../schema/operations.schema.js';
 import { firstConfirmation } from './operations.repository.js';
@@ -137,6 +138,28 @@ export class OrganizationsRepository {
       .where(and(inArray(operations.tenantId, ids), eq(operations.commandType, ORGANIZATION_PROVISION_COMMAND)))
       .orderBy(operations.tenantId, desc(operations.createdAt), desc(operations.id));
   }
+  /** Each organization's open member disputes: how many, and the oldest one's filing time. */
+  private async openDisputes(tx: Tx, ids: string[]) {
+    const rows = ids.length
+      ? await tx
+          .select({
+            organizationId: memberDisputes.organizationId,
+            count: count(),
+            oldest: min(memberDisputes.createdAt),
+          })
+          .from(memberDisputes)
+          .where(and(inArray(memberDisputes.organizationId, ids), eq(memberDisputes.status, 'OPEN')))
+          .groupBy(memberDisputes.organizationId)
+      : [];
+    const byOrganization = new Map(rows.map((row) => [row.organizationId, row]));
+    return (id: string) => {
+      const row = byOrganization.get(id);
+      return {
+        count: Number(row?.count ?? 0),
+        oldestOpenedAt: row?.oldest ? new Date(row.oldest).toISOString() : null,
+      };
+    };
+  }
   list(actor: string, query: { limit: number; cursor?: string; status?: string; q?: string }) {
     return this.db.transaction(async (tx) => {
       await this.admin(tx, actor);
@@ -156,14 +179,14 @@ export class OrganizationsRepository {
         .limit(query.limit + 1);
       const more = rows.length > query.limit;
       if (more) rows.pop();
-      const progress = await this.progress(
-        tx,
-        rows.map((row) => row.id),
-      );
+      const ids = rows.map((row) => row.id);
+      const progress = await this.progress(tx, ids);
+      const disputesOf = await this.openDisputes(tx, ids);
       return {
         items: rows.map((row) => ({
           ...withProgram(row),
           provisioning: progress.find((job) => job.tenantId === row.id) ?? null,
+          openDisputes: disputesOf(row.id),
         })),
         nextCursor: more ? rows.at(-1)!.id : null,
       };
@@ -193,7 +216,11 @@ export class OrganizationsRepository {
         .leftJoin(organizationIdentityDetails, eq(organizationIdentityDetails.organizationId, organizations.id))
         .where(eq(organizations.id, orgId));
       if (!org) throw new ConsoleNotFoundError('Organization not found');
-      return { ...withProgram(org), provisioning: (await this.progress(tx, [orgId]))[0] ?? null };
+      return {
+        ...withProgram(org),
+        provisioning: (await this.progress(tx, [orgId]))[0] ?? null,
+        openDisputes: (await this.openDisputes(tx, [orgId]))(orgId),
+      };
     });
   }
   owners(actor: string, q: string) {

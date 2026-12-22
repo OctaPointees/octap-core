@@ -9316,14 +9316,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title": {
         "type": "string"
       },
-      "status": {
-        "enum": [
-          "ACTIVE",
-          "DRAFT",
-          "PAUSED"
-        ],
-        "type": "string"
-      },
       "description": {
         "type": "string"
       },
@@ -9384,6 +9376,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "DRAFT",
+          "PAUSED"
+        ],
+        "type": "string"
       },
       "expectedUpdatedAt": {
         "type": "string"
@@ -12543,6 +12543,25 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "items",
       "nextCursor"
+    ]
+  },
+  "MemberPortalController_disputeEvidence_Response": {
+    "description": "`GET /v1/me/programs/{membershipId}/disputes/{disputeId}/evidence`: the same timeline the store's\nOwner reads in Trace for what the dispute is about (the spend or claim, the voucher copy, or the\nearn sent for the order), so both sides look at one record. Empty `steps` when there is nothing to\nfollow yet (a purchase that earned nothing, before any earn).",
+    "type": "object",
+    "properties": {
+      "disputeId": {
+        "type": "string"
+      },
+      "steps": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemberDisputeEvidenceStep"
+        }
+      }
+    },
+    "required": [
+      "disputeId",
+      "steps"
     ]
   },
   "MemberPortalController_fileDispute_Body": {
@@ -17550,6 +17569,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "updatedAt"
         ]
       },
+      "openDisputes": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "oldestOpenedAt": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "count",
+          "oldestOpenedAt"
+        ]
+      },
       "id": {
         "type": "string"
       },
@@ -17692,6 +17729,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "logoUrl",
       "name",
       "nationalIdLast4",
+      "openDisputes",
       "organizationType",
       "program",
       "programControlId",
@@ -17777,6 +17815,24 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
                 {
                   "type": "null"
                 }
+              ]
+            },
+            "openDisputes": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "number"
+                },
+                "oldestOpenedAt": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                }
+              },
+              "required": [
+                "count",
+                "oldestOpenedAt"
               ]
             },
             "id": {
@@ -17868,6 +17924,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
             "legalName",
             "logoUrl",
             "name",
+            "openDisputes",
             "organizationType",
             "program",
             "programControlId",
@@ -19823,14 +19880,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "title": {
         "type": "string"
       },
-      "status": {
-        "enum": [
-          "ACTIVE",
-          "DRAFT",
-          "PAUSED"
-        ],
-        "type": "string"
-      },
       "description": {
         "type": "string"
       },
@@ -19891,6 +19940,14 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "number"
         ]
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "DRAFT",
+          "PAUSED"
+        ],
+        "type": "string"
       }
     }
   },
@@ -21956,12 +22013,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           }
         ]
       },
-      "id": {
-        "type": "string"
-      },
-      "kind": {
-        "$ref": "#/components/schemas/DisputeKind"
-      },
       "status": {
         "$ref": "#/components/schemas/DisputeStatus"
       },
@@ -21971,13 +22022,19 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
-      "voucherOwnershipId": {
+      "orderReference": {
         "type": [
           "null",
           "string"
         ]
       },
-      "orderReference": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/DisputeKind"
+      },
+      "voucherOwnershipId": {
         "type": [
           "null",
           "string"
@@ -22182,6 +22239,50 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "serialCode",
       "status",
       "title"
+    ]
+  },
+  "MemberDisputeEvidenceStep": {
+    "description": "One step of the disputed line, as the store's Trace shows it, with only what the member may see.",
+    "type": "object",
+    "properties": {
+      "step": {
+        "$ref": "#/components/schemas/TraceStep"
+      },
+      "timeline": {
+        "description": "Held, asked, signed or sent, then confirmed, released, cancelled or failed, oldest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TraceMoment"
+        }
+      },
+      "channel": {
+        "description": "Null when nothing recorded where it came from.",
+        "anyOf": [
+          {
+            "enum": [
+              "AI_APP",
+              "OCTAP",
+              "SHOP_TEAM",
+              "STORE_SYSTEM",
+              "YOU"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "verified": {
+        "description": "Verified: the step is confirmed in OctaP's tamper-evident record.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "channel",
+      "step",
+      "timeline",
+      "verified"
     ]
   },
   "MemberPortalDispute": {
@@ -22467,12 +22568,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "manifest": {
         "$ref": "#/components/schemas/EvidenceManifestV3"
       },
-      "vouchers": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/EvidenceVoucherFact"
-        }
-      },
       "ledger": {
         "type": "array",
         "items": {
@@ -22483,6 +22578,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/EvidenceAuditFact"
+        }
+      },
+      "vouchers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/EvidenceVoucherFact"
         }
       },
       "manifestHash": {
@@ -22716,9 +22817,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "organizationId": {
         "type": "string"
       },
-      "vouchers": {
-        "$ref": "#/components/schemas/EvidenceSection"
-      },
       "periodStart": {
         "type": "string"
       },
@@ -22737,6 +22835,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "null",
           "string"
         ]
+      },
+      "vouchers": {
+        "$ref": "#/components/schemas/EvidenceSection"
       }
     },
     "required": [
@@ -23344,10 +23445,27 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "name": {
         "type": "string"
       },
-      "status": {
+      "organizationId": {
         "type": "string"
       },
-      "organizationId": {
+      "vouchers": {
+        "type": "object",
+        "properties": {
+          "live": {
+            "description": "Vouchers customers can claim now.",
+            "type": "number"
+          },
+          "heldUnused": {
+            "description": "Vouchers customers hold and haven't used.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "heldUnused",
+          "live"
+        ]
+      },
+      "status": {
         "type": "string"
       },
       "customers": {
@@ -23382,23 +23500,6 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "required": [
           "held",
           "valueVnd"
-        ]
-      },
-      "vouchers": {
-        "type": "object",
-        "properties": {
-          "live": {
-            "description": "Vouchers customers can claim now.",
-            "type": "number"
-          },
-          "heldUnused": {
-            "description": "Vouchers customers hold and haven't used.",
-            "type": "number"
-          }
-        },
-        "required": [
-          "heldUnused",
-          "live"
         ]
       },
       "campaigns": {
@@ -25250,12 +25351,12 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "label"
         ]
       },
-      "id": {
-        "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
-        "type": "string"
-      },
       "expiresAt": {
         "description": "ISO 8601. The host has to sign in again after this.",
+        "type": "string"
+      },
+      "id": {
+        "description": "Opaque; pass it to `DELETE /v1/console/mcp/connections/{connectionId}` to sign the host out.",
         "type": "string"
       },
       "clientName": {
@@ -26670,6 +26771,43 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "object",
         "properties": {
           "kind": {
+            "description": "A member's dispute nobody answered yet: it stays until it is rejected, marked handled or\nfixed, so it can't be ignored by reading the bell. `createdAt` is when it was filed.",
+            "type": "string",
+            "const": "memberDispute"
+          },
+          "id": {
+            "description": "The dispute.",
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "disputeKind": {
+            "$ref": "#/components/schemas/DisputeKind"
+          },
+          "memberName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "disputeKind",
+          "id",
+          "kind",
+          "memberName",
+          "organizationId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
             "type": "string",
             "const": "organizationApplication"
           },
@@ -26887,6 +27025,9 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         "type": "number"
       },
       "paymentUnderpaid": {
+        "type": "number"
+      },
+      "memberDispute": {
         "type": "number"
       },
       "organizationApplication": {

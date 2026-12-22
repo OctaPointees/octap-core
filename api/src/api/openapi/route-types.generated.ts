@@ -457,6 +457,7 @@ export type MemberPortalController_activity_Response = Awaited<ReturnType<Member
 export type MemberPortalController_activity_Query = { "before": Parameters<MemberPortalController['activity']>[2]; "limit": Parameters<MemberPortalController['activity']>[3] };
 export type MemberPortalController_vouchers_Response = Awaited<ReturnType<MemberPortalController['vouchers']>>;
 export type MemberPortalController_listDisputes_Response = Awaited<ReturnType<MemberPortalController['listDisputes']>>;
+export type MemberPortalController_disputeEvidence_Response = Awaited<ReturnType<MemberPortalController['disputeEvidence']>>;
 export type MemberPortalController_fileDispute_Response = Awaited<ReturnType<MemberPortalController['fileDispute']>>;
 export type MemberPortalController_fileDispute_Body = Parameters<MemberPortalController['fileDispute']>[2];
 export type MemberPortalController_setMarketing_Response = Awaited<ReturnType<MemberPortalController['setMarketing']>>;
