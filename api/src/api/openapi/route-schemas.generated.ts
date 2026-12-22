@@ -18553,6 +18553,30 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "transferType"
     ]
   },
+  "PlatformPeopleController_find_Query": {
+    "type": "object",
+    "properties": {
+      "q": {}
+    },
+    "required": [
+      "q"
+    ]
+  },
+  "PlatformPeopleController_find_Response": {
+    "description": "`GET /v1/platform/people?q=`: a System Admin finds one person across OctaP by their exact email or\nphone number, and sees which organizations they are a member of. Exact matches only, never a\npartial search. Each organization in the answer records the lookup in its audit log\n(`platform.members.read`, view `lookup`).",
+    "type": "object",
+    "properties": {
+      "people": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformPerson"
+        }
+      }
+    },
+    "required": [
+      "people"
+    ]
+  },
   "PlatformTestMessagesController_list_Query": {
     "type": "object",
     "properties": {
@@ -25847,6 +25871,81 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "occupation",
       "phoneNumber",
       "phoneVerifiedAt",
+      "status"
+    ]
+  },
+  "PlatformPerson": {
+    "type": "object",
+    "properties": {
+      "customerId": {
+        "description": "The OctaP customer account, the same across organizations.",
+        "type": "string"
+      },
+      "email": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "memberships": {
+        "description": "Every organization they are a member of, newest first.",
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlatformPersonMembership"
+        }
+      }
+    },
+    "required": [
+      "createdAt",
+      "customerId",
+      "email",
+      "memberships",
+      "status"
+    ]
+  },
+  "PlatformPersonMembership": {
+    "type": "object",
+    "properties": {
+      "organizationId": {
+        "type": "string"
+      },
+      "organizationName": {
+        "type": "string"
+      },
+      "organizationStatus": {
+        "type": "string"
+      },
+      "memberId": {
+        "description": "The member's id in that organization: open it with `GET /v1/platform/organizations/:id/members/:memberId`.",
+        "type": "string"
+      },
+      "displayName": {
+        "description": "The name they gave that organization.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "type": "string"
+      },
+      "joinedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "displayName",
+      "joinedAt",
+      "memberId",
+      "organizationId",
+      "organizationName",
+      "organizationStatus",
       "status"
     ]
   },

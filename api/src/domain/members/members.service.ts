@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import type { MemberDirectoryQuery, MemberProfile, MemberProfilePatch } from '@octap/contracts';
+import type { MemberDirectoryQuery, MemberProfile, MemberProfilePatch, PlatformPersonLookup } from '@octap/contracts';
+import { customerPhoneNumber } from '#domain/identity/customer-phone.js';
 import { MembersRepository } from '#infra/db/repositories/members.repository.js';
 import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-organizations.repository.js';
 import { CreditsService } from '../credits/credits.service.js';
@@ -49,6 +50,16 @@ export class MembersService {
         this.credits.listTransactions(orgId, memberId, query),
       ),
     );
+  }
+  /**
+   * Platform: find one person across OctaP by their exact email or phone number (`0912…` or `+84…`),
+   * with every organization they are a member of. Never a partial search.
+   */
+  async platformPeople(userId: string, q: unknown): Promise<PlatformPersonLookup> {
+    const text = typeof q === 'string' ? q.trim() : '';
+    if (!text || text.length > 254) throw new BadRequestException('Enter an email address or a phone number');
+    const match = text.includes('@') ? { email: text.toLowerCase() } : { phoneNumber: customerPhoneNumber(text) };
+    return { people: await this.platform(() => this.members.platformPeople(userId, match)) };
   }
   private async platform<T>(action: () => Promise<T>) {
     try {

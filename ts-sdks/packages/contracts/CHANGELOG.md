@@ -16,6 +16,10 @@ campaign's metadata is the Owner's to change, in the console only, like its name
 business and console session for longer. Fewer console changes ask for the code (2026-12-22); the
 ones that no longer do still answer an AI app 403, now without naming a code.
 
+**Find one person across OctaP (#302).** `PlatformPersonLookup`, `PlatformPerson`,
+`PlatformPersonMembership`: `GET /v1/platform/people?q=` gives a System Admin the people with an exact
+email or phone number, each with every organization they are a member of. Additive.
+
 ## 0.10.0
 
 **Breaking (applications wait for a System Admin, 2026-12-21):** `OrganizationVerification` and

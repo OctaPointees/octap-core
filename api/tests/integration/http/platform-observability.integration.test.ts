@@ -92,6 +92,7 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       `/v1/platform/organizations/${orgA}/members`,
       `/v1/platform/organizations/${orgA}/members/${randomUUID()}`,
       `/v1/platform/organizations/${orgA}/members/${randomUUID()}/transactions`,
+      '/v1/platform/people?q=someone%40example.com',
       '/v1/platform/request-logs',
       '/v1/platform/request-logs/summary',
       '/v1/platform/request-logs/timeseries',
@@ -264,6 +265,58 @@ describe('platform observability: analytics, audit log and request logs for a Sy
       await get(`/v1/platform/organizations/${orgA}/members/${memberId}/transactions`, 'admin', {
         cursor: 'nope',
       }).expect(400);
+      expect(await auditRows(orgA, 'platform.members.read')).toEqual([]);
+    });
+
+    it('finds one person across organizations by exact email or phone, and each organization records it', async () => {
+      // One OctaP account, a member of two organizations, with a number given to one of them.
+      const { endUser, memberId: inA } = await seedMember(ctx.db, orgA);
+      await ctx.db
+        .update(schema.customers)
+        .set({ email: 'Lan@Example.com' })
+        .where(eq(schema.customers.id, endUser.id));
+      const [inB] = await ctx.db
+        .insert(schema.organizationCustomers)
+        .values({ organizationId: orgB, customerId: endUser.id, displayName: 'Lan B', phoneNumber: '+84912345678' })
+        .returning();
+      await seedMember(ctx.db, dormant);
+
+      const byEmail = (await get('/v1/platform/people', 'admin', { q: ' lan@example.com ' }).expect(200)).body;
+      expect(byEmail.people).toHaveLength(1);
+      expect(byEmail.people[0]).toMatchObject({ customerId: endUser.id, email: 'Lan@Example.com' });
+      expect(byEmail.people[0].memberships.map((m: { memberId: string }) => m.memberId).sort()).toEqual(
+        [inA, inB.id].sort(),
+      );
+      expect(byEmail.people[0].memberships).toContainEqual(
+        expect.objectContaining({ organizationId: orgB, organizationName: 'Beta Books', displayName: 'Lan B' }),
+      );
+      // The number as a person types it finds the same account, with both organizations.
+      const byPhone = (await get('/v1/platform/people', 'admin', { q: '0912 345 678' }).expect(200)).body;
+      expect(byPhone.people.map((p: { customerId: string }) => p.customerId)).toEqual([endUser.id]);
+      expect(byPhone.people[0].memberships).toHaveLength(2);
+
+      // Each organization learns OctaP looked at its member, never what was searched; the other one nothing.
+      const recorded = await auditRows(orgB, 'platform.members.read');
+      expect(recorded.map((row) => row.changes)).toEqual([
+        { view: 'lookup', memberIds: [inB.id] },
+        { view: 'lookup', memberIds: [inB.id] },
+      ]);
+      expect(JSON.stringify(recorded)).not.toMatch(/lan@|912/i);
+      expect(await auditRows(dormant, 'platform.members.read')).toEqual([]);
+    });
+
+    it('never searches by part of an email or number, and refuses an empty or bad one', async () => {
+      const { endUser } = await seedMember(ctx.db, orgA);
+      await ctx.db
+        .update(schema.customers)
+        .set({ email: 'lan@example.com' })
+        .where(eq(schema.customers.id, endUser.id));
+      expect((await get('/v1/platform/people', 'admin', { q: 'lan@example' }).expect(200)).body).toEqual({
+        people: [],
+      });
+      await get('/v1/platform/people', 'admin', { q: 'lan' }).expect(400);
+      await get('/v1/platform/people', 'admin', { q: '' }).expect(400);
+      await get('/v1/platform/people').expect(400);
       expect(await auditRows(orgA, 'platform.members.read')).toEqual([]);
     });
   });

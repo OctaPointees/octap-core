@@ -43,6 +43,7 @@ import type { PlatformApiCredentialsController } from '../rest/platform-api-cred
 import type { PlatformMembersController } from '../rest/platform-members.controller.js';
 import type { PlatformObservabilityController } from '../rest/platform-observability.controller.js';
 import type { PlatformPaymentTransfersController } from '../rest/platform-payment-transfers.controller.js';
+import type { PlatformPeopleController } from '../rest/platform-people.controller.js';
 import type { PlatformTestMessagesController } from '../rest/platform-test-messages.controller.js';
 import type { PublicReceiptsController } from '../rest/public-receipts.controller.js';
 import type { RewardsController } from '../rest/rewards.controller.js';
@@ -555,6 +556,8 @@ export type PlatformPaymentTransfersController_refund_Response = Awaited<ReturnT
 export type PlatformPaymentTransfersController_refund_Body = Parameters<PlatformPaymentTransfersController['refund']>[2];
 export type PlatformPaymentTransfersController_ignore_Response = Awaited<ReturnType<PlatformPaymentTransfersController['ignore']>>;
 export type PlatformPaymentTransfersController_ignore_Body = Parameters<PlatformPaymentTransfersController['ignore']>[2];
+export type PlatformPeopleController_find_Response = Awaited<ReturnType<PlatformPeopleController['find']>>;
+export type PlatformPeopleController_find_Query = { "q": Parameters<PlatformPeopleController['find']>[1] };
 export type PlatformTestMessagesController_testMessagesStatus_Response = Awaited<ReturnType<PlatformTestMessagesController['testMessagesStatus']>>;
 export type PlatformTestMessagesController_list_Response = Awaited<ReturnType<PlatformTestMessagesController['list']>>;
 export type PlatformTestMessagesController_list_Query = Parameters<PlatformTestMessagesController['list']>[0];
