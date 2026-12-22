@@ -26,11 +26,11 @@ function isUniqueViolation(error: unknown): boolean {
 export type DisputeRow = typeof memberDisputes.$inferSelect;
 
 /**
- * An order number as disputes compare it: lower case, no spaces. A member types "hd 0012" for the
- * store's "HD-0012"; only the hyphen is theirs to get right. Earns themselves still match exactly.
+ * An order number as disputes compare it: its letters and digits, lower case. A member types "hd 0012"
+ * or "HD0012" for the store's "HD-0012". Earns themselves still match exactly.
  */
 export const orderKey = (value: AnyColumn | SQL | string): SQL =>
-  sql`regexp_replace(lower(${value}), '[[:space:]]', '', 'g')`;
+  sql`regexp_replace(lower(${value}), '[^[:alnum:]]', '', 'g')`;
 
 /** An earn for an order that may still credit it: not failed, confirmed or reversed yet. */
 const ON_THE_WAY = ['PENDING', 'AWAITING_BUDGET'] as const;
@@ -494,7 +494,7 @@ export class DisputesRepository {
       );
   }
 
-  /** The earn holding a disputed order number at the shop, case and spaces ignored. */
+  /** The earn holding a disputed order number at the shop, case, spaces and punctuation ignored. */
   orderEarn(organizationId: string, orderReference: string) {
     return findDisputedOrderEarn(this.db, organizationId, orderReference);
   }
@@ -613,7 +613,7 @@ export class DisputesRepository {
     const copyOf = new Map(copies.map((copy) => [copy.id, copy]));
     const replacementOf = new Map(replacements.map((copy) => [copy.from!, copy.id]));
     const nameOf = new Map(closers.map((user) => [user.id, user.fullName]));
-    const normalise = (value: string) => value.toLowerCase().replace(/\s/g, '');
+    const normalise = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
     const context = new Map<string, DisputeContext>();
     for (const row of rows) {
       const line = row.transactionId ? lineOf.get(row.transactionId) : undefined;

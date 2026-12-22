@@ -69,7 +69,7 @@ export const DISPUTE_REJECT_REASONS_SHOWN = [
  * The 409 `code`s of `POST /v1/me/programs/{membershipId}/disputes`: the line can't be disputed, it was
  * already given back, the order already earned, one is already open, the member has
  * `MEMBER_DISPUTE_OPEN_LIMIT` open here, or the shop is paused or closed (nobody there can answer).
- * Order numbers match ignoring case and spaces.
+ * Order numbers match on their letters and digits, ignoring case.
  */
 export const DISPUTE_FILE_CONFLICTS = [
   'DISPUTE_NOT_DISPUTABLE',
@@ -152,7 +152,7 @@ export interface ConsoleDisputeVoucher {
 
 /**
  * `NOT_CREDITED`: the earn OctaP holds for the dispute's order number at this shop, by any member
- * (case and spaces ignored), that didn't fail. One earn per order: when it is another member's, an
+ * (case, spaces and punctuation ignored), that didn't fail. One earn per order: when it is another member's, an
  * earn from the dispute is refused.
  */
 export interface ConsoleDisputeOrderEarn {
@@ -225,7 +225,7 @@ export interface ConsoleReissueDisputeRequest {
 /**
  * `POST .../disputes/{id}/credit` (`NOT_CREDITED`): the Owner, with an email code. An earn for the
  * dispute's order, as an API earn: the current earn rate, levels, campaigns and budget, and one earn per
- * order number (case and spaces ignored, so a member's "hd 0012" is the store's "HD-0012"): a 409
+ * order number (case, spaces and punctuation ignored, so a member's "hd 0012" is the store's "HD-0012"): a 409
  * `ORDER_ALREADY_EARNED` naming that earn otherwise. The dispute closes when the points are confirmed.
  */
 export interface ConsoleCreditDisputeRequest {

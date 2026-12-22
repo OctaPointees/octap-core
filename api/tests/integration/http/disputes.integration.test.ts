@@ -276,7 +276,7 @@ describe('member disputes', () => {
     await console_(`/${randomUUID()}/resolve`).post({}).expect(404);
   });
 
-  it('matches order numbers ignoring case and spaces, and shows whose earn holds one', async () => {
+  it('matches order numbers on their letters and digits, and shows whose earn holds one', async () => {
     const storeEarn = (who: typeof member, receiptReference: string) =>
       insertLoyaltyTransaction(ctx.db, {
         organizationId: orgId,
@@ -294,7 +294,7 @@ describe('member disputes', () => {
     // The cashier scanned another member for this order: the dispute shows whose earn holds it, and an
     // earn from the dispute is refused rather than crediting the order twice.
     const held = await storeEarn(other, 'HD-0013');
-    const filed = (await file(notCredited('hd-0013 ')).expect(201)).body;
+    const filed = (await file(notCredited('hd0013')).expect(201)).body;
     expect((await file(notCredited('HD-0013')).expect(409)).body.code).toBe('DISPUTE_ALREADY_OPEN');
     const [shown] = (await console_('?status=OPEN').get().expect(200)).body.items;
     expect(shown.orderEarn).toMatchObject({

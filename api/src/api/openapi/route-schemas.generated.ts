@@ -22040,7 +22040,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     ]
   },
   "ConsoleDisputeOrderEarn": {
-    "description": "`NOT_CREDITED`: the earn OctaP holds for the dispute's order number at this shop, by any member\n(case and spaces ignored), that didn't fail. One earn per order: when it is another member's, an\nearn from the dispute is refused.",
+    "description": "`NOT_CREDITED`: the earn OctaP holds for the dispute's order number at this shop, by any member\n(case, spaces and punctuation ignored), that didn't fail. One earn per order: when it is another member's, an\nearn from the dispute is refused.",
     "type": "object",
     "properties": {
       "transactionId": {
