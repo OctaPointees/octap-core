@@ -48,6 +48,9 @@ function service(found = dispute(), access: { deny?: boolean } = {}) {
     forOrganization: vi.fn(async () => []),
     find: vi.fn(async () => found),
     noteCreditSent: vi.fn(),
+    context: vi.fn(async () => new Map()),
+    pointsOnTheWay: vi.fn(async () => false),
+    orderEarn: vi.fn(async (): Promise<{ id: string; receiptReference: string | null } | undefined> => undefined),
   };
   const organizations = {
     withAccess: vi.fn(run),
@@ -154,5 +157,40 @@ describe('DisputesService', () => {
     expect(((broken.rewards.reissueVoucher.mock.calls[0] as unknown[])[2] as { reason: string }).reason).not.toBe(
       reason.reason,
     );
+  });
+
+  it('rejects only for a reason that fits the kind, and never while points are on their way', async () => {
+    const broken = service(dispute({ kind: 'VOUCHER_BROKEN', voucherOwnershipId: ID, orderReference: null }));
+    await expect(broken.svc.reject('u', ORG, ID, { reasonCode: 'ALREADY_CREDITED' })).rejects.toThrow(
+      BadRequestException,
+    );
+    const waiting = service();
+    waiting.repo.pointsOnTheWay.mockResolvedValue(true);
+    for (const answer of [
+      () => waiting.svc.reject('u', ORG, ID, { reasonCode: 'ORDER_NOT_FOUND' }),
+      () => waiting.svc.resolve('u', ORG, ID, {}),
+    ])
+      await expect(answer()).rejects.toMatchObject({ response: { code: 'DISPUTE_POINTS_ON_THE_WAY' } });
+  });
+
+  it('refuses a credit for an order another spelling of it already earned, before any earn', async () => {
+    const { svc, repo, earn } = service(dispute({ orderReference: 'hd 1' }));
+    repo.orderEarn.mockResolvedValueOnce({ id: ID, receiptReference: 'HD1' });
+    await expect(svc.credit('u', ORG, ID, { idempotencyKey: 'k', purchaseAmount: 1 })).rejects.toMatchObject({
+      response: { code: 'ORDER_ALREADY_EARNED', transactionId: ID },
+    });
+    expect(earn.executeEarn).not.toHaveBeenCalled();
+    // The exact text is left to the earn, which replays a retry under the same key.
+    repo.orderEarn.mockResolvedValueOnce({ id: ID, receiptReference: 'hd 1' });
+    await svc.credit('u', ORG, ID, { idempotencyKey: 'k', purchaseAmount: 1 });
+    expect(earn.executeEarn).toHaveBeenCalledOnce();
+  });
+
+  it('answers 404 for a membership id that is not a UUID, before reading anything', async () => {
+    const { svc, repo } = service();
+    await expect(svc.forMember('u', 'nope')).rejects.toThrow(NotFoundException);
+    await expect(svc.file('u', 'nope', { kind: 'RETURNED', transactionId: ID })).rejects.toThrow(NotFoundException);
+    expect(repo.forMember).not.toHaveBeenCalled();
+    expect(repo.file).not.toHaveBeenCalled();
   });
 });

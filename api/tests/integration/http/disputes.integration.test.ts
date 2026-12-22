@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
+import { EarnService } from '#domain/credits/earn.service.js';
 import { signMemberPortalToken } from '#domain/identity/member-portal-token.js';
 import { CreditsRepository } from '#infra/db/repositories/credits.repository.js';
 import { createTestApp } from '../support/app.js';
@@ -273,5 +274,111 @@ describe('member disputes', () => {
     ).body;
     expect(done).toMatchObject({ status: 'RESOLVED', resolution: 'HANDLED', resolveNote: 'Gave a coupon at the till' });
     await console_(`/${randomUUID()}/resolve`).post({}).expect(404);
+  });
+
+  it('matches order numbers ignoring case and spaces, and shows whose earn holds one', async () => {
+    const storeEarn = (who: typeof member, receiptReference: string) =>
+      insertLoyaltyTransaction(ctx.db, {
+        organizationId: orgId,
+        organizationCustomerId: who.memberId,
+        transactionType: 'EARN',
+        status: 'CONFIRMED',
+        pointsAmount: 40,
+        purchaseAmount: 40_000,
+        receiptReference,
+        idempotencyKey: `earn-${randomUUID()}`,
+      } as typeof schema.loyaltyTransactions.$inferInsert);
+    await storeEarn(member, 'HD-0012');
+    expect((await file(notCredited('hd 0012')).expect(409)).body.code).toBe('DISPUTE_ALREADY_CREDITED');
+
+    // The cashier scanned another member for this order: the dispute shows whose earn holds it, and an
+    // earn from the dispute is refused rather than crediting the order twice.
+    const held = await storeEarn(other, 'HD-0013');
+    const filed = (await file(notCredited('hd-0013 ')).expect(201)).body;
+    expect((await file(notCredited('HD-0013')).expect(409)).body.code).toBe('DISPUTE_ALREADY_OPEN');
+    const [shown] = (await console_('?status=OPEN').get().expect(200)).body.items;
+    expect(shown.orderEarn).toMatchObject({
+      transactionId: held.id,
+      organizationEndUserId: other.memberId,
+      sameMember: false,
+      status: 'CONFIRMED',
+      receiptReference: 'HD-0013',
+    });
+    const refused = await console_(`/${filed.id}/credit`).post({ purchaseAmount: 40_000, idempotencyKey: 'c-x' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'ORDER_ALREADY_EARNED', transactionId: held.id });
+  });
+
+  it('waits for points on their way before a reject or a resolve, and shows a failed earn', async () => {
+    const filed = (await file(notCredited('HD-88')).expect(201)).body;
+    const sent = (
+      await console_(`/${filed.id}/credit`).post({ purchaseAmount: 200_000, idempotencyKey: 'c-88' }).expect(200)
+    ).body;
+    expect(sent).toMatchObject({ status: 'OPEN', resultTransactionStatus: 'PENDING' });
+    for (const [path, body] of [
+      ['reject', { reasonCode: 'ORDER_NOT_FOUND' }],
+      ['resolve', {}],
+    ] as const)
+      expect((await console_(`/${filed.id}/${path}`, 'developer').post(body).expect(409)).body.code).toBe(
+        'DISPUTE_POINTS_ON_THE_WAY',
+      );
+    // The earn failed: nothing is on its way, the console says so, and the dispute can be answered.
+    await ctx.db
+      .update(schema.loyaltyTransactions)
+      .set({ status: 'FAILED' })
+      .where(eq(schema.loyaltyTransactions.id, sent.resultTransactionId));
+    expect((await console_('?status=OPEN').get().expect(200)).body.items[0]).toMatchObject({
+      resultTransactionStatus: 'FAILED',
+    });
+    const rejected = (
+      await console_(`/${filed.id}/reject`, 'developer').post({ reasonCode: 'ORDER_NOT_FOUND' }).expect(200)
+    ).body;
+    expect(rejected).toMatchObject({ status: 'REJECTED', closedByName: 'developer' });
+  });
+
+  it('closes a dispute whose line was reversed from the transactions page, and shows the line', async () => {
+    const line = await spend(300);
+    const filed = (await file({ kind: 'RETURNED', transactionId: line.id }).expect(201)).body;
+    expect((await console_('?status=OPEN').get().expect(200)).body.items[0].transaction).toMatchObject({
+      id: line.id,
+      pointsAmount: 300,
+      status: 'CONFIRMED',
+      voucherTitle: null,
+    });
+    // A reason that doesn't fit the kind is refused: a returned order was never "already credited".
+    await console_(`/${filed.id}/reject`).post({ reasonCode: 'ALREADY_CREDITED' }).expect(400);
+    await ctx
+      .http()
+      .post(`/v1/console/organizations/${orgId}/transactions/${line.id}/reverse`)
+      .set({ Authorization: 'Bearer owner' })
+      .send({ idempotencyKey: 'page-reverse', reasonCode: 'CUSTOMER_RETURN' })
+      .expect(200);
+    const [closed] = (await console_('?status=CLOSED').get().expect(200)).body.items;
+    expect(closed).toMatchObject({ id: filed.id, status: 'RESOLVED', resolution: 'REVERSED', closedBy: null });
+    expect(closed.transaction).toMatchObject({ status: 'REVERSED' });
+    expect((await myDisputes()).body.disputes[0]).toMatchObject({ status: 'RESOLVED', resolution: 'REVERSED' });
+  });
+
+  it('closes a dispute when the store sends an earn of 0 points for the order', async () => {
+    const filed = (await file(notCredited('HD-ZERO')).expect(201)).body;
+    const earned = await ctx.app.get(EarnService).executeEarn(orgId, {
+      organizationEndUserId: member.memberId,
+      purchaseAmount: 1,
+      idempotencyKey: 'store-zero',
+      receiptReference: 'HD-ZERO',
+    });
+    expect(earned.status).toBe('CONFIRMED');
+    expect((await myDisputes()).body.disputes[0]).toMatchObject({
+      id: filed.id,
+      status: 'RESOLVED',
+      resolution: 'CREDITED',
+    });
+  });
+
+  it('takes no dispute at a paused or closed shop, and no membership id that is not one', async () => {
+    await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgId));
+    expect((await file(notCredited()).expect(409)).body.code).toBe('DISPUTE_SHOP_NOT_ACTIVE');
+    await ctx.http().post('/v1/me/programs/not-a-uuid/disputes').set(portal()).send(notCredited()).expect(404);
+    await ctx.http().get('/v1/me/programs/not-a-uuid/disputes').set(portal()).expect(404);
   });
 });

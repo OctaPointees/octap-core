@@ -25,7 +25,7 @@ import {
   lockIdempotencyKey,
   OperationPayloadConflictError,
 } from './operations.repository.js';
-import { closeCreditedDisputes } from './disputes.repository.js';
+import { closeCreditedDisputes, closeDisputesFixedElsewhere } from './disputes.repository.js';
 import { recordEvent } from './events.repository.js';
 import { deadlineBeforeClosing, requireNotClosing } from './organization-closures.repository.js';
 import { recordAudit } from './audit.repository.js';
@@ -895,6 +895,16 @@ export class CreditsRepository {
             levelMultiplierBps: params.level?.multiplierBps ?? null,
           })
           .returning();
+        // Confirmed at once, never on chain, so the confirm never closes the member's open "not
+        // credited" dispute for the order: close it here. One sent from a dispute is closed by its sender.
+        if (params.receiptReference)
+          await closeCreditedDisputes(tx, {
+            organizationId: params.organizationId,
+            organizationCustomerId: params.organizationEndUserId,
+            orderReference: params.receiptReference,
+            transactionId: transaction.id,
+            ...(typeof params.metadata?.disputeId === 'string' ? { exceptDisputeId: params.metadata.disputeId } : {}),
+          });
         // No event to audit it, so its own row: who recorded the purchase, in which call. A retry
         // returns above, so it is recorded once.
         if (hasRequestActor())
@@ -2250,6 +2260,11 @@ export class CreditsRepository {
       });
 
       await params.inTransaction?.(tx, reversal.id);
+      // Reversed outside its dispute (the transactions page, the API, a refund): that dispute is fixed too.
+      await closeDisputesFixedElsewhere(tx, params.organizationId, {
+        transactionId: params.original.id,
+        reversalId: reversal.id,
+      });
       return { reversal, reversedOriginal, newBalance: newConfirmedBalance };
     });
   }

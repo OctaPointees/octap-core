@@ -44,6 +44,18 @@ export const DISPUTE_REJECT_REASONS = [
 export type DisputeRejectReason = (typeof DISPUTE_REJECT_REASONS)[number];
 
 /**
+ * The reject reasons that fit each kind: an order not found or already credited only fits a purchase
+ * (`ALREADY_CREDITED` only one that earned nothing), never a voucher that didn't work or a line the
+ * member didn't make. Any other reason for the kind is a 400.
+ */
+export const DISPUTE_REJECT_REASONS_BY_KIND = {
+  NOT_CREDITED: ['ORDER_NOT_FOUND', 'ALREADY_CREDITED', 'AGAINST_TERMS', 'SUSPECTED_FRAUD', 'OTHER'],
+  RETURNED: ['ORDER_NOT_FOUND', 'AGAINST_TERMS', 'SUSPECTED_FRAUD', 'OTHER'],
+  VOUCHER_BROKEN: ['AGAINST_TERMS', 'SUSPECTED_FRAUD', 'OTHER'],
+  NOT_ME: ['AGAINST_TERMS', 'SUSPECTED_FRAUD', 'OTHER'],
+} as const satisfies Record<DisputeKind, readonly DisputeRejectReason[]>;
+
+/**
  * The reject reasons the member is told, because they can act on them. `SUSPECTED_FRAUD` and `OTHER`
  * stay the business's: the member reads one plain sentence instead.
  */
@@ -55,7 +67,9 @@ export const DISPUTE_REJECT_REASONS_SHOWN = [
 
 /**
  * The 409 `code`s of `POST /v1/me/programs/{membershipId}/disputes`: the line can't be disputed, it was
- * already given back, the order already earned, one is already open, or the member has `MEMBER_DISPUTE_OPEN_LIMIT` open here.
+ * already given back, the order already earned, one is already open, the member has
+ * `MEMBER_DISPUTE_OPEN_LIMIT` open here, or the shop is paused or closed (nobody there can answer).
+ * Order numbers match ignoring case and spaces.
  */
 export const DISPUTE_FILE_CONFLICTS = [
   'DISPUTE_NOT_DISPUTABLE',
@@ -63,7 +77,15 @@ export const DISPUTE_FILE_CONFLICTS = [
   'DISPUTE_ALREADY_CREDITED',
   'DISPUTE_ALREADY_OPEN',
   'DISPUTE_LIMIT',
+  'DISPUTE_SHOP_NOT_ACTIVE',
 ] as const;
+
+/**
+ * The 409 `code` of reject and resolve while points for the disputed order are on their way (an earn
+ * pending or waiting for budget): the dispute closes itself once they are confirmed. Cancel a waiting
+ * earn first to answer it another way.
+ */
+export const DISPUTE_POINTS_ON_THE_WAY = 'DISPUTE_POINTS_ON_THE_WAY';
 
 /** `POST /v1/me/programs/{membershipId}/disputes`. */
 export interface MemberPortalDisputeRequest {
@@ -104,6 +126,47 @@ export interface MemberPortalDisputesResponse {
   disputes: MemberPortalDispute[];
 }
 
+/** The disputed spend or claim, as OctaP holds it now. */
+export interface ConsoleDisputeTransaction {
+  id: string;
+  /** Points it took (a spend or a paid claim). */
+  pointsAmount: number;
+  /** `REVERSED` once it was given back, here or elsewhere. */
+  status: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REVERSED' | 'AWAITING_BUDGET';
+  receiptReference: string | null;
+  /** The voucher it bought, for a paid claim; null for a spend. */
+  voucherTitle: string | null;
+  createdAt: string;
+}
+
+/** The disputed used voucher copy, as OctaP holds it now. */
+export interface ConsoleDisputeVoucher {
+  id: string;
+  title: string;
+  serialCode: string;
+  status: 'AVAILABLE' | 'RESERVED' | 'REDEEMED' | 'EXPIRED' | 'CANCELLED';
+  redeemedAt: string | null;
+  /** The copy that replaced it, once reissued (from this dispute or elsewhere). */
+  reissuedOwnershipId: string | null;
+}
+
+/**
+ * `NOT_CREDITED`: the earn OctaP holds for the dispute's order number at this shop, by any member
+ * (case and spaces ignored), that didn't fail. One earn per order: when it is another member's, an
+ * earn from the dispute is refused.
+ */
+export interface ConsoleDisputeOrderEarn {
+  transactionId: string;
+  organizationEndUserId: string;
+  memberName: string | null;
+  /** The disputing member's own earn. */
+  sameMember: boolean;
+  status: 'PENDING' | 'CONFIRMED' | 'FAILED' | 'REVERSED' | 'AWAITING_BUDGET';
+  pointsAmount: number;
+  receiptReference: string;
+  createdAt: string;
+}
+
 /** One dispute in the console's inbox. */
 export interface ConsoleDispute extends Omit<MemberPortalDispute, 'rejectReason'> {
   organizationEndUserId: string;
@@ -117,8 +180,19 @@ export interface ConsoleDispute extends Omit<MemberPortalDispute, 'rejectReason'
   /** The transaction or copy that fixed it: the reversal, the earn or the new voucher. */
   resultTransactionId: string | null;
   resultVoucherOwnershipId: string | null;
-  /** Who closed it in the console; null while open or when the store's earn closed it. */
+  /** The status of `resultTransactionId`: an earn sent from the dispute is `FAILED` when it didn't go through. */
+  resultTransactionStatus: ConsoleDisputeTransaction['status'] | null;
+  /**
+   * Who closed it in the console; null while open, or when it closed on its own: the store's earn for
+   * the order confirmed, or the line was reversed or the voucher reissued outside the dispute.
+   */
   closedBy: string | null;
+  /** That staff member's name. */
+  closedByName: string | null;
+  /** What OctaP holds about what was disputed, to check before answering. */
+  transaction: ConsoleDisputeTransaction | null;
+  voucher: ConsoleDisputeVoucher | null;
+  orderEarn: ConsoleDisputeOrderEarn | null;
 }
 
 /** `GET /v1/console/organizations/{organizationId}/disputes`: newest first, at most 200. */
@@ -126,10 +200,16 @@ export interface ConsoleDisputesResponse {
   items: ConsoleDispute[];
 }
 
-/** `POST .../disputes/{id}/reject`: Owner or Business Developer. */
+/**
+ * `POST .../disputes/{id}/reject`: Owner or Business Developer, with a reason that fits the kind
+ * (`DISPUTE_REJECT_REASONS_BY_KIND`). A 409 `DISPUTE_POINTS_ON_THE_WAY` while points for it are on their way.
+ */
 export type ConsoleRejectDisputeRequest = ReasonInput<DisputeRejectReason>;
 
-/** `POST .../disputes/{id}/resolve`: Owner or Business Developer, for a fix made outside OctaP. */
+/**
+ * `POST .../disputes/{id}/resolve`: Owner or Business Developer, for a fix made outside OctaP: nothing
+ * changes in OctaP. A 409 `DISPUTE_POINTS_ON_THE_WAY` while points for it are on their way.
+ */
 export interface ConsoleResolveDisputeRequest {
   note?: string;
 }
@@ -145,7 +225,8 @@ export interface ConsoleReissueDisputeRequest {
 /**
  * `POST .../disputes/{id}/credit` (`NOT_CREDITED`): the Owner, with an email code. An earn for the
  * dispute's order, as an API earn: the current earn rate, levels, campaigns and budget, and one earn per
- * order number. The dispute closes when the points are confirmed.
+ * order number (case and spaces ignored, so a member's "hd 0012" is the store's "HD-0012"): a 409
+ * `ORDER_ALREADY_EARNED` naming that earn otherwise. The dispute closes when the points are confirmed.
  */
 export interface ConsoleCreditDisputeRequest {
   /** Whole ₫; the member's amount by default in the console. */

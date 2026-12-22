@@ -21877,11 +21877,67 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
           "string"
         ]
       },
+      "resultTransactionStatus": {
+        "description": "The status of `resultTransactionId`: an earn sent from the dispute is `FAILED` when it didn't go through.",
+        "anyOf": [
+          {
+            "enum": [
+              "AWAITING_BUDGET",
+              "CONFIRMED",
+              "FAILED",
+              "PENDING",
+              "REVERSED"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "closedBy": {
-        "description": "Who closed it in the console; null while open or when the store's earn closed it.",
+        "description": "Who closed it in the console; null while open, or when it closed on its own: the store's earn for\nthe order confirmed, or the line was reversed or the voucher reissued outside the dispute.",
         "type": [
           "null",
           "string"
+        ]
+      },
+      "closedByName": {
+        "description": "That staff member's name.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "transaction": {
+        "description": "What OctaP holds about what was disputed, to check before answering.",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConsoleDisputeTransaction"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "voucher": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConsoleDisputeVoucher"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "orderEarn": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConsoleDisputeOrderEarn"
+          },
+          {
+            "type": "null"
+          }
         ]
       },
       "resolution": {
@@ -21958,11 +22014,13 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     "required": [
       "closedAt",
       "closedBy",
+      "closedByName",
       "createdAt",
       "id",
       "kind",
       "memberName",
       "note",
+      "orderEarn",
       "orderReference",
       "organizationEndUserId",
       "purchaseAmount",
@@ -21972,10 +22030,158 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "resolution",
       "resolveNote",
       "resultTransactionId",
+      "resultTransactionStatus",
       "resultVoucherOwnershipId",
       "status",
+      "transaction",
       "transactionId",
+      "voucher",
       "voucherOwnershipId"
+    ]
+  },
+  "ConsoleDisputeOrderEarn": {
+    "description": "`NOT_CREDITED`: the earn OctaP holds for the dispute's order number at this shop, by any member\n(case and spaces ignored), that didn't fail. One earn per order: when it is another member's, an\nearn from the dispute is refused.",
+    "type": "object",
+    "properties": {
+      "transactionId": {
+        "type": "string"
+      },
+      "organizationEndUserId": {
+        "type": "string"
+      },
+      "memberName": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "sameMember": {
+        "description": "The disputing member's own earn.",
+        "type": "boolean"
+      },
+      "status": {
+        "enum": [
+          "AWAITING_BUDGET",
+          "CONFIRMED",
+          "FAILED",
+          "PENDING",
+          "REVERSED"
+        ],
+        "type": "string"
+      },
+      "pointsAmount": {
+        "type": "number"
+      },
+      "receiptReference": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "createdAt",
+      "memberName",
+      "organizationEndUserId",
+      "pointsAmount",
+      "receiptReference",
+      "sameMember",
+      "status",
+      "transactionId"
+    ]
+  },
+  "ConsoleDisputeTransaction": {
+    "description": "The disputed spend or claim, as OctaP holds it now.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "pointsAmount": {
+        "description": "Points it took (a spend or a paid claim).",
+        "type": "number"
+      },
+      "status": {
+        "description": "`REVERSED` once it was given back, here or elsewhere.",
+        "enum": [
+          "AWAITING_BUDGET",
+          "CONFIRMED",
+          "FAILED",
+          "PENDING",
+          "REVERSED"
+        ],
+        "type": "string"
+      },
+      "receiptReference": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "voucherTitle": {
+        "description": "The voucher it bought, for a paid claim; null for a spend.",
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "createdAt",
+      "id",
+      "pointsAmount",
+      "receiptReference",
+      "status",
+      "voucherTitle"
+    ]
+  },
+  "ConsoleDisputeVoucher": {
+    "description": "The disputed used voucher copy, as OctaP holds it now.",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "serialCode": {
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "AVAILABLE",
+          "CANCELLED",
+          "EXPIRED",
+          "REDEEMED",
+          "RESERVED"
+        ],
+        "type": "string"
+      },
+      "redeemedAt": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "reissuedOwnershipId": {
+        "description": "The copy that replaced it, once reissued (from this dispute or elsewhere).",
+        "type": [
+          "null",
+          "string"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "redeemedAt",
+      "reissuedOwnershipId",
+      "serialCode",
+      "status",
+      "title"
     ]
   },
   "MemberPortalDispute": {
