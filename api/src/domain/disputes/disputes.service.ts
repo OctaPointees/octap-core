@@ -23,7 +23,8 @@ import {
   type TraceWrite,
 } from '@octap/contracts';
 import type { DrizzleDb } from '#infra/db/postgres.provider.js';
-import { ConsoleAccessError } from '#infra/db/repositories/console-access.js';
+import { recordPlatformRead } from '#infra/db/repositories/audit.repository.js';
+import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-access.js';
 import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import {
   closeDispute,
@@ -297,21 +298,45 @@ export class DisputesService {
   }
 
   async list(userId: string, organizationId: string, status: unknown): Promise<ConsoleDisputesResponse> {
-    const statuses: DisputeStatus[] =
-      status === undefined
-        ? ['OPEN', 'RESOLVED', 'REJECTED']
-        : status === 'OPEN'
-          ? ['OPEN']
-          : status === 'CLOSED'
-            ? ['RESOLVED', 'REJECTED']
-            : [];
-    if (!statuses.length) throw new BadRequestException('status must be OPEN or CLOSED');
+    const statuses = statusesOf(status);
     const rows = await this.as<Awaited<ReturnType<DisputesRepository['forOrganization']>>>(
       'read',
       userId,
       organizationId,
       (tx) => this.repo.forOrganization(tx, organizationId, statuses),
     );
+    return this.withContext(organizationId, rows);
+  }
+
+  /**
+   * The same list for a System Admin, of any organization in any status (suspension, closure, a
+   * complaint to OctaP). View only: OctaP never resolves a dispute for the business. The read is
+   * recorded in the organization's audit log (`platform.disputes.read`) after it succeeds.
+   */
+  async platformList(userId: string, organizationId: string, status: unknown): Promise<ConsoleDisputesResponse> {
+    const statuses = statusesOf(status);
+    let rows: Awaited<ReturnType<DisputesRepository['forOrganization']>>;
+    try {
+      rows = await this.access.withPlatformAdmin(userId, organizationId, async (tx) => {
+        const db = tx as unknown as DrizzleDb;
+        const found = await this.repo.forOrganization(db, organizationId, statuses);
+        await recordPlatformRead(db, organizationId, 'platform.disputes.read', {
+          filters: { status: typeof status === 'string' ? status : null },
+        });
+        return found;
+      });
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      throw error;
+    }
+    return this.withContext(organizationId, rows);
+  }
+
+  private async withContext(
+    organizationId: string,
+    rows: Awaited<ReturnType<DisputesRepository['forOrganization']>>,
+  ): Promise<ConsoleDisputesResponse> {
     const context = await this.repo.context(
       organizationId,
       rows.map((row) => row.dispute),
@@ -484,4 +509,18 @@ export class DisputesService {
       );
     return this.view(organizationId, disputeId);
   }
+}
+
+/** The statuses a dispute list asks for: all, `OPEN`, or `CLOSED` (resolved or rejected). */
+function statusesOf(status: unknown): DisputeStatus[] {
+  const statuses: DisputeStatus[] =
+    status === undefined
+      ? ['OPEN', 'RESOLVED', 'REJECTED']
+      : status === 'OPEN'
+        ? ['OPEN']
+        : status === 'CLOSED'
+          ? ['RESOLVED', 'REJECTED']
+          : [];
+  if (!statuses.length) throw new BadRequestException('status must be OPEN or CLOSED');
+  return statuses;
 }

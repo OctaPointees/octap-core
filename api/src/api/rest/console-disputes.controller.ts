@@ -14,7 +14,7 @@ import {
 import type { ConsoleDispute, ConsoleDisputesResponse } from '@octap/contracts';
 import { DisputesService } from '#domain/disputes/disputes.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
-import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
+import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type {
   ConsoleCreditDisputeBodyDto,
   ConsoleDisputesQueryDto,
@@ -104,5 +104,28 @@ export class ConsoleDisputesController {
     @Body() body: ConsoleCreditDisputeBodyDto,
   ): Promise<ConsoleDispute> {
     return this.disputes.credit(req.consoleIdentity.user.id, orgId, disputeId, body);
+  }
+}
+
+/**
+ * A System Admin's view of one organization's disputes, in any status of the organization: how many
+ * are open, how old, and how the closed ones ended. View only; OctaP never resolves one for the
+ * business. Each read is recorded in the organization's audit log (`platform.disputes.read`).
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@PlatformAdminOnly()
+@Controller('v1/platform/organizations/:organizationId/disputes')
+export class PlatformDisputesController {
+  constructor(private readonly disputes: DisputesService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  list(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: ConsoleDisputesQueryDto,
+  ): Promise<ConsoleDisputesResponse> {
+    return this.disputes.platformList(req.consoleIdentity.user.id, orgId, query?.status);
   }
 }

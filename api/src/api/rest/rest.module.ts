@@ -70,7 +70,7 @@ import { ConsoleAuditLogController } from './console-audit-log.controller.js';
 import { ConsoleEvidenceController } from './console-evidence.controller.js';
 import { ConsoleAssistantController } from './console-assistant.controller.js';
 import { ConsoleRequestLogsController } from './console-request-logs.controller.js';
-import { ConsoleTraceController } from './console-trace.controller.js';
+import { ConsoleTraceController, PlatformTraceController } from './console-trace.controller.js';
 import {
   ConsoleLicenseController,
   ConsoleLicenseOrdersController,
@@ -87,7 +87,7 @@ import { PlatformPaymentTransfersController } from './platform-payment-transfers
 import { PlatformObservabilityController } from './platform-observability.controller.js';
 import { PlatformMembersController } from './platform-members.controller.js';
 import { PlatformPeopleController } from './platform-people.controller.js';
-import { ConsoleDisputesController } from './console-disputes.controller.js';
+import { ConsoleDisputesController, PlatformDisputesController } from './console-disputes.controller.js';
 import { PlatformApiCredentialsController } from './platform-api-credentials.controller.js';
 import { PlatformTestMessagesController } from './platform-test-messages.controller.js';
 import {
@@ -162,11 +162,13 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     ConsoleSandboxController,
     ConsoleRequestLogsController,
     ConsoleTraceController,
+    PlatformTraceController,
     PlatformObservabilityController,
     PlatformMembersController,
     PlatformPeopleController,
     PlatformApiCredentialsController,
     ConsoleDisputesController,
+    PlatformDisputesController,
     PlatformTestMessagesController,
     ConsoleNotificationsController,
     PlatformNotificationsController,

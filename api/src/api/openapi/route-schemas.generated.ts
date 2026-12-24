@@ -15179,6 +15179,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "vouchers"
     ]
   },
+  "PlatformDisputesController_list_Query": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "description": "`OPEN`, or `CLOSED` (resolved and rejected); omitted: all.",
+        "enum": [
+          "CLOSED",
+          "OPEN"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "PlatformDisputesController_list_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/disputes`: newest first, at most 200.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConsoleDispute"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
   "PlatformHealthController_report_Response": {
     "type": "object",
     "properties": {
@@ -18919,6 +18947,89 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "valid"
+    ]
+  },
+  "PlatformTraceController_trace_Query": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "description": "A request id, transaction id, voucher copy id, serial, Sui digest or order reference.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "key"
+    ]
+  },
+  "PlatformTraceController_trace_Response": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "NOT_FOUND"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "status"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "CHOOSE"
+          },
+          "key": {
+            "type": "string"
+          },
+          "matchedAs": {
+            "$ref": "#/components/schemas/TraceKeyKind"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceChoice"
+            }
+          }
+        },
+        "required": [
+          "choices",
+          "key",
+          "matchedAs",
+          "status"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "FOUND"
+          },
+          "key": {
+            "type": "string"
+          },
+          "matchedAs": {
+            "$ref": "#/components/schemas/TraceKeyKind"
+          },
+          "trace": {
+            "$ref": "#/components/schemas/Trace"
+          }
+        },
+        "required": [
+          "key",
+          "matchedAs",
+          "status",
+          "trace"
+        ]
+      }
     ]
   },
   "PlatformVerificationsController_approve_Body": {

@@ -12228,6 +12228,65 @@
         "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console)."
       }
     },
+    "/v1/platform/organizations/{organizationId}/trace": {
+      "get": {
+        "operationId": "PlatformTraceController_trace",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "key",
+            "in": "query",
+            "required": true,
+            "description": "A request id, transaction id, voucher copy id, serial, Sui digest or order reference.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformTraceController_trace_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Trace"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
     "/v1/platform/analytics/summary": {
       "get": {
         "operationId": "PlatformObservabilityController_platformSummary",
@@ -14388,6 +14447,69 @@
             }
           }
         }
+      }
+    },
+    "/v1/platform/organizations/{organizationId}/disputes": {
+      "get": {
+        "operationId": "PlatformDisputesController_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`OPEN`, or `CLOSED` (resolved and rejected); omitted: all.",
+            "schema": {
+              "enum": [
+                "CLOSED",
+                "OPEN"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformDisputesController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Disputes"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
       }
     },
     "/v1/platform/test-messages/status": {
@@ -23258,6 +23380,9 @@
       "name": "Platform Change Requests"
     },
     {
+      "name": "Platform Disputes"
+    },
+    {
       "name": "Platform Founder Change Documents"
     },
     {
@@ -23313,6 +23438,9 @@
     },
     {
       "name": "Platform Test Messages"
+    },
+    {
+      "name": "Platform Trace"
     },
     {
       "name": "Platform Verifications"
@@ -38541,6 +38669,34 @@
           "vouchers"
         ]
       },
+      "PlatformDisputesController_list_Query": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "description": "`OPEN`, or `CLOSED` (resolved and rejected); omitted: all.",
+            "enum": [
+              "CLOSED",
+              "OPEN"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "PlatformDisputesController_list_Response": {
+        "description": "`GET /v1/console/organizations/{organizationId}/disputes`: newest first, at most 200.",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsoleDispute"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "PlatformHealthController_report_Response": {
         "type": "object",
         "properties": {
@@ -42281,6 +42437,89 @@
         },
         "required": [
           "valid"
+        ]
+      },
+      "PlatformTraceController_trace_Query": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "description": "A request id, transaction id, voucher copy id, serial, Sui digest or order reference.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "PlatformTraceController_trace_Response": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "NOT_FOUND"
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "CHOOSE"
+              },
+              "key": {
+                "type": "string"
+              },
+              "matchedAs": {
+                "$ref": "#/components/schemas/TraceKeyKind"
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TraceChoice"
+                }
+              }
+            },
+            "required": [
+              "choices",
+              "key",
+              "matchedAs",
+              "status"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "FOUND"
+              },
+              "key": {
+                "type": "string"
+              },
+              "matchedAs": {
+                "$ref": "#/components/schemas/TraceKeyKind"
+              },
+              "trace": {
+                "$ref": "#/components/schemas/Trace"
+              }
+            },
+            "required": [
+              "key",
+              "matchedAs",
+              "status",
+              "trace"
+            ]
+          }
         ]
       },
       "PlatformVerificationsController_approve_Body": {

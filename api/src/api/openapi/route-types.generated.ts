@@ -8,7 +8,7 @@ import type { ConsoleAssistantUsageController } from '../rest/console-assistant-
 import type { ConsoleAssistantController } from '../rest/console-assistant.controller.js';
 import type { ConsoleAuditLogController } from '../rest/console-audit-log.controller.js';
 import type { ConsoleCampaignsController } from '../rest/console-campaigns.controller.js';
-import type { ConsoleDisputesController } from '../rest/console-disputes.controller.js';
+import type { ConsoleDisputesController, PlatformDisputesController } from '../rest/console-disputes.controller.js';
 import type { ConsoleEmailCodeController } from '../rest/console-email-code.controller.js';
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
 import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
@@ -23,7 +23,7 @@ import type { ConsoleRefundPolicyController } from '../rest/console-refund-polic
 import type { ConsoleRequestLogsController } from '../rest/console-request-logs.controller.js';
 import type { ConsoleRewardsController } from '../rest/console-rewards.controller.js';
 import type { ConsoleSandboxController } from '../rest/console-sandbox.controller.js';
-import type { ConsoleTraceController } from '../rest/console-trace.controller.js';
+import type { ConsoleTraceController, PlatformTraceController } from '../rest/console-trace.controller.js';
 import type { ConsoleVoucherBatchesController } from '../rest/console-voucher-batches.controller.js';
 import type { ConsoleWebhooksController } from '../rest/console-webhooks.controller.js';
 import type { CreditsController } from '../rest/credits.controller.js';
@@ -150,6 +150,8 @@ export type ConsoleDisputesController_reissue_Response = Awaited<ReturnType<Cons
 export type ConsoleDisputesController_reissue_Body = Parameters<ConsoleDisputesController['reissue']>[3];
 export type ConsoleDisputesController_credit_Response = Awaited<ReturnType<ConsoleDisputesController['credit']>>;
 export type ConsoleDisputesController_credit_Body = Parameters<ConsoleDisputesController['credit']>[3];
+export type PlatformDisputesController_list_Response = Awaited<ReturnType<PlatformDisputesController['list']>>;
+export type PlatformDisputesController_list_Query = Parameters<PlatformDisputesController['list']>[2];
 export type ConsoleEmailCodeController_sendEmailCode_Response = Awaited<ReturnType<ConsoleEmailCodeController['sendEmailCode']>>;
 export type ConsoleEmailCodeController_verifyEmailCode_Response = Awaited<ReturnType<ConsoleEmailCodeController['verifyEmailCode']>>;
 export type ConsoleEmailCodeController_verifyEmailCode_Body = Parameters<ConsoleEmailCodeController['verifyEmailCode']>[2];
@@ -333,6 +335,8 @@ export type ConsoleSandboxController_redeem_Body = Parameters<ConsoleSandboxCont
 export type ConsoleSandboxController_reset_Response = Awaited<ReturnType<ConsoleSandboxController['reset']>>;
 export type ConsoleTraceController_trace_Response = Awaited<ReturnType<ConsoleTraceController['trace']>>;
 export type ConsoleTraceController_trace_Query = Parameters<ConsoleTraceController['trace']>[2];
+export type PlatformTraceController_trace_Response = Awaited<ReturnType<PlatformTraceController['trace']>>;
+export type PlatformTraceController_trace_Query = Parameters<PlatformTraceController['trace']>[2];
 export type ConsoleVoucherBatchesController_create_Response = Awaited<ReturnType<ConsoleVoucherBatchesController['create']>>;
 export type ConsoleVoucherBatchesController_create_Body = Parameters<ConsoleVoucherBatchesController['create']>[2];
 export type ConsoleVoucherBatchesController_list_Response = Awaited<ReturnType<ConsoleVoucherBatchesController['list']>>;

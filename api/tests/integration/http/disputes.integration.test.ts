@@ -452,4 +452,59 @@ describe('member disputes', () => {
     expect((await openItems('owner')).some((item) => item.kind === 'memberDispute')).toBe(false);
     expect(await platform()).toEqual({ count: 0, oldestOpenedAt: null });
   });
+
+  it("shows a System Admin the shop's disputes, view only, in any status of the shop, each read in its audit log", async () => {
+    const line = await spend(300);
+    const filed = (await file({ kind: 'RETURNED', transactionId: line.id }).expect(201)).body;
+    const platform = (query: Record<string, string> = {}, actor: Actor = 'admin', org = orgId) =>
+      ctx
+        .http()
+        .get(`/v1/platform/organizations/${org}/disputes`)
+        .query(query)
+        .set({ Authorization: `Bearer ${actor}` });
+    const reads = () =>
+      ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(and(eq(schema.auditLog.organizationId, orgId), eq(schema.auditLog.action, 'platform.disputes.read')));
+
+    // The same list the team reads.
+    const team = (await console_('').get().expect(200)).body;
+    expect((await platform().expect(200)).body).toEqual(team);
+    expect((await platform({ status: 'OPEN' }).expect(200)).body.items.map((d: { id: string }) => d.id)).toEqual([
+      filed.id,
+    ]);
+    expect((await platform({ status: 'CLOSED' }).expect(200)).body.items).toEqual([]);
+    const recorded = (await reads()).map((row) => row.changes);
+    expect(recorded).toHaveLength(3);
+    expect(recorded).toEqual(
+      expect.arrayContaining([
+        { filters: { status: null } },
+        { filters: { status: 'OPEN' } },
+        { filters: { status: 'CLOSED' } },
+      ]),
+    );
+
+    // A suspended shop stays open to the System Admin.
+    await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgId));
+    expect((await platform().expect(200)).body.items).toHaveLength(1);
+
+    // Nobody else, and nothing recorded for a refused or bad call.
+    const before = (await reads()).length;
+    await platform({}, 'owner').expect(403);
+    await platform({}, 'developer').expect(403);
+    await platform({}, 'stranger').expect(403);
+    await ctx.http().get(`/v1/platform/organizations/${orgId}/disputes`).expect(401);
+    await platform({}, 'admin', randomUUID()).expect(404);
+    await platform({ status: 'RESOLVED' }).expect(400);
+    expect(await reads()).toHaveLength(before);
+
+    // View only: the team's actions stay the team's.
+    await ctx
+      .http()
+      .post(`/v1/console/organizations/${orgId}/disputes/${filed.id}/resolve`)
+      .set({ Authorization: 'Bearer admin' })
+      .send({})
+      .expect(403);
+  });
 });

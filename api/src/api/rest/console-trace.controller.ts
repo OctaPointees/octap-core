@@ -2,7 +2,7 @@ import { Controller, Get, Header, Param, ParseUUIDPipe, Query, Req, UseGuards } 
 import type { TraceResult } from '@octap/contracts';
 import { TraceService } from '#domain/developer/trace.service.js';
 import { Public } from '#infra/auth/public.decorator.js';
-import { ConsoleAccessGuard, type ConsoleRequest } from './console-access.guard.js';
+import { ConsoleAccessGuard, PlatformAdminOnly, type ConsoleRequest } from './console-access.guard.js';
 import type { TraceQueryDto } from '../dto/console.dto.js';
 
 /**
@@ -24,5 +24,28 @@ export class ConsoleTraceController {
     @Query() query: TraceQueryDto,
   ): Promise<TraceResult> {
     return this.traces.trace(req.consoleIdentity.user.id, orgId, query);
+  }
+}
+
+/**
+ * The same trace for a System Admin, for any organization (disputes, suspension, closure). View only:
+ * no Cancel or any other action is offered here. Each read is recorded in the organization's audit
+ * log (`platform.trace.read`).
+ */
+@Public()
+@UseGuards(ConsoleAccessGuard)
+@PlatformAdminOnly()
+@Controller('v1/platform/organizations/:organizationId/trace')
+export class PlatformTraceController {
+  constructor(private readonly traces: TraceService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  trace(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Query() query: TraceQueryDto,
+  ): Promise<TraceResult> {
+    return this.traces.platformTrace(req.consoleIdentity.user.id, orgId, query);
   }
 }
