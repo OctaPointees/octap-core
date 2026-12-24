@@ -23,6 +23,8 @@ function setup(access: 'granted' | 'denied' | 'broken' = 'granted') {
     disable: vi.fn(async () => ({ id: 'ep' })),
     enable: vi.fn(async () => ({ id: 'ep' })),
     rotateSecret: vi.fn(async () => ({ id: 'ep', secret: 'whsec_y' })),
+    changeUrl: vi.fn(async () => ({ id: 'ep' })),
+    remove: vi.fn(async () => ({ id: 'ep', deleted: true })),
     sendTest: vi.fn(async () => ({ eventId: 'ev' })),
   };
   const deliveries = { list: vi.fn(async () => []), replay: vi.fn(async () => ({ id: 'dl' })) };
@@ -68,14 +70,27 @@ describe('ConsoleWebhooksService', () => {
     await service.disableEndpoint('user', 'org', 'ep');
     await service.enableEndpoint('user', 'org', 'ep');
     await service.rotateSecret('user', 'org', 'ep');
+    await service.changeEndpointUrl('user', 'org', 'ep', { url: 'https://y' });
+    await service.deleteEndpoint('user', 'org', 'ep');
 
-    expect(withOwnerAccess).toHaveBeenCalledTimes(4);
+    expect(withOwnerAccess).toHaveBeenCalledTimes(6);
     for (const call of withOwnerAccess.mock.calls) expect(call.slice(0, 2)).toEqual(['user', 'org']);
     expect(withEditorAccess).not.toHaveBeenCalled();
     expect(endpoints.register).toHaveBeenCalledWith('org', 'https://x', 'pos', 'tx', undefined);
     expect(endpoints.disable).toHaveBeenCalledWith('org', 'ep', 'tx');
     expect(endpoints.enable).toHaveBeenCalledWith('org', 'ep', 'tx');
     expect(endpoints.rotateSecret).toHaveBeenCalledWith('org', 'ep', 'tx');
+    expect(endpoints.changeUrl).toHaveBeenCalledWith('org', 'ep', 'https://y', 'tx');
+    expect(endpoints.remove).toHaveBeenCalledWith('org', 'ep', 'tx');
+  });
+
+  it("checks a URL change's body before the database: only `url`, a string", () => {
+    const { service, withOwnerAccess } = setup();
+    for (const body of [null, [], {}, { url: 7 }, { url: 'https://x', secret: 'whsec' }])
+      expect(() => service.changeEndpointUrl('user', 'org', 'ep', body as never)).toThrow(
+        expect.objectContaining({ status: 400 }),
+      );
+    expect(withOwnerAccess).not.toHaveBeenCalled();
   });
 
   it('checks the body before the database', () => {

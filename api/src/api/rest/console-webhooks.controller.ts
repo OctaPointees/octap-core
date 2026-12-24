@@ -1,12 +1,14 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -17,6 +19,7 @@ import { TestEventThrottledException } from '#domain/webhooks/webhook-endpoints.
 import { Public } from '#infra/auth/public.decorator.js';
 import { ConsoleAccessGuard, McpWritable, type ConsoleRequest } from './console-access.guard.js';
 import type {
+  ChangeWebhookEndpointUrlBodyDto,
   ConsoleWebhookDeliveryQueryDto,
   RegisterWebhookEndpointBodyDto,
   ReplayWebhookDeliveriesBodyDto,
@@ -66,6 +69,32 @@ export class ConsoleWebhooksController {
     @Body() body: UpdateWebhookEndpointBodyDto,
   ) {
     return this.webhooks.updateEndpoint(req.consoleIdentity.user.id, orgId, id, body);
+  }
+
+  /**
+   * Where its events go from now on; its secret stays. Owner only, from the console: never through MCP,
+   * like registering, since it chooses where the organization's events are sent.
+   */
+  @Put('endpoints/:id/url')
+  @Header('Cache-Control', 'no-store')
+  changeEndpointUrl(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: ChangeWebhookEndpointUrlBodyDto,
+  ) {
+    return this.webhooks.changeEndpointUrl(req.consoleIdentity.user.id, orgId, id, body);
+  }
+
+  /** Deletes it with its deliveries and their attempts. Owner only, from the console: never through MCP. */
+  @Delete('endpoints/:id')
+  @Header('Cache-Control', 'no-store')
+  deleteEndpoint(
+    @Req() req: ConsoleRequest,
+    @Param('organizationId', ParseUUIDPipe) orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.webhooks.deleteEndpoint(req.consoleIdentity.user.id, orgId, id);
   }
 
   /**

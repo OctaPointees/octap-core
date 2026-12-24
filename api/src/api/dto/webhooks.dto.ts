@@ -15,6 +15,11 @@ export interface UpdateWebhookEndpointBodyDto {
   description?: string | null;
 }
 
+export interface ChangeWebhookEndpointUrlBodyDto {
+  /** The http(s) URL its events go to from now on; deliveries still pending go there on their next try. */
+  url: string;
+}
+
 export interface ReplayWebhookDeliveriesBodyDto {
   /** An ISO 8601 time: DEAD_LETTER deliveries created at or after it. */
   since: string;

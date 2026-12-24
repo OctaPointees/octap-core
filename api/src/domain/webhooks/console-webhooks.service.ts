@@ -55,7 +55,7 @@ import { WebhookDeliveryService } from './webhook-delivery.service.js';
  * - Owner or Business Developer: list endpoints and deliveries, send a test event, replay a
  *   dead-lettered delivery. That is what building and debugging an integration takes, and none of it
  *   changes where events go or how they are signed: a replay resends an event already recorded.
- * - Owner only: register, disable, enable and rotate a secret. Registering chooses where the
+ * - Owner only: register, change the URL, delete, disable, enable and rotate a secret. Registering chooses where the
  *   organization's events are sent and returns the signing secret; the others can break a live
  *   integration at once. This is the same line as for API keys, where only the Owner manages a live
  *   `write` key.
@@ -114,6 +114,21 @@ export class ConsoleWebhooksService {
     const extra = Object.keys(input).filter((key) => key !== 'eventTypes' && key !== 'description');
     if (extra.length > 0) throw new BadRequestException(`Unsupported fields: ${extra.join(', ')}`);
     return this.owner(userId, orgId, (tx) => this.endpoints.update(orgId, endpointId, input, tx));
+  }
+
+  /** Where its events go. Owner only, like registering: it chooses where the events are sent. */
+  changeEndpointUrl(userId: string, orgId: string, endpointId: string, input: { url?: unknown }) {
+    if (!input || typeof input !== 'object' || Array.isArray(input))
+      throw new BadRequestException('Webhook endpoint body must be an object');
+    const extra = Object.keys(input).filter((key) => key !== 'url');
+    if (extra.length > 0) throw new BadRequestException(`Unsupported fields: ${extra.join(', ')}`);
+    if (typeof input.url !== 'string') throw new BadRequestException('url is required');
+    return this.owner(userId, orgId, (tx) => this.endpoints.changeUrl(orgId, endpointId, input.url, tx));
+  }
+
+  /** Deletes it with its deliveries. Owner only. */
+  deleteEndpoint(userId: string, orgId: string, endpointId: string) {
+    return this.owner(userId, orgId, (tx) => this.endpoints.remove(orgId, endpointId, tx));
   }
 
   disableEndpoint(userId: string, orgId: string, endpointId: string) {

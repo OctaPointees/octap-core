@@ -177,6 +177,59 @@ export class WebhooksRepository {
     });
   }
 
+  /**
+   * Sends its events to another URL from now on: deliveries still pending go there on their next try.
+   * A new receiver starts with no failing streak; an endpoint OctaP turned off stays off until the
+   * Owner turns it on. Undefined: not found.
+   */
+  async changeEndpointUrl(organizationId: string, endpointId: string, url: string, db: DrizzleDb = this.db) {
+    return withTenant(db, organizationId, async (tx) => {
+      const [before] = await tx
+        .select()
+        .from(webhookEndpoints)
+        .where(and(eq(webhookEndpoints.id, endpointId), eq(webhookEndpoints.organizationId, organizationId)))
+        .for('update');
+      if (!before) return undefined;
+      if (before.url === url) return before;
+      const [updated] = await tx
+        .update(webhookEndpoints)
+        .set({ url, failingSince: null, lastFailureAt: null, updatedAt: new Date() })
+        .where(eq(webhookEndpoints.id, endpointId))
+        .returning();
+      await recordAudit(tx, {
+        organizationId,
+        action: 'webhook_endpoint.url_changed',
+        targetType: 'webhook_endpoint',
+        targetId: endpointId,
+        // Only the origins: a webhook path often carries a token, and this row can never be purged.
+        changes: { origin: { from: new URL(before.url).origin, to: new URL(updated.url).origin } },
+      });
+      return updated;
+    });
+  }
+
+  /**
+   * Deletes the endpoint with its deliveries and their attempts: nothing more is sent to it. The
+   * events stay, for the other endpoints and `GET /v1/events`. False: not found.
+   */
+  async deleteEndpoint(organizationId: string, endpointId: string, db: DrizzleDb = this.db) {
+    return withTenant(db, organizationId, async (tx) => {
+      const [deleted] = await tx
+        .delete(webhookEndpoints)
+        .where(and(eq(webhookEndpoints.id, endpointId), eq(webhookEndpoints.organizationId, organizationId)))
+        .returning();
+      if (!deleted) return false;
+      await recordAudit(tx, {
+        organizationId,
+        action: 'webhook_endpoint.deleted',
+        targetType: 'webhook_endpoint',
+        targetId: endpointId,
+        changes: { origin: new URL(deleted.url).origin },
+      });
+      return true;
+    });
+  }
+
   async listEndpoints(organizationId: string, db: DrizzleDb = this.db) {
     return withTenant(db, organizationId, (tx) =>
       tx.query.webhookEndpoints.findMany({
