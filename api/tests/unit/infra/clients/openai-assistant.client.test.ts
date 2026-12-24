@@ -203,6 +203,19 @@ describe('OpenAiAssistantClient (OCT-308)', () => {
     expect((client.params[1].input as unknown[]).length).toBe(4);
   });
 
+  it("says the time right before the question, with Core's authority, and never in the prompt", async () => {
+    const client = new ScriptedClient({ events: [] });
+    await collect(client, request({ now: '[OctaP] The time now is 14:35.', page: '[Open page: campaigns.]' }));
+    const input = client.params[0].input as Array<{ role: string; content: string }>;
+    expect(input.slice(-3)).toEqual([
+      { role: 'developer', content: '[OctaP] The time now is 14:35.' },
+      { role: 'user', content: '[Open page: campaigns.]' },
+      { role: 'user', content: 'Her balance?' },
+    ]);
+    expect(input.filter(({ content }) => content.includes('The time now is'))).toHaveLength(1);
+    expect(JSON.stringify(client.params[0].instructions ?? '')).not.toContain('The time now is');
+  });
+
   it('asks for a title on the first question of a chat only', async () => {
     const client = new ScriptedClient({ events: [] });
     await collect(client, request({ isFirst: true, messages: [{ role: 'user', text: 'Hi' }] }));

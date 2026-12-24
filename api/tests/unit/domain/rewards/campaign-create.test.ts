@@ -16,6 +16,15 @@ describe('parseCreate: a campaign window is not in the past', () => {
     expect(() => parseCreate({ name: 'Now', startsAt: at(-PAST_DATE_GRACE_MS), endsAt: at(HOUR) }, now)).not.toThrow();
   });
 
+  it('starts now when the start is left out, but never takes null for it', () => {
+    expect(parseCreate({ name: 'Now', endsAt: at(HOUR) }, now)).toMatchObject({
+      startsAt: new Date(now),
+      endsAt: new Date(now + HOUR),
+    });
+    expect(() => parseCreate({ name: 'Over', endsAt: at(-HOUR) }, now)).toThrow('endsAt must be in the future');
+    expect(() => parseCreate({ name: 'Null', startsAt: null, endsAt: at(HOUR) }, now)).toThrow(BadRequestException);
+  });
+
   it('refuses a start in the past', () => {
     expect(() => parseCreate({ name: 'Late', startsAt: at(-HOUR), endsAt: at(48 * HOUR) }, now)).toThrow(
       new BadRequestException('startsAt cannot be in the past'),

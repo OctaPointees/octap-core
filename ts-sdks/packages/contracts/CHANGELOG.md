@@ -2,6 +2,9 @@
 
 ## 0.11.1
 
+**A campaign can start now.** `CreateCampaignRequest.startsAt` is optional: left out, the campaign starts
+when Core creates it. `CampaignDto.startsAt` is still always a time. Additive for callers that send it.
+
 **What an organization has set up so far.** `ConsoleSetupSummary`
 (`GET /v1/console/organizations/{organizationId}/setup`, Owner or Business Developer): one
 `ConsoleSetupItem` per `CONSOLE_SETUP_ITEMS` entry (points rules, API key, webhook, membership levels,

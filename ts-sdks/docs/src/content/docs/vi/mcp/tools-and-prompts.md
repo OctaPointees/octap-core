@@ -57,7 +57,7 @@ Trả về các voucher thành viên đang giữ gồm `ownershipId`, `voucherId
 
 | Tool | Persona | Đầu vào | Dữ liệu trả về |
 | --- | --- | --- | --- |
-| `get_connection` | Developer, Owner | Không | Organization đang kết nối (`id`, `name`, `slug`), persona, user đăng nhập, thời điểm hết hạn token `expiresAt` |
+| `get_connection` | Developer, Owner | Không | Organization đang kết nối (`id`, `name`, `slug`), persona, user đăng nhập, thời điểm hết hạn token `expiresAt`, múi giờ, đơn vị tiền tệ và giờ hiện tại `now` |
 | `get_organization` | Developer, Owner | Không | Tên hiển thị & tên pháp lý, `organizationType`, `status`, `voucherApprovalRequired`, `logoUrl` (không lộ mã số thuế/giấy tờ) |
 | `get_sign_in_origins` | Developer, Owner | Không | Các origin web được nhận phiên đăng nhập của khách (trang không có trong danh sách bị 403 khi đăng nhập). Chỉ đọc: danh sách chỉ đổi được trên console |
 | `get_budget` | Developer, Owner | Không | Ngân sách điểm còn lại, tỷ lệ đã dùng, cảnh báo sắp cạn, shard thấp nhất, các lần nạp gần đây |
@@ -138,7 +138,7 @@ Mỗi thay đổi gồm hai bước. Tool tương ứng chỉ **chuẩn bị** t
 | `activate_voucher_batch` | Phát hành các voucher nháp/đang chờ của lô, đúng như người dùng đã xem | ✅ | ✅ (gửi Owner duyệt khi bật duyệt) |
 | `pause_voucher_batch`, `resume_voucher_batch` | Tạm dừng hoặc mở lại việc nhận voucher của lô | ✅ | — |
 | `archive_voucher_batch` | Cất lô đi; voucher đang chạy vẫn chạy | ✅ | ✅ |
-| `create_campaign` | Một chiến dịch nháp mới: thời gian chạy, có hoặc không có hệ số nhân điểm | ✅ | ✅ |
+| `create_campaign` | Một chiến dịch nháp mới: thời gian chạy (không có `startsAt` thì bắt đầu khi người dùng xác nhận), có hoặc không có hệ số nhân điểm | ✅ | ✅ |
 | `activate_campaign`, `pause_campaign`, `resume_campaign` | Duyệt, tạm dừng hoặc tiếp tục một chiến dịch (kết thúc hoặc cất chỉ làm trong console) | ✅ | — |
 | `activate_campaign_vouchers`, `archive_campaign_vouchers` | Các voucher của chiến dịch, như một lô; bị từ chối khi chiến dịch đã kết thúc | ✅ | ✅ |
 | `pause_campaign_vouchers`, `resume_campaign_vouchers` | Dừng hoặc mở lại việc nhận voucher của chiến dịch | ✅ | — |

@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## 0.8.0
+
+Needs a Core that takes a campaign without `startsAt` (`@octap/contracts` 0.11.1): an older one refuses it
+when the change is confirmed.
+
+### Added
+
+- `create_campaign` no longer needs `startsAt`: left out, the campaign starts when the user confirms it.
+- `get_connection` returns `now`, the time of the call in the organization's time zone.
+
+### Fixed
+
+- A campaign or voucher "from today" failed at Confirm, because the model sent today at 00:00, which had
+  passed. The tools now say to leave `startsAt` out, and refuse a passed `startsAt`, `endsAt` or `expiresAt`
+  when the change is prepared, with the time now, so the model corrects it before the user sees a card.
+- `update_voucher` no longer says a published voucher's dates may change, and refuses that change when it is
+  prepared: Core always refused it at Confirm.
+
 ## 0.7.1
 
 - Widens the `@octap/sdk` range to `^0.10.0`. No code change.

@@ -96,6 +96,11 @@ describe('campaigns', () => {
   describe('lifecycle', () => {
     it('validates a new campaign', async () => {
       const base = { name: 'Tết', startsAt: at(1), endsAt: at(24) };
+      // Left out, it starts when Core creates it, and the campaign keeps that time.
+      const before = Date.now();
+      const now = (await create({ name: 'Now', endsAt: at(24) }).expect(201)).body;
+      expect(Date.parse(now.startsAt)).toBeGreaterThanOrEqual(before);
+      expect(Date.parse(now.startsAt)).toBeLessThanOrEqual(Date.now());
       for (const [body, message] of [
         [{ ...base, name: ' ' }, /name must be/],
         [{ ...base, endsAt: at(0) }, /endsAt must be after startsAt/],

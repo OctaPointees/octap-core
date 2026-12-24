@@ -70,7 +70,8 @@ Every repository method runs under an organization's RLS context (`withTenant`),
 A campaign is a named, time-boxed promotion (`campaigns`): an earn boost (`multiplierBps`, 1x–10x,
 or none), a group of vouchers, or both. The Owner and a Business Developer create one as `DRAFT`;
 only the Owner activates it (its approval, recording `approvedByUserId`), pauses, resumes, ends or
-archives it (`campaigns.repository.ts`'s transitions). How an earn uses it is
+archives it (`campaigns.repository.ts`'s transitions). A create that leaves `startsAt` out starts when
+Core creates it, so a saved campaign always has both ends of its window. How an earn uses it is
 `domain/credits/campaign-boost.ts`.
 
 A campaign whose `endsAt` has passed becomes `ENDED` by itself (OCT-343), with a `campaign.ended`

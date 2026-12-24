@@ -1602,7 +1602,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
         ]
       },
       "startsAt": {
-        "description": "ISO 8601. Now or later: a start in the past is refused (a few minutes are allowed for clock differences).",
+        "description": "ISO 8601. Omit to start now: Core sets the time it creates the campaign, so `CampaignDto.startsAt` is\nalways a time. Not `null`, which on a voucher means no start limit. Otherwise now or later: a start\nin the past is refused (a few minutes are allowed for clock differences).",
         "type": "string"
       },
       "endsAt": {
@@ -1627,8 +1627,7 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
     },
     "required": [
       "endsAt",
-      "name",
-      "startsAt"
+      "name"
     ]
   },
   "ConsoleCampaignsController_create_Response": {

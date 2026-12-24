@@ -156,6 +156,8 @@ function inputOf(request: AssistantRunRequest): ResponseInputItem[] {
   const asked: ResponseInputItem[] = [
     // Here rather than in the prompt, so the prompt stays the same for every question, and cached.
     ...(request.isFirst ? [{ role: 'developer' as const, content: NAME_THE_CHAT }] : []),
+    // The time changes with every question, so it stays out of the prompt too.
+    ...(request.now ? [{ role: 'developer' as const, content: request.now }] : []),
     ...(request.page ? [{ role: 'user' as const, content: request.page }] : []),
     question,
   ];

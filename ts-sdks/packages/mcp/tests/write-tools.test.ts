@@ -209,6 +209,74 @@ describe('MCP write tools (OCT-314)', () => {
     expect(JSON.stringify(unknown.content)).toContain('Read the record first');
   });
 
+  it('refuses a voucher date already past, but not one the voucher already has', async () => {
+    const saved = '2020-01-01T00:00:00.000Z';
+    const { client, writes } = fakeCore(voucher({ startsAt: saved }));
+    const mcp = await connect(client, 'BUSINESS_OWNER', true);
+    const call = (name: string, args: Record<string, unknown>) => mcp.callTool({ name, arguments: args });
+    const item = { code: 'TODAY', title: 'Today', pointsCost: 0, discountType: 'PERCENTAGE', discountValue: '10' };
+    const past = '2020-02-02T00:00:00+07:00';
+
+    for (const [name, args, says] of [
+      ['create_voucher', { ...item, startsAt: past }, 'leave startsAt out'],
+      ['import_vouchers', { items: [item, { ...item, code: 'B', startsAt: past }] }, 'B: startsAt'],
+      ['update_voucher', { voucherId: VOUCHER_ID, changes: { startsAt: past } }, 'set startsAt to null'],
+      ['update_voucher', { voucherId: VOUCHER_ID, changes: { expiresAt: past } }, 'Give a later time'],
+    ] as const) {
+      const refused = await call(name, args);
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain(says);
+    }
+    expect(writes.prepareChange).not.toHaveBeenCalled();
+
+    for (const startsAt of [saved, null])
+      expect((await call('update_voucher', { voucherId: VOUCHER_ID, changes: { startsAt } })).isError).toBeFalsy();
+    expect((await call('create_voucher', item)).isError).toBeFalsy();
+  });
+
+  it('takes a list sent again after one of its vouchers opened', async () => {
+    const opened = '2020-01-01T00:00:00.000Z';
+    const { client, writes } = fakeCore();
+    const consoleVouchers = vi.fn(async () => [voucher({ code: 'X-001', startsAt: opened })]);
+    const mcp = await connect({ ...client, consoleVouchers } as CoreClientLike, 'BUSINESS_OWNER', true);
+    const item = { title: 'X', pointsCost: 0, discountType: 'PERCENTAGE', discountValue: '10' };
+    const send = (items: unknown[]) => mcp.callTool({ name: 'import_vouchers', arguments: { items } });
+
+    const again = [
+      { ...item, code: 'X-001', startsAt: '2020-01-01T07:00:00+07:00' },
+      { ...item, code: 'X-002' },
+    ];
+    expect((await send(again)).isError).toBeFalsy();
+    expect(writes.prepareChange).toHaveBeenCalledTimes(1);
+    // Another past date, or a new code with one, is still refused.
+    expect((await send([{ ...item, code: 'X-001', startsAt: '2020-01-02T00:00:00Z' }])).isError).toBe(true);
+    expect((await send([{ ...item, code: 'X-003', startsAt: opened }])).isError).toBe(true);
+    // The catalog is read only when a date has passed.
+    consoleVouchers.mockClear();
+    await send([{ ...item, code: 'X-004' }]);
+    expect(consoleVouchers).not.toHaveBeenCalled();
+  });
+
+  it("refuses new dates on a published voucher, which Core never changes, but not the voucher's own", async () => {
+    const startsAt = '2099-01-01T00:00:00.000Z';
+    const { client, writes } = fakeCore(voucher({ status: 'ACTIVE', publishStatus: 'PUBLISHED', startsAt }));
+    const mcp = await connect(client, 'BUSINESS_OWNER', true);
+    const change = (changes: Record<string, unknown>) =>
+      mcp.callTool({ name: 'update_voucher', arguments: { voucherId: VOUCHER_ID, changes } });
+
+    for (const changes of [
+      { startsAt: null },
+      { startsAt: '2020-01-01T00:00:00Z' },
+      { expiresAt: '2099-02-01T00:00:00Z' },
+    ]) {
+      const refused = await change(changes);
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("can't change once a voucher is published");
+    }
+    expect(writes.prepareChange).not.toHaveBeenCalled();
+    expect((await change({ startsAt, totalSupply: 50 })).isError).toBeFalsy();
+  });
+
   it('prepares each voucher change against the right route, with a summary naming the voucher', async () => {
     const paused = voucher({ status: 'PAUSED' });
     const { client, writes } = fakeCore(paused);

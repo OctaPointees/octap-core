@@ -8,6 +8,7 @@ import {
   UNPREPARED_NUDGE,
   UNSHOWN_NOTE,
   asksToConfirm,
+  timeOfQuestion,
   MAX_CONVERSATION_CHARS,
   MAX_HISTORY_TURNS,
   MAX_MESSAGE_CHARS,
@@ -391,6 +392,17 @@ describe('AssistantService (OCT-308)', () => {
     expect(system).toContain('```octap-members, never an HTML-like tag');
     expect(system).toContain('check it with');
     expect(system).toContain('preview_voucher_plan');
+  });
+
+  it('gives the time of each question in the time zone of the user, and keeps it out of the prompt', async () => {
+    expect(timeOfQuestion('Asia/Ho_Chi_Minh', new Date('2026-12-24T07:35:20Z'))).toMatch(
+      /^\[OctaP\] The time now is Thursday,? 24 December 2026.* 14:35 GMT\+07:00 \(Asia\/Ho_Chi_Minh\)\.$/,
+    );
+    const { service } = setup();
+    const turn = await service.prepare(identity(), ORG, { message: 'Hi', timeZone: 'Asia/Ho_Chi_Minh' });
+    expect(turn.now).toContain('GMT+07:00');
+    expect(turn.system).not.toContain('The time now is');
+    expect(turn.system).toContain("leave startsAt out: today's midnight has passed");
   });
 
   it('takes the page the user has open, on one line, and only one it knows', async () => {

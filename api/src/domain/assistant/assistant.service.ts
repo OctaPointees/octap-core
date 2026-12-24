@@ -53,6 +53,8 @@ export interface AssistantTurnRequest {
   messages: AssistantTurn[];
   /** The page the user has open, in words. */
   page: string | null;
+  /** When the user asked, in their time zone, in words. */
+  now: string;
   /** Where this chat's tool results are kept, and the ones it has. Null without a chat id. */
   memory: { scope: ResultsScope; results: ToolResult[] } | null;
   mcpUrl: string;
@@ -133,6 +135,7 @@ export class AssistantService {
       system: systemPrompt(organization.name, organization.persona, timeZone, chatId !== null),
       messages: [...history, { role: 'user', text: message }],
       page,
+      now: timeOfQuestion(timeZone),
       memory,
       mcpUrl,
       token,
@@ -179,6 +182,7 @@ export class AssistantService {
           // Naming the chat needs a console that takes the title out, the one that sends a chat id.
           isFirst: attempt === 0 && turn.messages.length === 1 && turn.memory !== null,
           ...(turn.page ? { page: turn.page } : {}),
+          now: turn.now,
           ...(earlier.length ? { earlierResults: describeResults(earlier) } : {}),
           mcp: { url: turn.mcpUrl, token: turn.token },
           maxToolCalls: budget,
@@ -482,6 +486,21 @@ function parseBody(body: unknown): {
   return { message, history, timeZone, chatId, page: readPage(input.page) };
 }
 
+/** When the user asked, to the minute, in their time zone, with its offset for the dates tools take. */
+export function timeOfQuestion(timeZone: string, now = new Date()): string {
+  const time = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone,
+    timeZoneName: 'longOffset',
+  }).format(now);
+  return `[OctaP] The time now is ${time} (${timeZone}).`;
+}
+
 /**
  * Where and when the user is: today's date in their time zone, and how to read vague periods. Only
  * the date, not the time, so the prompt changes once a day and stays cached between turns; it goes
@@ -501,6 +520,8 @@ function worldContext(timeZone: string, now = new Date()): string[] {
     'When a period is vague, use the usual meaning (last week = the previous Monday to Sunday, this',
     'month = the 1st until today), say which dates you used, and answer. Ask only when the question',
     'cannot be answered without the missing detail.',
+    'The exact time comes right before each question. Use it for times such as "for 2 hours" or "from 3 pm".',
+    "For a campaign or voucher that starts now or today, leave startsAt out: today's midnight has passed.",
   ];
 }
 
