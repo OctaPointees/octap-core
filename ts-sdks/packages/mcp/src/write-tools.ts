@@ -494,12 +494,13 @@ export function registerWriteTools(
   prepare(
     'update_voucher',
     "Change a voucher's fields. A Business Developer can change drafts only. Once a voucher is live, its " +
-      'terms are fixed on-chain; only supply, per-member limit and dates may still change. The offer fields ' +
+      'terms and dates are fixed on-chain; only supply and per-member limit may still change. The offer fields ' +
       '(kind, minimum order, cap, item…) change the terms of a draft; a discount voucher cannot become a ' +
       'kind without a discountType: create a new one.',
     UPDATE_INPUT,
     async (args, signal) =>
       voucherChange(args.voucherId, signal, (voucher) => {
+        refusePublishedDates(args.changes, voucher);
         refusePast(args.changes, 'to open it as soon as it is live, set startsAt to null', voucher);
         return {
           method: 'PATCH',
@@ -647,34 +648,44 @@ export function registerWriteTools(
         ),
       })
       .strict(),
-    async (args, signal) => ({
-      method: 'POST',
-      path: core.organizationPath('/voucher-batches'),
-      body: definedOnly({
-        name: args.name,
-        items: args.items.map((item) => {
-          try {
-            refusePast(item, OPEN_ON_ACTIVATION);
-            return definedOnly(offerFields(item));
-          } catch (error) {
-            if (error instanceof WriteInputError) throw new WriteInputError(`${item.code}: ${error.message}`);
-            throw error;
-          }
+    async (args, signal) => {
+      // A list sent again may hold vouchers that have opened since: Core reports those as unchanged.
+      const now = Date.now();
+      const anyPast = args.items.some((item) =>
+        [item.startsAt, item.expiresAt].some((value) => value != null && Date.parse(value) < now),
+      );
+      const stored = new Map(
+        anyPast ? (await core.consoleVouchers?.({ signal }))?.map((voucher) => [voucher.code, voucher]) : [],
+      );
+      return {
+        method: 'POST',
+        path: core.organizationPath('/voucher-batches'),
+        body: definedOnly({
+          name: args.name,
+          items: args.items.map((item) => {
+            try {
+              refusePast(item, OPEN_ON_ACTIVATION, stored.get(item.code));
+              return definedOnly(offerFields(item));
+            } catch (error) {
+              if (error instanceof WriteInputError) throw new WriteInputError(`${item.code}: ${error.message}`);
+              throw error;
+            }
+          }),
+          campaignId: args.campaignId,
         }),
-        campaignId: args.campaignId,
-      }),
-      summary:
-        `Import ${count(args.items.length, 'voucher')} as one draft batch${args.name ? ` "${args.name}"` : ''}: ` +
-        shortList(
-          args.items.map((item) => `${item.code} "${item.title}" (${item.pointsCost} points)`),
-          500,
-          '; ',
-        ) +
-        '.' +
-        batchOffer(args.items) +
-        ' A code that already exists is reported and left as it is.' +
-        (await joinable(args.campaignId, signal)).replace(' It joins', ' The new vouchers join'),
-    }),
+        summary:
+          `Import ${count(args.items.length, 'voucher')} as one draft batch${args.name ? ` "${args.name}"` : ''}: ` +
+          shortList(
+            args.items.map((item) => `${item.code} "${item.title}" (${item.pointsCost} points)`),
+            500,
+            '; ',
+          ) +
+          '.' +
+          batchOffer(args.items) +
+          ' A code that already exists is reported and left as it is.' +
+          (await joinable(args.campaignId, signal)).replace(' It joins', ' The new vouchers join'),
+      };
+    },
   );
 
   prepare(
@@ -1664,6 +1675,16 @@ class WriteInputError extends Error {}
 
 const OPEN_ON_ACTIVATION = 'to open it as soon as it is activated, leave startsAt out';
 
+const timeOf = (value: unknown) => (value == null ? null : Date.parse(String(value)));
+
+/** Core never changes a published voucher's dates (409), so its card could not be confirmed either. */
+function refusePublishedDates(changes: { startsAt?: unknown; expiresAt?: unknown }, voucher: VoucherDto): void {
+  if (voucher.publishStatus !== 'PUBLISHING' && voucher.publishStatus !== 'PUBLISHED') return;
+  for (const key of ['startsAt', 'expiresAt'] as const)
+    if (changes[key] !== undefined && timeOf(changes[key]) !== timeOf(voucher[key]))
+      throw new WriteInputError(`${key} can't change once a voucher is published: create a new voucher instead.`);
+}
+
 /**
  * Refuses a time that has passed before the user is asked to confirm it: Core only checks it on the write
  * itself, so its card could never be confirmed. No grace here, unlike Core's few minutes: those are for
@@ -1679,7 +1700,7 @@ function refusePast(
   for (const key of ['startsAt', 'endsAt', 'expiresAt'] as const) {
     const value = dates[key];
     if (typeof value !== 'string' || Date.parse(value) >= now) continue;
-    if (saved[key] != null && Date.parse(String(saved[key])) === Date.parse(value)) continue;
+    if (timeOf(saved[key]) === timeOf(value)) continue;
     const offset = /[+-]\d{2}:\d{2}$/.exec(value)?.[0] ?? 'Z';
     throw new WriteInputError(
       `${key} ${value} has already passed: it is ${isoAtOffset(now, offset)} now. ` +

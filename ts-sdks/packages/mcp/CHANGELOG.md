@@ -17,6 +17,8 @@ when the change is confirmed.
 - A campaign or voucher "from today" failed at Confirm, because the model sent today at 00:00, which had
   passed. The tools now say to leave `startsAt` out, and refuse a passed `startsAt`, `endsAt` or `expiresAt`
   when the change is prepared, with the time now, so the model corrects it before the user sees a card.
+- `update_voucher` no longer says a published voucher's dates may change, and refuses that change when it is
+  prepared: Core always refused it at Confirm.
 
 ## 0.7.1
 

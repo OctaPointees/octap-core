@@ -234,6 +234,49 @@ describe('MCP write tools (OCT-314)', () => {
     expect((await call('create_voucher', item)).isError).toBeFalsy();
   });
 
+  it('takes a list sent again after one of its vouchers opened', async () => {
+    const opened = '2020-01-01T00:00:00.000Z';
+    const { client, writes } = fakeCore();
+    const consoleVouchers = vi.fn(async () => [voucher({ code: 'X-001', startsAt: opened })]);
+    const mcp = await connect({ ...client, consoleVouchers } as CoreClientLike, 'BUSINESS_OWNER', true);
+    const item = { title: 'X', pointsCost: 0, discountType: 'PERCENTAGE', discountValue: '10' };
+    const send = (items: unknown[]) => mcp.callTool({ name: 'import_vouchers', arguments: { items } });
+
+    const again = [
+      { ...item, code: 'X-001', startsAt: '2020-01-01T07:00:00+07:00' },
+      { ...item, code: 'X-002' },
+    ];
+    expect((await send(again)).isError).toBeFalsy();
+    expect(writes.prepareChange).toHaveBeenCalledTimes(1);
+    // Another past date, or a new code with one, is still refused.
+    expect((await send([{ ...item, code: 'X-001', startsAt: '2020-01-02T00:00:00Z' }])).isError).toBe(true);
+    expect((await send([{ ...item, code: 'X-003', startsAt: opened }])).isError).toBe(true);
+    // The catalog is read only when a date has passed.
+    consoleVouchers.mockClear();
+    await send([{ ...item, code: 'X-004' }]);
+    expect(consoleVouchers).not.toHaveBeenCalled();
+  });
+
+  it("refuses new dates on a published voucher, which Core never changes, but not the voucher's own", async () => {
+    const startsAt = '2099-01-01T00:00:00.000Z';
+    const { client, writes } = fakeCore(voucher({ status: 'ACTIVE', publishStatus: 'PUBLISHED', startsAt }));
+    const mcp = await connect(client, 'BUSINESS_OWNER', true);
+    const change = (changes: Record<string, unknown>) =>
+      mcp.callTool({ name: 'update_voucher', arguments: { voucherId: VOUCHER_ID, changes } });
+
+    for (const changes of [
+      { startsAt: null },
+      { startsAt: '2020-01-01T00:00:00Z' },
+      { expiresAt: '2099-02-01T00:00:00Z' },
+    ]) {
+      const refused = await change(changes);
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("can't change once a voucher is published");
+    }
+    expect(writes.prepareChange).not.toHaveBeenCalled();
+    expect((await change({ startsAt, totalSupply: 50 })).isError).toBeFalsy();
+  });
+
   it('prepares each voucher change against the right route, with a summary naming the voucher', async () => {
     const paused = voucher({ status: 'PAUSED' });
     const { client, writes } = fakeCore(paused);
