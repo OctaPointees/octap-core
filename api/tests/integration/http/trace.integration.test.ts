@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { UnauthorizedException } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drainRequestLogWrites } from '#domain/developer/request-log.middleware.js';
 import { RewardsRepository } from '#infra/db/repositories/rewards.repository.js';
 import { deliveriesQuery } from '#infra/db/repositories/trace.repository.js';
@@ -17,7 +17,7 @@ import {
   setOwnership,
 } from '../support/db.js';
 
-const ACTORS = ['owner', 'developer', 'staff', 'outsider', 'otherOwner'] as const;
+const ACTORS = ['owner', 'developer', 'staff', 'outsider', 'otherOwner', 'admin'] as const;
 type Actor = (typeof ACTORS)[number];
 const DAY = 86_400_000;
 
@@ -146,6 +146,62 @@ describe('trace: one key followed to the chain', () => {
       { organizationId: orgId, systemUserId: ids.staff, role: 'STAFF' },
       { organizationId: otherOrgId, systemUserId: ids.otherOwner, role: 'OWNER' },
     ]);
+    await ctx.db
+      .update(schema.systemUsers)
+      .set({ systemRole: 'SYSTEM_ADMIN' })
+      .where(eq(schema.systemUsers.id, ids.admin));
+  });
+
+  describe('for a System Admin', () => {
+    const platformTrace = (key: string, actor: Actor = 'admin', org = orgId) =>
+      ctx
+        .http()
+        .get(`/v1/platform/organizations/${org}/trace`)
+        .query({ key })
+        .set({ Authorization: `Bearer ${actor}` });
+    const reads = (org: string) =>
+      ctx.db
+        .select()
+        .from(schema.auditLog)
+        .where(and(eq(schema.auditLog.organizationId, org), eq(schema.auditLog.action, 'platform.trace.read')));
+
+    it("reads the same trace as the Owner, of any organization and whatever its status, each read in that organization's audit log", async () => {
+      const { tx } = await confirmedEarn(orgId, alice, { receiptReference: 'A-7' });
+      const owners = (await trace(tx.id).expect(200)).body;
+      expect((await platformTrace(tx.id).expect(200)).body).toEqual(owners);
+      expect((await platformTrace('A-7').expect(200)).body.status).toBe('FOUND');
+      // Within that organization only.
+      expect((await platformTrace(tx.id, 'admin', otherOrgId).expect(200)).body.status).toBe('NOT_FOUND');
+
+      const recorded = await reads(orgId);
+      expect(recorded).toHaveLength(2);
+      expect(recorded.map((row) => row.changes)).toEqual(expect.arrayContaining([{ key: tx.id }, { key: 'A-7' }]));
+      expect(recorded[0]).toMatchObject({ targetType: 'organization', targetId: orgId });
+      expect(await reads(otherOrgId)).toHaveLength(1);
+
+      // A suspended organization stays open to the System Admin.
+      await ctx.db.update(schema.organizations).set({ status: 'SUSPENDED' }).where(eq(schema.organizations.id, orgId));
+      expect((await platformTrace(tx.id).expect(200)).body.status).toBe('FOUND');
+    });
+
+    it('is for a System Admin only, and refuses what the Owner route refuses', async () => {
+      const { tx } = await confirmedEarn(orgId, alice);
+      await platformTrace(tx.id, 'owner').expect(403);
+      await platformTrace(tx.id, 'developer').expect(403);
+      await platformTrace(tx.id, 'outsider').expect(403);
+      await ctx.http().get(`/v1/platform/organizations/${orgId}/trace`).query({ key: tx.id }).expect(401);
+      await platformTrace(tx.id, 'admin', randomUUID()).expect(404);
+      await platformTrace('').expect(400);
+      await platformTrace('x'.repeat(201)).expect(400);
+      await ctx
+        .http()
+        .get(`/v1/platform/organizations/${orgId}/trace`)
+        .query({ key: 'A-1029', limit: '5' })
+        .set({ Authorization: 'Bearer admin' })
+        .expect(400);
+      // Refused calls leave no read behind.
+      expect(await reads(orgId)).toHaveLength(0);
+    });
   });
 
   describe('isolation', () => {

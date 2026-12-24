@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   REQUEST_LOG_RETENTION_DAYS,
   TRACE_KEY_MAX_LENGTH,
@@ -25,10 +25,10 @@ import {
   timelineOf,
   type CommandProgress,
 } from '#domain/credits/ledger-record.js';
-import {
-  ConsoleAccessError,
-  ConsoleOrganizationsRepository,
-} from '#infra/db/repositories/console-organizations.repository.js';
+import type { DrizzleDb } from '#infra/db/postgres.provider.js';
+import { recordPlatformRead } from '#infra/db/repositories/audit.repository.js';
+import { ConsoleAccessError, ConsoleNotFoundError } from '#infra/db/repositories/console-access.js';
+import { ConsoleOrganizationsRepository } from '#infra/db/repositories/console-organizations.repository.js';
 import { LedgerRecordsRepository } from '#infra/db/repositories/ledger-records.repository.js';
 import {
   TraceRepository,
@@ -99,14 +99,30 @@ export class TraceService {
   ) {}
 
   async trace(userId: string, organizationId: string, input: Record<string, unknown>): Promise<TraceResult> {
-    const unknown = Object.keys(input).filter((field) => field !== 'key');
-    if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
-    const key = typeof input.key === 'string' ? input.key.trim() : '';
-    if (!key) throw new BadRequestException('key is required');
-    if (key.length > TRACE_KEY_MAX_LENGTH)
-      throw new BadRequestException(`key must be at most ${TRACE_KEY_MAX_LENGTH} characters`);
+    const key = traceKey(input);
     await this.access(userId, organizationId);
+    return this.find(organizationId, key);
+  }
 
+  /**
+   * The same trace for a System Admin looking into any organization (disputes, suspension, closure),
+   * whatever its status. View only; the read is recorded in the organization's audit log.
+   */
+  async platformTrace(userId: string, organizationId: string, input: Record<string, unknown>): Promise<TraceResult> {
+    const key = traceKey(input);
+    try {
+      await this.organizations.withPlatformAdmin(userId, organizationId, (tx) =>
+        recordPlatformRead(tx as unknown as DrizzleDb, organizationId, 'platform.trace.read', { key }),
+      );
+    } catch (error) {
+      if (error instanceof ConsoleAccessError) throw new ForbiddenException('System Admin access is required');
+      if (error instanceof ConsoleNotFoundError) throw new NotFoundException('Organization not found');
+      throw error;
+    }
+    return this.find(organizationId, key);
+  }
+
+  private async find(organizationId: string, key: string): Promise<TraceResult> {
     const match = await this.match(organizationId, key);
     if (!match) return { status: 'NOT_FOUND', key };
     const { matchedAs, subjects } = match;
@@ -342,6 +358,16 @@ export class TraceService {
       throw error;
     }
   }
+}
+
+function traceKey(input: Record<string, unknown>): string {
+  const unknown = Object.keys(input).filter((field) => field !== 'key');
+  if (unknown.length) throw new BadRequestException(`Unsupported query fields: ${unknown.join(', ')}`);
+  const key = typeof input.key === 'string' ? input.key.trim() : '';
+  if (!key) throw new BadRequestException('key is required');
+  if (key.length > TRACE_KEY_MAX_LENGTH)
+    throw new BadRequestException(`key must be at most ${TRACE_KEY_MAX_LENGTH} characters`);
+  return key;
 }
 
 function callOf(audit: TraceAuditRow | undefined, calls: Map<string, TraceCallRow>) {
