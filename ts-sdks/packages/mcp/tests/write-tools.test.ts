@@ -209,6 +209,31 @@ describe('MCP write tools (OCT-314)', () => {
     expect(JSON.stringify(unknown.content)).toContain('Read the record first');
   });
 
+  it('refuses a voucher date already past, but not one the voucher already has', async () => {
+    const saved = '2020-01-01T00:00:00.000Z';
+    const { client, writes } = fakeCore(voucher({ startsAt: saved }));
+    const mcp = await connect(client, 'BUSINESS_OWNER', true);
+    const call = (name: string, args: Record<string, unknown>) => mcp.callTool({ name, arguments: args });
+    const item = { code: 'TODAY', title: 'Today', pointsCost: 0, discountType: 'PERCENTAGE', discountValue: '10' };
+    const past = '2020-02-02T00:00:00+07:00';
+
+    for (const [name, args, says] of [
+      ['create_voucher', { ...item, startsAt: past }, 'leave startsAt out'],
+      ['import_vouchers', { items: [item, { ...item, code: 'B', startsAt: past }] }, 'B: startsAt'],
+      ['update_voucher', { voucherId: VOUCHER_ID, changes: { startsAt: past } }, 'set startsAt to null'],
+      ['update_voucher', { voucherId: VOUCHER_ID, changes: { expiresAt: past } }, 'Give a later time'],
+    ] as const) {
+      const refused = await call(name, args);
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain(says);
+    }
+    expect(writes.prepareChange).not.toHaveBeenCalled();
+
+    for (const startsAt of [saved, null])
+      expect((await call('update_voucher', { voucherId: VOUCHER_ID, changes: { startsAt } })).isError).toBeFalsy();
+    expect((await call('create_voucher', item)).isError).toBeFalsy();
+  });
+
   it('prepares each voucher change against the right route, with a summary naming the voucher', async () => {
     const paused = voucher({ status: 'PAUSED' });
     const { client, writes } = fakeCore(paused);

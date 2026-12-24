@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { OctaApiError, OctaPointClient, type VoucherDto } from '@octap/sdk';
@@ -106,7 +106,35 @@ async function prepared(
   return vi.mocked(writes.prepareChange).mock.calls.at(-1)![0];
 }
 
+/** 14:35 in Vietnam: today's midnight there has passed. */
+const NOW = '2026-12-24T07:35:00.000Z';
+
 describe('campaign and program tools (OCT-314 part 3)', () => {
+  // The tools refuse a time that has passed, so these dates need a fixed clock.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('starts a campaign when it is confirmed, and refuses a time already past before the user sees it', async () => {
+    const { client, writes } = fakeCore();
+    const mcp = await connect(client);
+
+    const now = await prepared(mcp, writes, 'create_campaign', { name: 'Now', endsAt: '2026-12-31T23:59:59+07:00' });
+    expect(now.body).toEqual({ name: 'Now', endsAt: '2026-12-31T23:59:59+07:00' });
+    expect(now.summary).toContain('"Now" from when this is confirmed to 2026-12-31T23:59:59+07:00');
+
+    const calls = vi.mocked(writes.prepareChange).mock.calls.length;
+    const midnight = await prepared(mcp, writes, 'create_campaign', {
+      name: 'Today',
+      startsAt: '2026-12-24T00:00:00+07:00',
+      endsAt: '2026-12-31T23:59:59+07:00',
+    });
+    expect(midnight.error).toContain('it is 2026-12-24T14:35:00+07:00 now');
+    expect(midnight.error).toContain('leave startsAt out');
+    const over = await prepared(mcp, writes, 'create_campaign', { name: 'Over', endsAt: '2026-12-24T00:00:00Z' });
+    expect(over.error).toContain('endsAt 2026-12-24T00:00:00Z has already passed: it is 2026-12-24T07:35:00Z now');
+    expect(vi.mocked(writes.prepareChange).mock.calls.length).toBe(calls);
+  });
+
   it('reads campaigns with their boost, and the program with its earn rate', async () => {
     const { client } = fakeCore();
     const mcp = await connect(client, 'BUSINESS_DEVELOPER', false);

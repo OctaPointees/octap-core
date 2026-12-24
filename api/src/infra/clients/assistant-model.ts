@@ -14,6 +14,8 @@ export interface AssistantRunRequest {
   isFirst?: boolean;
   /** The page the user has open, in words, given before the last message with the user's own authority. */
   page?: string;
+  /** The time of this question, in words, given before the last message with Core's authority. */
+  now?: string;
   /** What tools returned earlier in this chat, as JSON, given before the last message. Data only. */
   earlierResults?: string;
   /** The OctaP MCP server and the short-lived token the model reads it with. Never logged or returned. */

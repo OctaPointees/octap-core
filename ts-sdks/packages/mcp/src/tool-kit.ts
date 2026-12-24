@@ -213,3 +213,23 @@ export const nullableString = z.string().nullable();
 export const nullableNumber = z.number().nullable();
 /** Points and money: a number, or a decimal string where Core or an older client sends one. */
 export const nullableAmount = z.union([z.number(), z.string()]).nullable();
+
+/** An instant as ISO 8601 to the second at an offset such as `+07:00` (`Z` for UTC). */
+export function isoAtOffset(at: number, offset: string): string {
+  const match = /^([+-])(\d{2}):(\d{2})$/.exec(offset);
+  if (!match || offset === '+00:00') return `${new Date(at).toISOString().slice(0, 19)}Z`;
+  const minutes = (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3]));
+  return `${new Date(at + minutes * 60_000).toISOString().slice(0, 19)}${offset}`;
+}
+
+/** An instant as ISO 8601 in an IANA time zone; in UTC when the zone is missing or unknown. */
+export function isoInZone(at: number, timeZone: string | null): string {
+  try {
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: timeZone ?? 'UTC', timeZoneName: 'longOffset' })
+      .formatToParts(at)
+      .find((part) => part.type === 'timeZoneName')?.value;
+    return isoAtOffset(at, name?.replace('GMT', '') || 'Z');
+  } catch {
+    return isoAtOffset(at, 'Z');
+  }
+}

@@ -13,7 +13,15 @@ import {
   type ConsoleReads,
 } from './console-tools.js';
 import { changeView } from './change-view.js';
-import { combineSignal, isOctaApiError, nullableNumber, nullableString, result, type ToolExtra } from './tool-kit.js';
+import {
+  combineSignal,
+  isOctaApiError,
+  isoAtOffset,
+  nullableNumber,
+  nullableString,
+  result,
+  type ToolExtra,
+} from './tool-kit.js';
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -261,7 +269,12 @@ const VOUCHER_FIELDS = {
     .nullable()
     .optional()
     .describe('How many one member may hold; null is no limit'),
-  startsAt: DATE.nullable().optional(),
+  startsAt: DATE.nullable()
+    .optional()
+    .describe(
+      'When claims open. Leave it out (null on a change) to open as soon as it is activated, also for "now" or ' +
+        '"today": a time already past, such as today at 00:00, is refused',
+    ),
   expiresAt: DATE.nullable().optional().describe('When claims close; at least a day after it is activated'),
   validForDays: z
     .number()
@@ -467,12 +480,15 @@ export function registerWriteTools(
       'import_vouchers instead, even with one code given (it is the prefix: X-001, X-002, …). A quantity of ' +
       'one voucher ("quantity 100") is totalSupply.',
     CREATE_INPUT,
-    async (args, signal) => ({
-      method: 'POST',
-      path: core.organizationPath('/vouchers'),
-      body: definedOnly({ ...offerFields(args), status: 'DRAFT' }),
-      summary: `Create a draft voucher ${describeFields(args)}.${await joinable(args.campaignId, signal)}`,
-    }),
+    async (args, signal) => {
+      refusePast(args, OPEN_ON_ACTIVATION);
+      return {
+        method: 'POST',
+        path: core.organizationPath('/vouchers'),
+        body: definedOnly({ ...offerFields(args), status: 'DRAFT' }),
+        summary: `Create a draft voucher ${describeFields(args)}.${await joinable(args.campaignId, signal)}`,
+      };
+    },
   );
 
   prepare(
@@ -483,11 +499,14 @@ export function registerWriteTools(
       'kind without a discountType: create a new one.',
     UPDATE_INPUT,
     async (args, signal) =>
-      voucherChange(args.voucherId, signal, (voucher) => ({
-        method: 'PATCH',
-        body: definedOnly(offerFields(args.changes, voucher)),
-        summary: `Change voucher ${voucherLabel(voucher)}: ${describeFields(args.changes)}.`,
-      })),
+      voucherChange(args.voucherId, signal, (voucher) => {
+        refusePast(args.changes, 'to open it as soon as it is live, set startsAt to null', voucher);
+        return {
+          method: 'PATCH',
+          body: definedOnly(offerFields(args.changes, voucher)),
+          summary: `Change voucher ${voucherLabel(voucher)}: ${describeFields(args.changes)}.`,
+        };
+      }),
   );
 
   prepare(
@@ -635,6 +654,7 @@ export function registerWriteTools(
         name: args.name,
         items: args.items.map((item) => {
           try {
+            refusePast(item, OPEN_ON_ACTIVATION);
             return definedOnly(offerFields(item));
           } catch (error) {
             if (error instanceof WriteInputError) throw new WriteInputError(`${item.code}: ${error.message}`);
@@ -738,8 +758,11 @@ export function registerWriteTools(
       .object({
         name: z.string().trim().min(1).max(160).describe('e.g. "Tet 2027 double points"'),
         description: z.string().trim().max(2000).optional(),
-        startsAt: DATE,
-        endsAt: DATE.describe('After startsAt. The campaign ends by itself then'),
+        startsAt: DATE.optional().describe(
+          'When it starts. Leave it out to start now or today: it then starts when the user confirms. A time ' +
+            'already past, such as today at 00:00, is refused',
+        ),
+        endsAt: DATE.describe('After startsAt, and in the future. The campaign ends by itself then'),
         multiplier: z
           .number()
           .gt(1)
@@ -748,8 +771,12 @@ export function registerWriteTools(
           .describe('The earn boost, e.g. 2 for double points (at most 10). Leave it out to only group vouchers'),
       })
       .strict()
-      .refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt), 'endsAt must be after startsAt'),
+      .refine(
+        (value) => value.startsAt === undefined || Date.parse(value.endsAt) > Date.parse(value.startsAt),
+        'endsAt must be after startsAt',
+      ),
     async (args) => {
+      refusePast(args, 'to start now or today, leave startsAt out');
       const multiplierBps = args.multiplier === undefined ? null : Math.round(args.multiplier * 10_000);
       return {
         method: 'POST',
@@ -762,7 +789,8 @@ export function registerWriteTools(
           multiplierBps: multiplierBps ?? undefined,
         }),
         summary:
-          `Create a draft campaign "${args.name}" from ${args.startsAt} to ${args.endsAt}, with ${boost(multiplierBps)}. ` +
+          `Create a draft campaign "${args.name}" ` +
+          `${args.startsAt ? `from ${args.startsAt}` : 'from when this is confirmed'} to ${args.endsAt}, with ${boost(multiplierBps)}. ` +
           'Nothing changes for members until an Owner activates it.',
       };
     },
@@ -1633,6 +1661,32 @@ function batchOffer(items: Array<Record<string, unknown>>): string {
 
 /** A request the tool itself refuses before asking Core, with a message the model can act on. */
 class WriteInputError extends Error {}
+
+const OPEN_ON_ACTIVATION = 'to open it as soon as it is activated, leave startsAt out';
+
+/**
+ * Refuses a time that has passed before the user is asked to confirm it: Core only checks it on the write
+ * itself, so its card could never be confirmed. No grace here, unlike Core's few minutes: those are for
+ * the time the user takes to confirm. A time the record already has (`current`) is sent back as it is.
+ */
+function refusePast(
+  dates: { startsAt?: unknown; endsAt?: unknown; expiresAt?: unknown },
+  startNow: string,
+  current: { startsAt?: unknown; expiresAt?: unknown } = {},
+  now = Date.now(),
+): void {
+  const saved: Record<string, unknown> = { ...current };
+  for (const key of ['startsAt', 'endsAt', 'expiresAt'] as const) {
+    const value = dates[key];
+    if (typeof value !== 'string' || Date.parse(value) >= now) continue;
+    if (saved[key] != null && Date.parse(String(saved[key])) === Date.parse(value)) continue;
+    const offset = /[+-]\d{2}:\d{2}$/.exec(value)?.[0] ?? 'Z';
+    throw new WriteInputError(
+      `${key} ${value} has already passed: it is ${isoAtOffset(now, offset)} now. ` +
+        (key === 'startsAt' ? `Instead, ${startNow}, or give a later time.` : 'Give a later time.'),
+    );
+  }
+}
 
 /** What `confirm_change` says when the change is no longer pending (exported for the tests). */
 export const GONE_CONFIRMATION =

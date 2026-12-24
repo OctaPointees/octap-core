@@ -73,8 +73,12 @@ export interface CampaignDetailDto extends CampaignDto {
 export interface CreateCampaignRequest {
   name: string;
   description?: string | null;
-  /** ISO 8601. Now or later: a start in the past is refused (a few minutes are allowed for clock differences). */
-  startsAt: string;
+  /**
+   * ISO 8601. Omit to start now: Core sets the time it creates the campaign, so `CampaignDto.startsAt` is
+   * always a time. Not `null`, which on a voucher means no start limit. Otherwise now or later: a start
+   * in the past is refused (a few minutes are allowed for clock differences).
+   */
+  startsAt?: string;
   /** ISO 8601, after `startsAt` and in the future. */
   endsAt: string;
   /**

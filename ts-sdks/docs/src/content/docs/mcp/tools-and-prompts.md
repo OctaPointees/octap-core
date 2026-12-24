@@ -57,7 +57,7 @@ Returns the member's vouchers with `ownershipId`, `voucherId`, `title`, `status`
 
 | Tool | Persona | Inputs | What it returns |
 | --- | --- | --- | --- |
-| `get_connection` | Developer, Owner | None | Bound organization (`id`, `name`, `slug`), persona, signed-in user, token `expiresAt` |
+| `get_connection` | Developer, Owner | None | Bound organization (`id`, `name`, `slug`), persona, signed-in user, token `expiresAt`, time zone, currency and the time `now` |
 | `get_organization` | Developer, Owner | None | Display & legal name, `organizationType`, `status`, `voucherApprovalRequired`, `logoUrl` (no tax/identity numbers) |
 | `get_sign_in_origins` | Developer, Owner | None | The web origins whose pages may receive a customer's sign-in (a page not on the list gets 403 at sign-in). Read-only: the list changes only in the console |
 | `get_budget` | Developer, Owner | None | Remaining points budget, share used, low-budget warning, lowest shard, recent top-ups |
@@ -138,7 +138,7 @@ Each change takes two steps. The tool named for it only **prepares** the change 
 | `activate_voucher_batch` | Publish a batch's draft and waiting vouchers, as the user saw them | ✅ | ✅ (goes to an Owner when approval is on) |
 | `pause_voucher_batch`, `resume_voucher_batch` | Stop or restart claims on a batch | ✅ | — |
 | `archive_voucher_batch` | Put a batch away; live vouchers stay live | ✅ | ✅ |
-| `create_campaign` | A new draft campaign: a window, and an earn boost or none | ✅ | ✅ |
+| `create_campaign` | A new draft campaign: a window (without `startsAt`, it starts when the user confirms), and an earn boost or none | ✅ | ✅ |
 | `activate_campaign`, `pause_campaign`, `resume_campaign` | Approve, pause or resume a campaign (ending or archiving one is done in the console) | ✅ | — |
 | `activate_campaign_vouchers`, `archive_campaign_vouchers` | A campaign's vouchers, like a batch; refused once the campaign is over | ✅ | ✅ |
 | `pause_campaign_vouchers`, `resume_campaign_vouchers` | Stop or restart claims on a campaign's vouchers | ✅ | — |

@@ -10,7 +10,15 @@ import type {
 } from '@octap/sdk';
 import * as z from 'zod/v4';
 import { BALANCE, OWNERSHIP, TRANSACTION, balanceOf, ownershipOf, transactionOf } from './shapes.js';
-import { isOctaApiError, nullableNumber, nullableString, orNull, registerRead, type Projection } from './tool-kit.js';
+import {
+  isOctaApiError,
+  isoInZone,
+  nullableNumber,
+  nullableString,
+  orNull,
+  registerRead,
+  type Projection,
+} from './tool-kit.js';
 
 interface RequestOptions {
   signal?: AbortSignal;
@@ -564,11 +572,12 @@ export function registerConsoleTools<Name extends string>(
           'Show which OctaP organization this session is connected to, the persona (Business Owner or ' +
           "Business Developer), the signed-in user, when the sign-in expires, and the organization's time zone " +
           'and currency. Every other tool reads this organization only. Read dates ("this month", "yesterday") ' +
-          'in this time zone, and amounts in this currency.',
+          'in this time zone, and amounts in this currency. `now` is the time of this call, for "in 2 hours" or "today".',
         input: EMPTY_INPUT,
         output: z.object({
           organization: z.object({ id: z.string(), name: z.string(), slug: z.string() }),
           timeZone: nullableString.describe('IANA, e.g. Asia/Ho_Chi_Minh'),
+          now: z.string().describe("The time now, in the organization's time zone (UTC without one)"),
           currency: nullableString.describe('ISO 4217, e.g. VND'),
           persona: z.string(),
           signedInAs: z.string(),
@@ -583,6 +592,7 @@ export function registerConsoleTools<Name extends string>(
               slug: connection.organization.slug,
             },
             timeZone: orNull(connection.timeZone),
+            now: isoInZone(Date.now(), connection.timeZone ?? null),
             currency: orNull(connection.currency),
             persona: connection.persona,
             signedInAs: connection.signedInAs,

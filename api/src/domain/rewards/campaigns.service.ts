@@ -321,9 +321,11 @@ export function parseCreate(
     throw new BadRequestException('Campaign body contains unsupported fields');
   const name = nameOf(input.name);
   const description = descriptionOf(input.description ?? null);
-  const startsAt = isoDate(input.startsAt, 'startsAt');
+  // Left out, it starts now: a caller's own "now" is already past when a user takes minutes to confirm it.
+  const startsNow = input.startsAt === undefined;
+  const startsAt = startsNow ? new Date(now) : isoDate(input.startsAt, 'startsAt');
   const endsAt = isoDate(input.endsAt, 'endsAt');
-  if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+  if (!startsNow && endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
   // A window can't be set in the past; "starts now" gets a few minutes for clock differences.
   if (endsAt.getTime() <= now) throw new BadRequestException('endsAt must be in the future');
   if (startsAt.getTime() < now - PAST_DATE_GRACE_MS) throw new BadRequestException('startsAt cannot be in the past');
