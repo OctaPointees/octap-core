@@ -15179,6 +15179,34 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "vouchers"
     ]
   },
+  "PlatformDisputesController_list_Query": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "description": "`OPEN`, or `CLOSED` (resolved and rejected); omitted: all.",
+        "enum": [
+          "CLOSED",
+          "OPEN"
+        ],
+        "type": "string"
+      }
+    }
+  },
+  "PlatformDisputesController_list_Response": {
+    "description": "`GET /v1/console/organizations/{organizationId}/disputes`: newest first, at most 200.",
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConsoleDispute"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
   "PlatformHealthController_report_Response": {
     "type": "object",
     "properties": {

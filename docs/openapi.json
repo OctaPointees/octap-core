@@ -14449,6 +14449,69 @@
         }
       }
     },
+    "/v1/platform/organizations/{organizationId}/disputes": {
+      "get": {
+        "operationId": "PlatformDisputesController_list",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`OPEN`, or `CLOSED` (resolved and rejected); omitted: all.",
+            "schema": {
+              "enum": [
+                "CLOSED",
+                "OPEN"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformDisputesController_list_Response"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Request rejected. `message` says why.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "Platform Disputes"
+        ],
+        "security": [
+          {
+            "consoleSession": []
+          }
+        ],
+        "x-octap-auth": {
+          "kind": "console",
+          "platformAdminOnly": true
+        },
+        "description": "**Auth:** console user (Google ID token, or the console session cookie with X-OctaP-Console), System Admin only."
+      }
+    },
     "/v1/platform/test-messages/status": {
       "get": {
         "operationId": "PlatformTestMessagesController_testMessagesStatus",
@@ -23315,6 +23378,9 @@
     },
     {
       "name": "Platform Change Requests"
+    },
+    {
+      "name": "Platform Disputes"
     },
     {
       "name": "Platform Founder Change Documents"
@@ -38601,6 +38667,34 @@
           "scheduledSuspension",
           "status",
           "vouchers"
+        ]
+      },
+      "PlatformDisputesController_list_Query": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "description": "`OPEN`, or `CLOSED` (resolved and rejected); omitted: all.",
+            "enum": [
+              "CLOSED",
+              "OPEN"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "PlatformDisputesController_list_Response": {
+        "description": "`GET /v1/console/organizations/{organizationId}/disputes`: newest first, at most 200.",
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsoleDispute"
+            }
+          }
+        },
+        "required": [
+          "items"
         ]
       },
       "PlatformHealthController_report_Response": {

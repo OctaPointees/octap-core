@@ -8,7 +8,7 @@ import type { ConsoleAssistantUsageController } from '../rest/console-assistant-
 import type { ConsoleAssistantController } from '../rest/console-assistant.controller.js';
 import type { ConsoleAuditLogController } from '../rest/console-audit-log.controller.js';
 import type { ConsoleCampaignsController } from '../rest/console-campaigns.controller.js';
-import type { ConsoleDisputesController } from '../rest/console-disputes.controller.js';
+import type { ConsoleDisputesController, PlatformDisputesController } from '../rest/console-disputes.controller.js';
 import type { ConsoleEmailCodeController } from '../rest/console-email-code.controller.js';
 import type { ConsoleEvidenceController } from '../rest/console-evidence.controller.js';
 import type { ConsoleExportsController } from '../rest/console-exports.controller.js';
@@ -150,6 +150,8 @@ export type ConsoleDisputesController_reissue_Response = Awaited<ReturnType<Cons
 export type ConsoleDisputesController_reissue_Body = Parameters<ConsoleDisputesController['reissue']>[3];
 export type ConsoleDisputesController_credit_Response = Awaited<ReturnType<ConsoleDisputesController['credit']>>;
 export type ConsoleDisputesController_credit_Body = Parameters<ConsoleDisputesController['credit']>[3];
+export type PlatformDisputesController_list_Response = Awaited<ReturnType<PlatformDisputesController['list']>>;
+export type PlatformDisputesController_list_Query = Parameters<PlatformDisputesController['list']>[2];
 export type ConsoleEmailCodeController_sendEmailCode_Response = Awaited<ReturnType<ConsoleEmailCodeController['sendEmailCode']>>;
 export type ConsoleEmailCodeController_verifyEmailCode_Response = Awaited<ReturnType<ConsoleEmailCodeController['verifyEmailCode']>>;
 export type ConsoleEmailCodeController_verifyEmailCode_Body = Parameters<ConsoleEmailCodeController['verifyEmailCode']>[2];

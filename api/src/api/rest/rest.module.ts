@@ -87,7 +87,7 @@ import { PlatformPaymentTransfersController } from './platform-payment-transfers
 import { PlatformObservabilityController } from './platform-observability.controller.js';
 import { PlatformMembersController } from './platform-members.controller.js';
 import { PlatformPeopleController } from './platform-people.controller.js';
-import { ConsoleDisputesController } from './console-disputes.controller.js';
+import { ConsoleDisputesController, PlatformDisputesController } from './console-disputes.controller.js';
 import { PlatformApiCredentialsController } from './platform-api-credentials.controller.js';
 import { PlatformTestMessagesController } from './platform-test-messages.controller.js';
 import {
@@ -168,6 +168,7 @@ import { SepayWebhookController } from './sepay-webhook.controller.js';
     PlatformPeopleController,
     PlatformApiCredentialsController,
     ConsoleDisputesController,
+    PlatformDisputesController,
     PlatformTestMessagesController,
     ConsoleNotificationsController,
     PlatformNotificationsController,
