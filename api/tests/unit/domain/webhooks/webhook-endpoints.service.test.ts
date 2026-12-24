@@ -29,6 +29,10 @@ function inMemoryRepo() {
       Object.assign(store.get(id)!, { status }),
     rotateEndpointSecret: async (_organizationId: string, id: string, secret: string) =>
       Object.assign(store.get(id)!, { secret }),
+    changeEndpointUrl: async (orgId: string, id: string, url: string) =>
+      store.get(id)?.organizationId === orgId ? Object.assign(store.get(id)!, { url }) : undefined,
+    deleteEndpoint: async (orgId: string, id: string) =>
+      store.get(id)?.organizationId === orgId ? store.delete(id) : false,
   });
 }
 
@@ -68,6 +72,28 @@ describe('WebhookEndpointsService', () => {
     const rotated = await service.rotateSecret('org-1', id);
     expect(rotated.secret).not.toBe(secret);
     expect(rotated.secret.startsWith('whsec_')).toBe(true);
+  });
+
+  it('changes the URL of an owned endpoint, checked like a new one, without showing the secret', async () => {
+    const service = new WebhookEndpointsService(inMemoryRepo());
+    const { id } = await service.register('org-1', 'https://merchant.example/hooks');
+
+    const changed = await service.changeUrl('org-1', id, 'https://new.example/hooks');
+    expect(changed).toMatchObject({ id, url: 'https://new.example/hooks' });
+    expect(changed).not.toHaveProperty('secret');
+    for (const url of ['', 'not-a-url', 'ftp://new.example', 'https://', 7])
+      await expect(service.changeUrl('org-1', id, url)).rejects.toThrow(/valid http|url is required/);
+    await expect(service.changeUrl('org-2', id, 'https://x.example')).rejects.toThrow(/was not found/);
+  });
+
+  it('deletes an owned endpoint once', async () => {
+    const service = new WebhookEndpointsService(inMemoryRepo());
+    const { id } = await service.register('org-1', 'https://merchant.example/hooks');
+
+    await expect(service.remove('org-2', id)).rejects.toThrow(/was not found/);
+    expect(await service.remove('org-1', id)).toEqual({ id, deleted: true });
+    expect(await service.list('org-1')).toEqual([]);
+    await expect(service.remove('org-1', id)).rejects.toThrow(/was not found/);
   });
 
   it('rejects managing another organization’s endpoint', async () => {

@@ -59,6 +59,60 @@ describe('endpoints', () => {
 
     expect((await repo.rotateEndpointSecret(orgId, endpointId, 'whsec_2')).secret).toBe('whsec_2');
   });
+
+  it('changes the URL for its organization only, keeps the secret, starts failures afresh and audits the origins', async () => {
+    const other = await seedOrganization(db);
+    await db
+      .update(schema.webhookEndpoints)
+      .set({ failingSince: new Date(), lastFailureAt: new Date() })
+      .where(eq(schema.webhookEndpoints.id, endpointId));
+
+    expect(await repo.changeEndpointUrl(other.id, endpointId, 'https://evil.example/x')).toBeUndefined();
+    const changed = await repo.changeEndpointUrl(orgId, endpointId, 'https://new.example/hooks?token=abc');
+    expect(changed).toMatchObject({
+      url: 'https://new.example/hooks?token=abc',
+      secret: 'whsec_1',
+      failingSince: null,
+      lastFailureAt: null,
+    });
+    const audits = await db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'webhook_endpoint.url_changed'));
+    expect(audits).toHaveLength(1);
+    expect(audits[0].changes).toEqual({
+      origin: { from: 'https://merchant.example', to: 'https://new.example' },
+    });
+
+    // The same URL again changes nothing and records nothing.
+    await repo.changeEndpointUrl(orgId, endpointId, 'https://new.example/hooks?token=abc');
+    expect(
+      await db.select().from(schema.auditLog).where(eq(schema.auditLog.action, 'webhook_endpoint.url_changed')),
+    ).toHaveLength(1);
+  });
+
+  it('deletes an endpoint with its deliveries, keeps the event, and only for its organization', async () => {
+    const other = await seedOrganization(db);
+    const delivery = await enqueue();
+
+    expect(await repo.deleteEndpoint(other.id, endpointId)).toBe(false);
+    expect(await repo.findEndpointForOrganization(orgId, endpointId)).toBeDefined();
+
+    expect(await repo.deleteEndpoint(orgId, endpointId)).toBe(true);
+    expect(await repo.findEndpointForOrganization(orgId, endpointId)).toBeUndefined();
+    expect(await deliveryRow(delivery.id)).toBeUndefined();
+    const events = await db
+      .select()
+      .from(schema.organizationEvents)
+      .where(eq(schema.organizationEvents.organizationId, orgId));
+    expect(events.length).toBeGreaterThan(0);
+    const audits = await db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, 'webhook_endpoint.deleted'));
+    expect(audits.map((row) => row.changes)).toEqual([{ origin: 'https://merchant.example' }]);
+    expect(await repo.deleteEndpoint(orgId, endpointId)).toBe(false);
+  });
 });
 
 describe('deliveries', () => {

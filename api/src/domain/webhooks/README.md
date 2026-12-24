@@ -48,6 +48,10 @@ Signed event delivery to merchant-registered endpoints.
   Owner registers, chooses an endpoint's events, disables, enables or rotates a secret, since registering chooses where the
   organization's events go and returns the signing secret, and the others can break a live
   integration at once (the same line as a live `write` API key).
+  The Owner can also change an endpoint's URL (`PUT .../endpoints/:id/url`: same check as
+  registering, the secret stays, pending deliveries go to the new URL on their next try, the
+  failing streak starts over) or delete it (`DELETE .../endpoints/:id`: its deliveries and attempts
+  go with it, the events stay). Both are console-only, never through MCP, and audit only the origins.
 
 Persistence is `infra/db/repositories/webhooks.repository.ts`; HTTP is
 `api/rest/console-webhooks.controller.ts` (the Owner manages endpoints) and

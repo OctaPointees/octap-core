@@ -10075,6 +10075,128 @@ export const ROUTE_SCHEMAS: Record<string, Record<string, unknown>> = {
       "vouchers"
     ]
   },
+  "ConsoleWebhooksController_changeEndpointUrl_Body": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "description": "The http(s) URL its events go to from now on; deliveries still pending go there on their next try.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
+  "ConsoleWebhooksController_changeEndpointUrl_Response": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "organizationId": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "description": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "status": {
+        "enum": [
+          "ACTIVE",
+          "DISABLED"
+        ],
+        "type": "string"
+      },
+      "eventTypes": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "disabledReason": {
+        "anyOf": [
+          {
+            "const": "FAILING",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "failingSince": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "previousSecretExpiresAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    },
+    "required": [
+      "createdAt",
+      "description",
+      "disabledReason",
+      "eventTypes",
+      "failingSince",
+      "id",
+      "organizationId",
+      "previousSecretExpiresAt",
+      "status",
+      "updatedAt",
+      "url"
+    ]
+  },
+  "ConsoleWebhooksController_deleteEndpoint_Response": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "deleted": {
+        "type": "boolean",
+        "const": true
+      }
+    },
+    "required": [
+      "deleted",
+      "id"
+    ]
+  },
   "ConsoleWebhooksController_disableEndpoint_Response": {
     "type": "object",
     "properties": {

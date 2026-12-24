@@ -45,9 +45,7 @@ export class WebhookEndpointsService {
     tx?: DrizzleDb,
     eventTypes?: WebhookEventType[] | null,
   ) {
-    if (!url || !/^https?:\/\//i.test(url)) {
-      throw new BadRequestException('A valid http(s) URL is required');
-    }
+    checkEndpointUrl(url);
     const secret = generateWebhookSecret();
     const endpoint = await this.repo.createEndpoint(
       { organizationId, url, secret, description, eventTypes: checkEventTypes(eventTypes) ?? null },
@@ -82,6 +80,22 @@ export class WebhookEndpointsService {
     );
     if (!updated) throw new NotFoundException(`Webhook endpoint ${endpointId} was not found for this organization`);
     return withoutSecret(updated);
+  }
+
+  /** Where its events go from now on, checked like a new endpoint's; its secret stays. */
+  async changeUrl(organizationId: string, endpointId: string, url: unknown, tx?: DrizzleDb) {
+    if (typeof url !== 'string') throw new BadRequestException('url is required');
+    checkEndpointUrl(url);
+    const updated = await this.repo.changeEndpointUrl(organizationId, endpointId, url, tx);
+    if (!updated) throw new NotFoundException(`Webhook endpoint ${endpointId} was not found for this organization`);
+    return withoutSecret(updated);
+  }
+
+  /** Deletes it, its deliveries with it. */
+  async remove(organizationId: string, endpointId: string, tx?: DrizzleDb) {
+    if (!(await this.repo.deleteEndpoint(organizationId, endpointId, tx)))
+      throw new NotFoundException(`Webhook endpoint ${endpointId} was not found for this organization`);
+    return { id: endpointId, deleted: true as const };
   }
 
   async disable(organizationId: string, endpointId: string, tx?: DrizzleDb) {
@@ -151,6 +165,17 @@ function withoutSecret(e: EndpointRow) {
     createdAt: e.createdAt,
     updatedAt: e.updatedAt,
   };
+}
+
+/** An http(s) URL with a host, as `new URL` reads it; anything else is a 400. */
+export function checkEndpointUrl(url: string) {
+  let parsed: URL | undefined;
+  try {
+    parsed = /^https?:\/\//i.test(url) ? new URL(url) : undefined;
+  } catch {
+    parsed = undefined;
+  }
+  if (!parsed?.hostname) throw new BadRequestException('A valid http(s) URL is required');
 }
 
 /**
